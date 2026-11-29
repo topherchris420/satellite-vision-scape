@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 import { Canvas, useFrame } from "@react-three/fiber";
 import * as THREE from "three";
-import { buildings, canMove, CAR, collectEvidence, evidence, freshCampaign, HQ, readCampaign, saveCampaign, submitVerdict, type Campaign, type Verdict } from "@/game/campaign/sanFierro";
+import { buildings, canMove, CAR, collectEvidence, evidence, freshCampaign, HQ, readCampaign, recordFirstImpression, saveCampaign, submitVerdict, VERDICTS, type Campaign } from "@/game/campaign/sanFierro";
 import { CharacterAnimator, type AnimationParams } from "@/game/player/CharacterAnimator";
 import { CharacterVisual } from "@/game/player/CharacterVisual";
 import type { PlayerVisual } from "@/game/player/PlayerVisual";
@@ -207,6 +207,11 @@ export function SanFierro() {
     };
   }, []);
   const ready = campaign.collected.length === evidence.length;
+  const first = campaign.firstImpression;
+  const firstCard = first && evidence.find((item) => item.id === first.evidence);
+  const lead = !campaign.verdict && campaign.collected.length === 1
+    ? evidence.find((item) => item.id === campaign.collected[0]) : undefined;
+
   return <main className="relative h-[100dvh] overflow-hidden bg-[#1c292f] text-white">
     <Canvas camera={{ position: [0, 13, 17], fov: 55 }} dpr={[1, 1.5]} fallback={<p className="p-6">WebGL is required. <a href={CHAPTER_HREF["pine-gap"]}>Return to Pine Gap.</a></p>}>
       <District keys={keys} position={position} car={car} driving={driving} campaign={campaign} onNear={setInteraction} />
@@ -218,7 +223,7 @@ export function SanFierro() {
         <h1 className="text-lg font-bold">The CERTAIN case</h1>
         <a href={CITY_CAMPAIGN_HREF} className="pointer-events-auto mr-2 mt-1 inline-block rounded bg-amber-200 px-3 py-2 text-xs font-bold text-black">Play Christopher&apos;s San Fierro story</a>
         <a href={DAILY_BREAD_HREF} className="pointer-events-auto mt-1 inline-block rounded bg-teal-300 px-3 py-2 text-xs font-bold text-black">Play Daily Bread</a>
-        <p className="text-xs text-white/80">{message}</p>
+        <p className="text-xs text-white/80" role="status">{message}</p>
         <p className="mt-2 text-xs text-amber-200">Evidence {campaign.collected.length}/3 · {campaign.verdict ? "Case closed" : ready ? "Return to HQ (teal)" : "Visit amber markers"}</p>
         {!storageOK && <p className="text-xs text-red-200">Browser storage unavailable; progress is temporary.</p>}
       </div>
@@ -232,11 +237,53 @@ export function SanFierro() {
       </svg>
       <p className="hidden sm:block">Teal: HQ · Amber: evidence</p>
     </aside>
-    <section className="absolute inset-x-0 bottom-0 flex items-end justify-between gap-3 p-3 sm:p-5">
-      <div className="grid grid-cols-3 gap-1 touch-none" aria-label="Movement controls">
+    <div className="pointer-events-none absolute inset-x-0 bottom-0 flex flex-col items-end gap-2 p-3 sm:p-5">
+      {(lead || campaign.verdict) && (
+        <aside aria-label="Field notebook" className="pointer-events-auto max-h-[38dvh] w-full max-w-sm overflow-y-auto rounded-lg border border-teal-200/25 bg-[#111d22] p-3 text-xs">
+          {campaign.verdict ? <>
+            {first && firstCard && <>
+            <p className="mb-1 font-bold text-teal-200">Before and after</p>
+            <dl className="grid grid-cols-2 gap-2">
+              <div><dt className="text-white/75">First impression</dt><dd className="font-bold capitalize">{first.verdict}</dd></div>
+              <div><dt className="text-white/75">Filed verdict</dt><dd className="font-bold capitalize">{campaign.verdict}</dd></div>
+            </dl>
+            <details className="mt-2">
+              <summary className="min-h-8 cursor-pointer py-2 font-semibold text-teal-200">What was on the record?</summary>
+              <p className="mt-1 font-bold">What you knew first</p>
+              <p>{firstCard.title}: {firstCard.detail}</p>
+              <p className="mt-2 font-bold">What you hadn&apos;t seen yet</p>
+              <ul className="space-y-1">{evidence.filter((item) => item.id !== first.evidence).map((item) => (
+                <li key={item.id}>{item.title}: {item.detail}</li>
+              ))}</ul>
+              <p className="mt-2 italic">What did you assume before you saw these?</p>
+            </details>
+            </>}
+            <details>
+              <summary className="min-h-8 cursor-pointer py-2 font-semibold text-teal-200">Artist&apos;s note</summary>
+              <p>In <a className="underline" href="https://projekt-gutenberg.org/authors/johann-wolfgang-von-goethe/books/dichtung-und-wahrheit-dritter-und-vierter-teil/chapter/13/" target="_blank" rel="noreferrer">Poetry and Truth, Book XX</a>, Goethe describes something he could only recognize through contradictions. Here the invitation is to notice when one account stops explaining everything you see.</p>
+            </details>
+          </> : (
+            <details>
+              <summary className="min-h-8 cursor-pointer py-2 font-semibold text-teal-200">First impression (optional)</summary>
+              {lead && <p className="mb-2 text-white/85">{lead.title}: {lead.detail}</p>}
+              <p>Based on this one observation, do you accept CERTAIN&apos;s claim that the vehicle is implicated?</p>
+              <p className="mt-1 text-white/75">Keep exploring if you prefer. This note stays in this browser and does not affect your verdict.</p>
+              <div role="status" className={first ? "mt-2 text-teal-200" : "sr-only"}>
+                {first ? <>First impression noted: <span className="capitalize">{first.verdict}</span>.</> : null}
+              </div>
+              {!first && <div className="mt-2 flex flex-wrap gap-1">
+                {VERDICTS.map((v) => <button key={v} className="min-h-11 rounded bg-white/15 px-3 capitalize" onClick={() => update(recordFirstImpression(campaign, v))}>{v}</button>)}
+              </div>}
+            </details>
+          )}
+        </aside>
+      )}
+      <section className="flex w-full items-end justify-between gap-3">
+
+      <div className="pointer-events-auto grid grid-cols-3 gap-1 touch-none" aria-label="Movement controls">
         {(["", "KeyW", "", "KeyA", "KeyS", "KeyD"] as const).map((code, i) => code ? <button key={i} aria-label={{ KeyW: "Forward", KeyA: "Left", KeyS: "Back", KeyD: "Right" }[code]} className="h-12 w-12 rounded-lg bg-black/75 text-xl" onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); keys.current.add(code); }} onPointerUp={() => keys.current.delete(code)} onPointerCancel={() => keys.current.delete(code)} onLostPointerCapture={() => keys.current.delete(code)}>{{ KeyW: "↑", KeyA: "←", KeyS: "↓", KeyD: "→" }[code]}</button> : <span key={i} />)}
       </div>
-      <div className="max-w-[55%] rounded-lg bg-black/80 p-3 text-xs">
+      <div className="pointer-events-auto max-w-[55%] rounded-lg bg-black/80 p-3 text-xs">
         {campaign.verdict ? <>
           <p className="font-bold text-teal-300">Case recorded: {campaign.verdict}</p>
           <p className="my-2">R.A.I.N. has retained your conclusion. Continue to Pine Gap, or reopen the case.</p>
@@ -245,10 +292,11 @@ export function SanFierro() {
             <button className="rounded bg-white/15 px-3 py-2" onClick={playAgain}>Play the case again</button>
           </div>
         </> : <>
-          {ready && interaction === "hq" ? <><p className="mb-2">CERTAIN claims the vehicle is implicated. Does the evidence justify the claim?</p><div className="flex flex-wrap gap-1">{(["accept", "reject", "abstain"] as Verdict[]).map((v) => <button key={v} className="rounded bg-white/15 px-2 py-2 capitalize" onClick={() => { update(submitVerdict(campaign, v)); setMessage(v === "accept" ? "R.A.I.N.: confidence is not independent corroboration." : "R.A.I.N.: keep the uncertainty in your record."); }}>{v}</button>)}</div></> : <button disabled={!interaction} className="rounded bg-teal-300 px-4 py-3 font-bold text-black disabled:opacity-40" onClick={interact}>{interaction === "car" ? (driving ? "Exit vehicle" : "Enter vehicle") : interaction === "hq" ? "Speak to Ines" : interaction ? "Collect evidence" : "Approach marker"} (E)</button>}
+          {ready && interaction === "hq" ? <><p className="mb-2">CERTAIN claims the vehicle is implicated. Does the evidence justify the claim?</p><div className="flex flex-wrap gap-1">{VERDICTS.map((v) => <button key={v} className="rounded bg-white/15 px-2 py-2 capitalize" onClick={() => { update(submitVerdict(campaign, v)); setMessage("R.A.I.N.: Your verdict is on the record."); }}>{v}</button>)}</div></> : <button disabled={!interaction} className="rounded bg-teal-300 px-4 py-3 font-bold text-black disabled:opacity-40" onClick={interact}>{interaction === "car" ? (driving ? "Exit vehicle" : "Enter vehicle") : interaction === "hq" ? "Speak to Ines" : interaction ? "Collect evidence" : "Approach marker"} (E)</button>}
         </>}
         <p className="mt-2 text-white/60">WASD / arrows · E interact · touch controls</p>
       </div>
-    </section>
+      </section>
+    </div>
   </main>;
 }

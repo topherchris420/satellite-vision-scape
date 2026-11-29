@@ -6,22 +6,41 @@ export const evidence = [
 ] as const;
 export type EvidenceId = (typeof evidence)[number]["id"];
 export type Verdict = "accept" | "reject" | "abstain";
-export type Campaign = { version: 1; collected: EvidenceId[]; verdict: Verdict | null };
+export const VERDICTS = ["accept", "reject", "abstain"] as const;
+export type FirstImpression = { evidence: EvidenceId; verdict: Verdict };
+export type Campaign = {
+  version: 1;
+  collected: EvidenceId[];
+  verdict: Verdict | null;
+  firstImpression?: FirstImpression;
+};
 export const freshCampaign = (): Campaign => ({ version: 1, collected: [], verdict: null });
 export function parseCampaign(raw: string | null): Campaign {
   try {
     const v = JSON.parse(raw ?? "null");
     if (!v || v.version !== 1 || !Array.isArray(v.collected)) return freshCampaign();
     const collected = evidence.filter((e) => v.collected.includes(e.id)).map((e) => e.id);
-    const verdict = collected.length === evidence.length && ["accept", "reject", "abstain"].includes(v.verdict)
+    const verdict = collected.length === evidence.length && VERDICTS.includes(v.verdict)
       ? v.verdict as Verdict : null;
-    return { version: 1, collected, verdict };
+    const parsed: Campaign = { version: 1, collected, verdict };
+    const first = v.firstImpression;
+    if (first && collected.includes(first.evidence) && VERDICTS.includes(first.verdict)) {
+      parsed.firstImpression = { evidence: first.evidence, verdict: first.verdict };
+    }
+    return parsed;
   } catch { return freshCampaign(); }
 }
 export function collectEvidence(state: Campaign, id: EvidenceId): Campaign {
   if (!evidence.some((e) => e.id === id) || state.collected.includes(id)) return state;
   return { ...state, collected: [...state.collected, id] };
 }
+export function recordFirstImpression(state: Campaign, verdict: Verdict): Campaign {
+  if (state.verdict || state.firstImpression || state.collected.length !== 1 || !VERDICTS.includes(verdict)) {
+    return state;
+  }
+  return { ...state, firstImpression: { evidence: state.collected[0], verdict } };
+}
+
 export function submitVerdict(state: Campaign, verdict: Verdict): Campaign {
   return evidence.every((e) => state.collected.includes(e.id)) && state.verdict === null
     ? { ...state, verdict } : state;
