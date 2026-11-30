@@ -14,8 +14,10 @@ import type { DriverWorld } from "../freeroam/Traffic";
 import { createAimSample, Sidearm, SIDEARM, type AimInput } from "../freeroam/Weapons";
 import { FLEET_SPECS, TRANSPORT_HAULER } from "../freeroam/fleet";
 import type { DamageSource, FreeRoamEvents, Person, ShotRecord } from "../freeroam/types";
+import type { InteractableProvider } from "../interaction/InteractionManager";
 import type { Vehicle } from "../vehicles/Vehicle";
 import { CollisionMask } from "../world/colliders";
+import { RAMP_LIPS } from "../world/buildCityWorld";
 import { CityPolice, type Officer, type PoliceWorld } from "./CityPolice";
 import { CityTraffic } from "./CityTraffic";
 import {
@@ -30,6 +32,7 @@ import {
   RECEIPT_REWARD,
   RECEIPTS,
   RESPRAY,
+  SHOP,
   SIDEWALK,
   crowdPaths,
   type Pt,
@@ -88,6 +91,11 @@ export function parseWallet(raw: string | null): Wallet {
   }
 }
 
+/** Everything the street announces: Free Roam's events, and a vehicle going up in flames. */
+export type CityLifeEvents = FreeRoamEvents & {
+  explosion: { t: number; x: number; y: number; z: number; vehicleId: string };
+};
+
 export type Weapon = "fists" | "sidearm";
 export type DownKind = "wasted" | "busted";
 
@@ -116,10 +124,13 @@ const PLAYER_RADIUS = 0.36;
 const PUNCH = { reach: 1.75, cooldown: 0.42, damage: 14 } as const;
 const AUTO_TARGET = { range: 30, cone: 0.72 } as const;
 const DOWN_SECONDS = 3.6;
+/** A wreck burns this long before the fuel goes up. */
+const FUSE = 4.5;
+const BLAST = { radius: 7, people: 90, vehicles: 45 } as const;
 const FEE = 100;
 
 export class CityLife implements GameLayer {
-  readonly events = new EventBus<FreeRoamEvents>();
+  readonly events = new EventBus<CityLifeEvents>();
   readonly attention = new Attention();
   readonly perception: Perception;
   readonly ambient: boolean;
@@ -170,6 +181,12 @@ export class CityLife implements GameLayer {
   /** When anyone in uniform last had eyes on the player. */
   lastPoliceSight = -Infinity;
   private resprayLatch = false;
+  /** A jump in progress off one of the ramps. */
+  private stunt: { vehicle: Vehicle; x: number; z: number; air: number; peak: number; landing: number } | null = null;
+  /** Stunt jumps landed this session. */
+  stunts = 0;
+  /** When each wreck caught fire; -1 once it has blown. */
+  private readonly burning = new Map<Vehicle, number>();
   private lastStruck = -Infinity;
   private wantedBefore = 0;
   private readonly unsubscribe: (() => void)[] = [];
@@ -229,6 +246,7 @@ export class CityLife implements GameLayer {
       (this as { peds: Pedestrians | null }).peds = peds;
       this.previousFilter = game.interaction.enterFilter;
       game.interaction.enterFilter = this.mayEnter;
+      game.interaction.providers.push(this.counter);
     } else this.previousFilter = game.interaction.enterFilter;
     this.drivers = {
       collision: game.collision,
@@ -499,6 +517,10 @@ export class CityLife implements GameLayer {
 
   private punch(): void {
     this.lastPunch = this.elapsed;
+    // The swing is seen whether or not it lands (presentation reads the serial).
+    const swing = this.game.storyPunch;
+    swing.serial++;
+    swing.side = swing.side === 1 ? 0 : 1;
     const p = this.game.player.position;
     const q = this.autoTarget(PUNCH.reach + 0.6, 0.35);
     if (!q || Math.hypot(q.x - p.x, q.z - p.z) > PUNCH.reach) return;
@@ -846,6 +868,7 @@ export class CityLife implements GameLayer {
         this.arrests(dt * TICK_EVERY);
         this.pickups();
         this.respray();
+        this.fires();
       }
     }
     // The meter holds while the police can see the player (onSeen) or a report is fresh.
@@ -855,6 +878,7 @@ export class CityLife implements GameLayer {
     if (this.wantedBefore === 0 && now > 0) this.events.emit("pursuit", { t: this.elapsed, phase: "started" });
     else if (this.wantedBefore > 0 && now === 0) this.events.emit("pursuit", { t: this.elapsed, phase: "escaped" });
     this.wantedBefore = now;
+    this.jumps(dt);
     if (this.down && this.elapsed >= this.down.until) this.respawn();
     if (this.rounds) this.stepRounds(dt);
     if (this.banner && this.elapsed > this.banner.until) this.banner = null;
@@ -961,6 +985,132 @@ export class CityLife implements GameLayer {
     this.announce("FRESH COAT", hadStars ? `Nobody is looking for this car · −$${RESPRAY.price}` : `Repaired · −$${RESPRAY.price}`, 3.5);
   }
 
+  // --- Stunt jumps ---------------------------------------------------------------------
+
+  /** Off a ramp lip and into the air: on landing, pay for the distance, the height and the time aloft. */
+  private jumps(dt: number): void {
+    const v = this.game.interaction.driven;
+    const s = this.stunt;
+    if (!v || (s && s.vehicle !== v)) {
+      this.stunt = null;
+      return;
+    }
+    const ph = v.physics;
+    if (!s) {
+      if (ph.contact > 0.02 || ph.speed < 8) return;
+      const lip = RAMP_LIPS.find((l) => Math.hypot(l.x - ph.x, l.z - ph.z) < 6);
+      if (lip) this.stunt = { vehicle: v, x: lip.x, z: lip.z, air: 0, peak: ph.y, landing: 0 };
+      return;
+    }
+    if (ph.contact < 0.4) {
+      s.air += dt;
+      s.peak = Math.max(s.peak, ph.y);
+      s.landing = 0;
+      return;
+    }
+    // Settled on its wheels for a moment: the jump is over.
+    s.landing += dt;
+    if (s.landing < 0.15) return;
+    this.stunt = null;
+    if (s.air < 0.45 || v.wrecked) return;
+    const distance = Math.hypot(ph.x - s.x, ph.z - s.z);
+    const pay = Math.round((distance * 4 + s.air * 40 + s.peak * 12) / 5) * 5;
+    this.stunts++;
+    this.earn(pay);
+    this.events.emit("stage", { t: this.elapsed, challenge: "stunt", index: this.stunts, id: "stunt", total: 0 });
+    this.announce("STUNT BONUS", `${Math.round(distance)} m · ${s.air.toFixed(1)} s in the air · +$${pay}`, 3.4);
+  }
+
+  // --- The outfitters' counter ---------------------------------------------------------
+
+  /** What the counter would sell this player now, or null when they want for nothing. */
+  get shopOffer(): { label: string; price: number; buy: () => void } | null {
+    if (this.sidearm.reserve < SIDEARM.reserve)
+      return {
+        label: `Buy ${SHOP.ammo.rounds} rounds · $${SHOP.ammo.price}`,
+        price: SHOP.ammo.price,
+        buy: () => {
+          this.sidearm.reserve = Math.min(SIDEARM.reserve, this.sidearm.reserve + SHOP.ammo.rounds);
+          if (this.sidearm.ammo === 0) {
+            const take = Math.min(SIDEARM.magazine, this.sidearm.reserve);
+            this.sidearm.ammo = take;
+            this.sidearm.reserve -= take;
+          }
+        },
+      };
+    if (this.armour < 100)
+      return { label: `Buy body armour · $${SHOP.armour.price}`, price: SHOP.armour.price, buy: () => (this.armour = 100) };
+    return null;
+  }
+
+  private readonly counter: InteractableProvider = (x, _y, z) => {
+    const d = Math.hypot(x - PLACES.shop.x, z - PLACES.shop.z);
+    if (d > 2.6 || !this.alive) return null;
+    const offer = this.shopOffer;
+    return {
+      id: "city-shop",
+      label: offer?.label ?? "Fully stocked",
+      distance: d,
+      priority: true,
+      act: () => {
+        const now = this.shopOffer;
+        if (!now) return this.tell("You have all the ammunition and armour you can carry.");
+        if (this.wallet.cash < now.price) return this.tell(`You need $${now.price}.`);
+        this.wallet.cash -= now.price;
+        this.save();
+        now.buy();
+        this.events.emit("locationUsed", { t: this.elapsed, id: "shop", kind: "shop" });
+        this.tell(now.label.replace("Buy", "Bought").replace(/ · .*/, "") + ".");
+      },
+    };
+  };
+
+  // --- Fire --------------------------------------------------------------------------
+
+  /** Wrecks burn, and a few seconds later the fuel goes up and takes the street with it. */
+  private fires(): void {
+    for (const v of this.game.vehicles.vehicles) {
+      const lit = this.burning.get(v);
+      if (v.health > 0) {
+        if (lit !== undefined) this.burning.delete(v);
+        continue;
+      }
+      if (v.physics.x > 100) continue;
+      if (lit === undefined) {
+        this.burning.set(v, this.elapsed);
+        if (v === this.game.interaction.driven) this.tell("The engine is on fire. Get out!", 4);
+      } else if (lit >= 0 && this.elapsed - lit >= FUSE) {
+        this.burning.set(v, -1);
+        this.explode(v);
+      }
+    }
+  }
+
+  private explode(v: Vehicle): void {
+    const { x, y, z } = v.physics;
+    this.events.emit("explosion", { t: this.elapsed, x, y, z, vehicleId: v.id });
+    const inside = this.game.interaction.vehicle === v && this.game.interaction.state !== GameplayState.OnFoot;
+    const p = this.playerPosition();
+    const d = Math.hypot(p.x - x, p.z - z);
+    if (inside) this.damagePlayer(200, "explosion");
+    else if (d < BLAST.radius) this.damagePlayer(25 + (BLAST.radius - d) * 12, "explosion");
+    const source: DamageSource = { kind: "world" };
+    for (const q of this.people) {
+      if (!q.active || !q.alive) continue;
+      const r = Math.hypot(q.x - x, q.z - z);
+      if (r > BLAST.radius) continue;
+      q.damage(BLAST.people * (1 - r / (BLAST.radius + 1)), source, "body");
+    }
+    for (const other of this.game.vehicles.vehicles) {
+      if (other === v || other.physics.x > 100) continue;
+      const r = Math.hypot(other.physics.x - x, other.physics.z - z);
+      if (r < BLAST.radius) other.damage(BLAST.vehicles * (1 - r / (BLAST.radius + 1)));
+    }
+    this.peds?.hear(x, z, 90);
+    this.peds?.panic(x, z, 30);
+    this.traffic?.scare(x, z, 70);
+  }
+
   // --- Morning Rounds ------------------------------------------------------------------
 
   /** Start or quit Morning Rounds (in Dawn Bread's van). */
@@ -1051,6 +1201,8 @@ export class CityLife implements GameLayer {
     this.disposed = true;
     this.removeLayer();
     for (const off of this.unsubscribe) off();
+    const at = this.game.interaction.providers.indexOf(this.counter);
+    if (at >= 0) this.game.interaction.providers.splice(at, 1);
     this.game.lockMovement("city-down", false);
     this.game.storySidearmDrawn = this.game.storyAiming = false;
     if (this.ambient) this.game.interaction.enterFilter = this.previousFilter;

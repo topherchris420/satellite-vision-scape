@@ -11,9 +11,10 @@ export type BlipKind =
   | "clinic"
   | "precinct"
   | "respray"
-  | "rounds";
+  | "rounds"
+  | "shop";
 export type Blip = { x: number; z: number; kind: BlipKind; label: string };
-export const EDGE_BLIPS: ReadonlySet<BlipKind> = new Set(["clinic", "precinct", "respray", "rounds"]);
+export const EDGE_BLIPS: ReadonlySet<BlipKind> = new Set(["clinic", "precinct", "respray", "rounds", "shop"]);
 
 /** What the street puts on the radar: police, pickups and the places worth knowing. */
 export function streetBlips(life: CityLife | null): Blip[] {
@@ -22,6 +23,7 @@ export function streetBlips(life: CityLife | null): Blip[] {
     { ...PLACES.clinic, kind: "clinic", label: "Harbor Clinic" },
     { ...PLACES.precinct, kind: "precinct", label: "Pier 9 Precinct" },
     { ...PLACES.respray, kind: "respray", label: "Quick Coat Respray" },
+    { ...PLACES.shop, kind: "shop", label: "Harbor Outfitters" },
   ];
   if (life.roundsVan && !life.rounds) {
     const v = life.roundsVan.physics;

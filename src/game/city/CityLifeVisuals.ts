@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { hashString } from "@/lib/freeroam/rng";
 import { CrowdVisual, type UniformPalette } from "../freeroam/CrowdVisual";
 import type { CityLife } from "./CityLife";
-import { PICKUPS, RECEIPTS, RESPRAY, CROSS_ALLEYS, type PickupKind } from "./streets";
+import { PICKUPS, PLACES, RECEIPTS, RESPRAY, CROSS_ALLEYS, type PickupKind } from "./streets";
 
 /**
  * What San Fierro's street life looks like: the crowd and the police on
@@ -179,6 +179,13 @@ export class CityLifeVisuals {
     sign.sprite.position.set(14.6, 5.6, RESPRAY.z);
     bay.add(sign.sprite);
     this.root.add(bay);
+    // The outfitters' door: a ring on the sidewalk, where the counter is.
+    const door = new THREE.Mesh(
+      track(new THREE.RingGeometry(1.1, 1.35, 36).rotateX(-Math.PI / 2)),
+      glow("#e9e3d0"),
+    );
+    door.position.set(PLACES.shop.x, 0.06, PLACES.shop.z);
+    this.root.add(door);
     // Morning Rounds: the drop beacon and the sign over Dawn Bread's van.
     const column = track(new THREE.CylinderGeometry(1, 1, 1, 32, 1, true));
     const ring = track(new THREE.RingGeometry(0.9, 1, 48).rotateX(-Math.PI / 2));

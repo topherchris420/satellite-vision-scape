@@ -62,6 +62,13 @@ function BlipMark({ kind, flash }: { kind: BlipKind; flash: number }) {
           <rect x="-1.5" y="-2.2" width="3" height="4.6" rx="0.6" fill="#1b1b1b" />
         </g>
       );
+    case "shop":
+      return (
+        <g>
+          <circle r="4.6" fill="#e9e3d0" stroke="#0b0b0b" strokeWidth="1" />
+          <path d="M-3 -0.6h4.8l1.2-1.2v2.4h-1.2l-0.6 2.4h-1.4l0.4-2.4h-3.2Z" fill="#1b1b1b" />
+        </g>
+      );
     case "rounds":
       return (
         <g>

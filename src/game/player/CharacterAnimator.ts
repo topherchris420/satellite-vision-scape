@@ -82,6 +82,9 @@ export interface AnimationParams {
   aim?: number;
   /** Where the sights point, radians (+ up); the raised arms follow. */
   aimPitch?: number;
+  /** 0 … 1 through a jab (0 when not punching), thrown with the left (0) or right (1) hand. */
+  punch?: number;
+  punchSide?: 0 | 1;
   /** Idle style: the technician shifts weight and nods slightly. */
   style?: "soldier" | "technician";
 }
@@ -181,6 +184,34 @@ export class CharacterAnimator {
       p.lArm += (lift - 0.2 - p.lArm) * a;
       p.lElbow += (0.85 - p.lElbow) * a;
       p.lArmOut += (0.14 - p.lArmOut) * a;
+    }
+
+    // A jab: guard up, then one fist driven straight out at shoulder height and pulled back.
+    const t = params.punch ?? 0;
+    if (t > 0 && t < 1 && params.seatWeight < 0.5) {
+      const p = this.pose;
+      const guard = smoothstep(0, 0.15, t) * (1 - smoothstep(0.75, 1, t));
+      const reach = Math.sin(Math.PI * clamp((t - 0.1) / 0.6, 0, 1));
+      const right = params.punchSide === 1;
+      const lead = right ? -1 : 1;
+      // Both fists come up to guard.
+      p.lArm += (1.05 - p.lArm) * guard;
+      p.rArm += (1.05 - p.rArm) * guard;
+      p.lElbow += (1.95 - p.lElbow) * guard;
+      p.rElbow += (1.95 - p.rElbow) * guard;
+      // The striking arm extends; the shoulders turn into it.
+      if (right) {
+        p.rArm += (1.55 - p.rArm) * reach;
+        p.rElbow += (0.12 - p.rElbow) * reach;
+        p.rArmOut += (0.08 - p.rArmOut) * reach;
+      } else {
+        p.lArm += (1.55 - p.lArm) * reach;
+        p.lElbow += (0.12 - p.lElbow) * reach;
+        p.lArmOut += (-0.08 - p.lArmOut) * reach;
+      }
+      p.spineYaw += lead * 0.42 * reach;
+      p.pelvisYaw += lead * 0.12 * reach;
+      p.spinePitch += 0.1 * reach;
     }
     return this.pose;
   }

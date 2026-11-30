@@ -323,6 +323,82 @@ describe("San Fierro street life", () => {
     }
   });
 
+  test("the outfitters' counter sells armour and ammunition for cash", () => {
+    const c = city();
+    try {
+      c.game.teleportPlayer(PLACES.shop.x, PLACES.shop.z, 0);
+      c.frame();
+      expect(c.game.interaction.prompt?.label).toBe("Buy body armour · $150");
+      c.press("KeyE");
+      expect([c.life.armour, c.life.cash]).toEqual([100, 200]);
+      c.frame();
+      expect(c.game.interaction.prompt?.label).toBe("Fully stocked");
+      c.life.sidearm.ammo = 0;
+      c.life.sidearm.reserve = 0;
+      c.frame();
+      c.press("KeyE");
+      expect([c.life.sidearm.ammo, c.life.sidearm.reserve, c.life.cash]).toEqual([12, 12, 140]);
+      c.life.sidearm.reserve = 0;
+      c.life.wallet.cash = 20;
+      c.press("KeyE");
+      expect(c.life.sidearm.reserve).toBe(0);
+      expect(c.life.note?.text).toContain("$60");
+    } finally {
+      c.dispose();
+    }
+  });
+
+  test("a wreck burns, then the fuel goes up and hurts whoever is close", () => {
+    const c = city();
+    try {
+      const v = c.life.parked[0];
+      const neighbour = c.game.vehicles.spawn(v.spec, { ...v.variant, callsign: "SF-NEXT" }, v.physics.x, v.physics.z + 6, 0);
+      c.game.teleportPlayer(v.physics.x - 4, v.physics.z, 0);
+      c.run(0.2);
+      const blasts: string[] = [];
+      c.life.events.on("explosion", (e) => blasts.push(e.vehicleId));
+      v.damage(1000);
+      c.run(2);
+      expect(blasts).toEqual([]);
+      expect(c.life.health).toBe(100);
+      c.run(3);
+      expect(blasts).toEqual([v.id]);
+      expect(c.life.health).toBeLessThan(80);
+      expect(neighbour.health).toBeLessThan(100);
+      c.run(5);
+      expect(blasts).toEqual([v.id]);
+    } finally {
+      c.dispose();
+    }
+  });
+
+  test("a run at the median ramp leaves the ground and pays a stunt bonus on landing", () => {
+    const c = city();
+    try {
+      const v = c.life.parked[0];
+      c.game.teleportPlayer(v.physics.x - 2.2, v.physics.z, 0);
+      c.until(() => c.game.interaction.promptTarget === v.id, 10);
+      c.press("KeyE");
+      expect(c.until(() => c.game.interaction.state === GameplayState.Driving, 8)).toBe(true);
+      // Down the median from the south, foot to the floor.
+      v.place(0, 30, 0);
+      const cash = c.life.cash;
+      let aloft = 0;
+      c.game.input.keyDown("KeyW");
+      c.until(() => c.life.banner?.title === "STUNT BONUS", 12, () => {
+        if (v.physics.contact < 0.01) aloft++;
+      });
+      c.game.input.keyUp("KeyW");
+      expect(aloft / 30).toBeGreaterThan(0.6);
+      expect(c.life.banner?.title).toBe("STUNT BONUS");
+      expect(c.life.cash).toBeGreaterThan(cash + 80);
+      expect(c.life.stunts).toBe(1);
+      expect(v.health).toBeGreaterThan(80);
+    } finally {
+      c.dispose();
+    }
+  });
+
   test("a filed case pays its fee once and the city stays open afterwards", () => {
     const c = city();
     try {

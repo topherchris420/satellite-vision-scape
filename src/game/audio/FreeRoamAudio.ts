@@ -90,7 +90,7 @@ export class FreeRoamAudio {
 
   constructor(
     private readonly audio: Pick<GameAudio, "context" | "sfxBus" | "noiseBuffer" | "onUnlock">,
-    events: EventBus<FreeRoamEvents>,
+    events: Pick<EventBus<FreeRoamEvents>, "on">,
     private readonly listener: () => { x: number; z: number },
     /** Response units out on a call (their sirens sound where they are). */
     private readonly units: () => readonly SirenSource[] = () => [],

@@ -137,18 +137,23 @@ export const PLACES = {
   clinic: { x: 11.2, z: 49, yaw: -Math.PI / 2, label: "Harbor Clinic" },
   precinct: { x: -11.2, z: 124, yaw: Math.PI / 2, label: "Pier 9 Precinct" },
   respray: { x: 21, z: CROSS_ALLEYS[5], label: "Quick Coat Respray" },
+  shop: { x: 11.6, z: 74, label: "Harbor Outfitters" },
   harbor: { x: -11.5, z: 224, label: "Harbor Table" },
 } as const;
 
 /** Storefront names the city adds to the blocks (the story's own signs keep their blocks). */
 export const CITY_FRONTAGE: Record<number, string> = {
   5: "HARBOR CLINIC",
+  7: "HARBOR OUTFITTERS",
   10: "PIER 9 PRECINCT",
   8: "TIDEWATER BOOKS",
   13: "FOGHORN DINER",
   15: "SALT CELLAR CAFE",
   16: "LANTERN THEATRE",
 };
+
+/** What the outfitters' counter sells. */
+export const SHOP = { ammo: { rounds: 24, price: 60 }, armour: { price: 150 } } as const;
 
 /** The respray bay: drive in, stop, pay. */
 export const RESPRAY = { x: PLACES.respray.x, z: PLACES.respray.z, radius: 3.6, price: 100 };

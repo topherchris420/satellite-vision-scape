@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { MeshBatcher } from "../core/MeshBatcher";
-import { CITY_BLOCKS, CITY_BOUNDS } from "./buildCityWorld";
+import { CITY_BLOCKS, CITY_BOUNDS, RAMPS } from "./buildCityWorld";
 
 /** Original waterfront blocks. Frontage, sidewalk and collision use the same footprint. */
 export function cityScenery(frontage: Record<number, string> = {}) {
@@ -138,6 +138,41 @@ export function cityScenery(frontage: Record<number, string> = {}) {
   for (const x of [-halfWidth, halfWidth])
     box(x, 1.5, (minZ + maxZ) / 2, 1, 3, maxZ - minZ, "#a58e82");
   for (const z of [minZ, maxZ]) box(0, 1.5, z, 2 * halfWidth, 3, 1, "#a58e82");
+  // Stunt ramps: a timber wedge with a striped lip, the same shape as the ground under it.
+  const rampMaterial = new THREE.MeshStandardMaterial({ color: "#9a7a52", roughness: 0.85 });
+  const lipMaterial = new THREE.MeshStandardMaterial({ color: "#e8b830", roughness: 0.6 });
+  const ramps: THREE.BufferGeometry[] = [];
+  for (const r of RAMPS) {
+    const w = r.width / 2,
+      L = r.length,
+      B = r.length + r.back,
+      H = r.height;
+    // A triangular prism along +Z, then turned to the ramp's heading.
+    const p = [
+      [-w, 0, 0], [w, 0, 0], [w, H, L], [-w, H, L], [-w, 0, B], [w, 0, B],
+    ];
+    const tri = (a: number, b: number, c: number) => [...p[a], ...p[b], ...p[c]];
+    const verts = [
+      ...tri(0, 2, 1), ...tri(0, 3, 2), // run-up face
+      ...tri(3, 4, 5), ...tri(3, 5, 2), // back face
+      ...tri(0, 4, 3), ...tri(1, 2, 5), // sides
+      ...tri(0, 1, 5), ...tri(0, 5, 4), // underside
+    ];
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.Float32BufferAttribute(verts, 3));
+    g.computeVertexNormals();
+    ramps.push(g);
+    const mesh = new THREE.Mesh(g, rampMaterial);
+    mesh.position.set(r.x, 0.02, r.z);
+    mesh.rotation.y = r.yaw;
+    root.add(mesh);
+    const lip = new THREE.Mesh(new THREE.BoxGeometry(r.width + 0.04, 0.08, 0.5), lipMaterial);
+    ramps.push(lip.geometry);
+    lip.position.set(r.x + Math.sin(r.yaw) * (L - 0.25), H - 0.02, r.z + Math.cos(r.yaw) * (L - 0.25));
+    lip.rotation.set(Math.atan2(H, L), r.yaw, 0, "YXZ");
+    lip.rotation.x = -Math.atan2(H, L);
+    root.add(lip);
+  }
   // Art-deco towers on the distant ridge, beyond the playable service district.
   for (let i = 0; i < 28; i++) {
     const h = 12 + ((i * 19) % 39),
@@ -190,6 +225,9 @@ export function cityScenery(frontage: Record<number, string> = {}) {
     dispose() {
       shadeGeometry.dispose();
       shadeMaterial.dispose();
+      for (const g of ramps) g.dispose();
+      rampMaterial.dispose();
+      lipMaterial.dispose();
       shadeMap.dispose();
       skyGeometry.dispose();
       skyMat.dispose();

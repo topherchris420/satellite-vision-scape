@@ -59,6 +59,7 @@ function createSession<T extends Mission>({
   const lifeVisuals = life ? new CityLifeVisuals(life) : null;
   if (lifeVisuals) game.root.add(lifeVisuals.root);
   const offShot = life?.events.on("shot", (e) => game.showShot(e));
+  const offBoom = life?.events.on("explosion", (e) => game.showExplosion(e.x, e.y, e.z, e.vehicleId));
   if (life) game.respondingHook = (v) => life.police?.responding(v) ?? false;
   const streetAudio =
     life && game.audio
@@ -192,6 +193,7 @@ function createSession<T extends Mission>({
       scenery.dispose();
       mission.dispose();
       offShot?.();
+      offBoom?.();
       streetAudio?.dispose();
       lifeVisuals?.dispose();
       game.respondingHook = null;
