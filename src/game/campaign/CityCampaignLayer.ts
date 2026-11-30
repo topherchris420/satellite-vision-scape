@@ -30,6 +30,8 @@ import {
 import { auditResearch, canResearch, MODES, rigReading, type ResearchCase } from "./cityResearch";
 import { RESEARCH } from "./cityResearchData";
 import type { Verdict } from "./sanFierro";
+import type { CityLife } from "../city/CityLife";
+import { CURB, LANE } from "../city/streets";
 
 const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.z - b.z);
 const OFFICE = "city-hq";
@@ -68,18 +70,30 @@ export class CityCampaignLayer implements GameLayer {
   private disposed = false;
   private readonly offLayer: () => void;
   private readonly offImpact: () => void;
+  private readonly offRespawn: (() => void) | null;
   private readonly enterFilter: Game["interaction"]["enterFilter"];
 
   constructor(
     readonly game: Game,
     private readonly storage: KeyValueStorage | null,
     private readonly locks?: Pick<LockManager, "request">,
+    /** A live street under the story (traffic, police, wallet), when the city has one. */
+    readonly life: CityLife | null = null,
   ) {
     this.record = loadCityRecord(storage);
     this.storageOK = !!storage;
     this.wagon = game.vehicles.vehicles[0];
     this.enterFilter = game.interaction.enterFilter;
-    game.interaction.enterFilter = (v) => v === this.wagon;
+    // A live street lends every car; a quiet one has only the wagon.
+    if (!life?.ambient) game.interaction.enterFilter = (v) => v === this.wagon;
+    life?.owned.add(this.wagon);
+    // Out of action in the middle of a timed task: the checkpoint is lost.
+    this.offRespawn =
+      life?.events.on("playerRespawned", () => {
+        const kind = this.task?.kind;
+        if ((kind === "road" || kind === "triage") && !this.failure)
+          this.failure = "Christopher was out of action. Retry the checkpoint.";
+      }) ?? null;
     game.interaction.providers.push(this.offer);
     this.offLayer = game.addLayer(this);
     this.offImpact = game.events.on("impact", (e) => {
@@ -323,10 +337,21 @@ export class CityCampaignLayer implements GameLayer {
       : TRIAGE[index].point;
   }
 
+  /** Scripted vehicles keep to the right with the rest of the street. */
+  private spawnRoad(variant: Parameters<Game["vehicles"]["spawn"]>[1], x: number, z: number): Vehicle {
+    this.life?.traffic?.clearArea(x, z, 12);
+    const v = this.game.vehicles.spawn(TRANSPORT_HAULER, variant, x, z, 0);
+    this.life?.locked.add(v);
+    return v;
+  }
+
   private clearTraffic() {
     this.courierActive = false;
-    if (this.target) this.game.vehicles.despawn(this.target);
-    if (this.protest) this.game.vehicles.despawn(this.protest.vehicle);
+    for (const v of [this.target, this.protest?.vehicle]) {
+      if (!v) continue;
+      this.life?.locked.delete(v);
+      this.game.vehicles.despawn(v);
+    }
     this.protest = null;
     this.target = null;
     this.driver = null;
@@ -365,7 +390,8 @@ export class CityCampaignLayer implements GameLayer {
     const z = Math.max(-10, Math.min(235, target - (task?.kind === "road" ? 7 : 2)));
     const yaw = task?.kind === "drive" && task.point.z === 0 ? Math.PI : 0;
     this.game.resetForScenario({ x: -6.6, z, yaw });
-    this.wagon.place(-4, z + (yaw ? -4 : 4), yaw);
+    this.wagon.place(-CURB, z + (yaw ? -4 : 4), yaw);
+    this.life?.revive();
     this.office = task === undefined;
   }
 
@@ -485,8 +511,8 @@ export class CityCampaignLayer implements GameLayer {
     const z = task.point.z + (following ? 18 : -15);
     const color =
       task.role === "escort" ? "#b8bec1" : task.role === "relay" ? "#c78a56" : "#805c83";
-    this.target = this.game.vehicles.spawn(
-      TRANSPORT_HAULER,
+    const lane = LANE.north;
+    this.target = this.spawnRoad(
       {
         callsign: "CITY-TRAFFIC",
         paint: color,
@@ -494,23 +520,23 @@ export class CityCampaignLayer implements GameLayer {
         rear: "canopy",
         roof: "bare",
       },
-      3,
+      lane,
       z,
-      0,
     );
     const roads = new RoadNetwork(
       [
-        [3, z],
-        [3, task.end],
+        [lane, z],
+        [lane, task.end],
       ],
       [],
     );
     this.driver = new AiDriver(this.target, roads, following ? 4.9 : 7.4);
-    this.driver.pursue(3, task.end, 0.9);
+    this.driver.pursue(lane, task.end, 0.9);
     this.target.autonomous = true;
     if (task.role === "broadcast") {
-      const vehicle = this.game.vehicles.spawn(
-        TRANSPORT_HAULER,
+      // The protest van runs up the inside of the northbound side, by the centre line.
+      const inside = -0.8;
+      const vehicle = this.spawnRoad(
         {
           callsign: "CITY-PROTEST",
           paint: "#a998c5",
@@ -518,22 +544,21 @@ export class CityCampaignLayer implements GameLayer {
           rear: "canopy",
           roof: "bare",
         },
-        8,
+        inside,
         z - 7,
-        0,
       );
       const driver = new AiDriver(
         vehicle,
         new RoadNetwork(
           [
-            [8, z - 7],
-            [8, task.end],
+            [inside, z - 7],
+            [inside, task.end],
           ],
           [],
         ),
         7.2,
       );
-      driver.pursue(8, task.end, 2);
+      driver.pursue(inside, task.end, 2);
       vehicle.autonomous = true;
       this.protest = { vehicle, driver };
     }
@@ -541,7 +566,7 @@ export class CityCampaignLayer implements GameLayer {
       collision: this.game.collision,
       roads,
       vehicles: this.game.vehicles.vehicles,
-      people: [],
+      people: this.life?.people ?? [],
       walker: null,
     };
     this.elapsed = 0;
@@ -715,7 +740,9 @@ export class CityCampaignLayer implements GameLayer {
     this.disposed = true;
     this.offLayer();
     this.offImpact();
+    this.offRespawn?.();
     this.clearTraffic();
+    this.life?.owned.delete(this.wagon);
     const list = this.game.interaction.providers;
     const index = list.indexOf(this.offer);
     if (index >= 0) list.splice(index, 1);

@@ -304,7 +304,7 @@ export class CityLife implements GameLayer {
 
   /** The police have lost sight of the player (the stars flash). */
   get searching(): boolean {
-    return this.stars > 0 && this.elapsed - this.lastPoliceSight > 1.2;
+    return this.stars > 0 && this.elapsed - this.lastPoliceSight > 1.2 && this.elapsed > this.heatUntil;
   }
 
   get alive(): boolean {

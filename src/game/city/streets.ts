@@ -115,13 +115,10 @@ export class LoopRoads extends RoadNetwork {
 /** Kerbside parked cars: [x, z, yaw]. Each faces the way its side of the avenue runs. */
 export const PARKED: [number, number, number][] = [
   [-CURB, 46, 0],
-  [-CURB, 72, 0],
   [-CURB, 147, 0],
   [-CURB, 186, 0],
   [CURB, 60, Math.PI],
-  [CURB, 101, Math.PI],
   [CURB, 143, Math.PI],
-  [CURB, 178, Math.PI],
   [CURB, 204, Math.PI],
   [-ALLEY - 4.5, 98, 0],
   [ALLEY + 4.5, 150, Math.PI],

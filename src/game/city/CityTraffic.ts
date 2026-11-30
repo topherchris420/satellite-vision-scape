@@ -52,7 +52,7 @@ export interface CityCar {
   waiting: boolean;
 }
 
-const PER_LOOP = 7;
+const PER_LOOP = 6;
 /** Seconds held up before pulling round. */
 const PASS_AFTER = 3.2;
 
@@ -130,6 +130,22 @@ export class CityTraffic {
     car.driver.hold();
     vehicle.autonomous = false;
     return car;
+  }
+
+  /** Move traffic out of the way of something about to appear at (x, z): along its loop, out of reach. */
+  clearArea(x: number, z: number, radius: number): void {
+    const pt = { x: 0, z: 0, tx: 0, tz: 1 };
+    for (const car of this.cars) {
+      if (car.released) continue;
+      const p = car.vehicle.physics;
+      if (Math.hypot(p.x - x, p.z - z) > radius) continue;
+      const s = car.roads.wrap(car.driver.s + 40);
+      car.roads.pointAt(0, s, pt);
+      car.vehicle.place(pt.x, pt.z, Math.atan2(pt.tx, pt.tz));
+      car.driver.startRoute(0, s, 1);
+      car.vehicle.autonomous = true;
+      car.vehicle.physics.wake();
+    }
   }
 
   /** Shots or a crash nearby: drivers within `radius` put their foot down for a while. */

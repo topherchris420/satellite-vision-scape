@@ -1,7 +1,8 @@
 import { SafeCityExit } from "./SafeCityExit";
 import { CityPlay } from "./CityPlay";
-import { DrivePad } from "./CityMissionHUD";
-import { CityRadar } from "./CityInstruments";
+import { CityBanner, DrivePad, RoundsCard } from "./CityMissionHUD";
+import { CityInstruments, CityRadar, cityClock } from "./CityInstruments";
+import { streetBlips } from "@/game/city/blips";
 import { CityResearchDesk } from "./CityResearchDesk";
 import { CityCampaignLayer } from "@/game/campaign/CityCampaignLayer";
 import { TRIAGE, verdicts } from "@/game/campaign/cityEpisodes";
@@ -15,8 +16,9 @@ export function CityCampaign() {
   return (
     <CityPlay
       label="San Fierro story"
-      makeMission={(game, storage) =>
-        new CityCampaignLayer(game, storage, storage ? navigator.locks : undefined)
+      streets
+      makeMission={(game, storage, life) =>
+        new CityCampaignLayer(game, storage, storage ? navigator.locks : undefined, life)
       }
       modal={(mission) => mission.modal}
       waypoint={(mission) => (!mission.modal ? mission.destination : null)}
@@ -52,6 +54,8 @@ function CampaignHUD({
   const notes = m.record.notes;
   const deadline = m.escapeDeadline;
   const taskName = task?.title ?? "Return to the lab";
+  const life = m.life;
+  const onFoot = m.game.interaction.state === "ON_FOOT";
   return (
     <div
       className="city-overlay city-campaign"
@@ -64,6 +68,15 @@ function CampaignHUD({
       data-target-x={m.destination.x}
       data-target-z={m.destination.z}
     >
+      {life && (
+        <CityInstruments
+          life={life}
+          clock={cityClock(life.elapsed, 7 * 60 + 5)}
+          active={!open}
+          refresh={refresh}
+        />
+      )}
+      {!open && life && <CityBanner life={life} />}
       {!open && (
         <>
           <section className="city-objective" aria-label="Current assignment">
@@ -78,6 +91,7 @@ function CampaignHUD({
               </button>
             </header>
             <p>{taskName}</p>
+            {life && <RoundsCard life={life} />}
             <small>
               {Math.round(m.gap)} m{" "}
               {deadline !== null && "· Dispatch in " + Math.ceil(deadline) + " s"}
@@ -138,9 +152,11 @@ function CampaignHUD({
           </section>
           <CityRadar
             game={m.game}
-            dest={m.destination}
+            dest={life?.dropPoint ?? m.destination}
             wagon={m.wagon.physics}
             traffic={m.target?.physics}
+            blips={streetBlips(life)}
+            flash={life?.elapsed ?? 0}
           />
           {task?.kind === "photo" && (
             <div
@@ -178,6 +194,30 @@ function CampaignHUD({
                   <b>{Math.round(drive.speed * 3.6)}</b> km/h
                 </div>
               )}
+              {life && (life.canStartRounds || life.rounds) && (
+                <button
+                  className="city-trigger"
+                  onClick={() => {
+                    m.game.unlockAudio();
+                    life.toggleRounds();
+                    refresh();
+                  }}
+                >
+                  {life.rounds ? "Stop rounds" : "Morning Rounds"} <kbd>R</kbd>
+                </button>
+              )}
+              {life && onFoot && life.canEquip && (
+                <button
+                  className="city-trigger"
+                  aria-label={life.weapon === "sidearm" ? "Fire sidearm" : "Punch"}
+                  onClick={() => {
+                    m.game.unlockAudio();
+                    mobileInput.firePulse = true;
+                  }}
+                >
+                  {life.weapon === "sidearm" ? "Fire" : "Punch"} <kbd>Z</kbd>
+                </button>
+              )}
               <button
                 className="city-primary"
                 disabled={!m.prompt || m.busy}
@@ -188,7 +228,11 @@ function CampaignHUD({
               >
                 {m.prompt ?? "Approach objective"} <kbd>E</kbd>
               </button>
-              <small className="city-keys">WASD / arrows · Space brake · drag to look</small>
+              <small className="city-keys">
+                {m.driving
+                  ? "WASD drive · Space handbrake · E get out · drag to look"
+                  : "WASD · Shift run · E use / enter any car · G weapon · Z attack · Q aim"}
+              </small>
             </div>
           </div>
         </>

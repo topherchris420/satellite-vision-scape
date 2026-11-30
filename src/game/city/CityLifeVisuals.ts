@@ -15,6 +15,11 @@ import { PICKUPS, RECEIPTS, RESPRAY, CROSS_ALLEYS, type PickupKind } from "./str
 
 const POLICE: UniformPalette = { vest: "#2a4a78", legs: "#151a22", alert: "#2a4a78", cap: "#10141b" };
 const DRAW_RADIUS = 140;
+/** Vehicles farther than this are not drawn: the dusk haze has all but swallowed them. */
+const VEHICLE_RADIUS = 190;
+/** Beyond this a vehicle is drawn as a painted silhouette (two instanced boxes), not its full model. */
+const VEHICLE_DETAIL = 70;
+const MAX_FAR = 48;
 const PICKUP_COLOR: Record<PickupKind, string> = {
   health: "#3ddc84",
   armour: "#4aa3ff",
@@ -61,6 +66,10 @@ export class CityLifeVisuals {
   private readonly beaconColumn: THREE.Mesh;
   private readonly beaconRing: THREE.Mesh;
   private readonly roundsSign: THREE.Sprite;
+  private readonly farBody: THREE.InstancedMesh;
+  private readonly farCab: THREE.InstancedMesh;
+  private readonly dummy = new THREE.Object3D();
+  private readonly paint = new Map<string, THREE.Color>();
   private readonly disposers: (() => void)[] = [];
   private time = 0;
 
@@ -194,12 +203,60 @@ export class CityLifeVisuals {
     this.roundsSign = rounds.sprite;
     this.roundsSign.visible = false;
     this.root.add(this.roundsSign);
+    // Far vehicles: a body and a cab per vehicle, in its paint, drawn in two calls for all of them.
+    const farMaterial = track(new THREE.MeshLambertMaterial());
+    this.farBody = new THREE.InstancedMesh(track(new THREE.BoxGeometry(1.95, 1.05, 4.7)), farMaterial, MAX_FAR);
+    this.farCab = new THREE.InstancedMesh(track(new THREE.BoxGeometry(1.8, 0.75, 2.3)), farMaterial, MAX_FAR);
+    for (const m of [this.farBody, this.farCab]) {
+      m.count = 0;
+      m.frustumCulled = false;
+      this.root.add(m);
+      this.disposers.push(() => m.dispose());
+    }
+  }
+
+  private colorOf(id: string, paint: string): THREE.Color {
+    let c = this.paint.get(id);
+    if (!c) {
+      c = new THREE.Color(paint);
+      this.paint.set(id, c);
+    }
+    return c;
   }
 
   update(dt: number): void {
     this.time += dt;
     const life = this.life;
     const p = life.playerPosition();
+    const garage = life.police?.cruisers ?? [];
+    let far = 0;
+    const d = this.dummy;
+    for (const v of life.game.vehicles.vehicles) {
+      const root = v.visual?.root;
+      if (!root) continue;
+      const parkedAway = garage.some((c) => c.vehicle === v && !c.active);
+      const range = Math.hypot(v.physics.x - p.x, v.physics.z - p.z);
+      const near = !parkedAway && (range < VEHICLE_DETAIL || v === life.game.interaction.vehicle);
+      if (root.visible !== near) root.visible = near;
+      if (near || parkedAway || range > VEHICLE_RADIUS || far >= MAX_FAR) continue;
+      const r = v.physics.render;
+      const color = this.colorOf(v.id, v.variant.paint);
+      d.rotation.set(-r.pitch, r.yaw, r.roll, "YXZ");
+      d.position.set(r.x, r.y + 0.95, r.z);
+      d.updateMatrix();
+      this.farBody.setMatrixAt(far, d.matrix);
+      this.farBody.setColorAt(far, color);
+      d.position.set(r.x - Math.sin(r.yaw) * 0.4, r.y + 1.85, r.z - Math.cos(r.yaw) * 0.4);
+      d.updateMatrix();
+      this.farCab.setMatrixAt(far, d.matrix);
+      this.farCab.setColorAt(far, color);
+      far++;
+    }
+    for (const m of [this.farBody, this.farCab]) {
+      m.count = far;
+      m.instanceMatrix.needsUpdate = true;
+      if (m.instanceColor) m.instanceColor.needsUpdate = true;
+    }
     this.crowd.begin(dt);
     for (const q of life.people) {
       if (!q.active && q.alive) continue;

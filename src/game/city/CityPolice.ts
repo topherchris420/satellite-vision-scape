@@ -403,7 +403,6 @@ export class CityPolice {
     c.driver.hold();
     c.active = false;
     c.leaving = false;
-    if (c.vehicle.visual) c.vehicle.visual.root.visible = false;
     for (const o of c.crew) {
       o.restart();
       o.cruiser = c;
@@ -435,7 +434,6 @@ export class CityPolice {
     if (!best) return;
     car.vehicle.resetState();
     car.vehicle.place(best.x, best.z, best.yaw);
-    if (car.vehicle.visual) car.vehicle.visual.root.visible = true;
     car.driver.reset();
     car.active = true;
     car.leaving = false;

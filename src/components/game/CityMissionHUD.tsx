@@ -157,7 +157,14 @@ export function CityMissionHUD({
       data-locomotion={g.interaction.state}
       data-figure={figure}
     >
-      <CityInstruments mission={m} active={!paused && !panel} refresh={refresh} />
+      <CityInstruments
+        life={m.life}
+        clock={m.clock}
+        active={!paused && !panel}
+        canEquip={m.canEquip}
+        onEquip={() => m.toggleEquipment()}
+        refresh={refresh}
+      />
       {!paused && !panel && <CityBanner life={life} />}
       {!paused && !panel && (
         <>

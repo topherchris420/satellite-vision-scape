@@ -1,4 +1,5 @@
 import type { CityStoryLayer } from "@/game/campaign/CityStoryLayer";
+import type { CityLife } from "@/game/city/CityLife";
 import { EDGE_BLIPS, streetBlips, type Blip, type BlipKind } from "@/game/city/blips";
 import { CITY_BLOCKS, CITY_BOUNDS, LAB, SHELTER } from "@/game/world/buildCityWorld";
 
@@ -226,16 +227,27 @@ function EquipmentIcon({ armed }: { armed: boolean }) {
   );
 }
 
+/** District time: the morning moves on three seconds to the minute. */
+export function cityClock(seconds: number, start = 6 * 60 + 42) {
+  const minutes = (start + Math.floor(seconds / 3)) % 1440;
+  return [Math.floor(minutes / 60), minutes % 60].map((n) => String(n).padStart(2, "0")).join(":");
+}
+
 export function CityInstruments({
-  mission: m,
+  life,
+  clock,
   active,
+  canEquip = life.canEquip,
+  onEquip = () => life.cycleWeapon(),
   refresh,
 }: {
-  mission: CityStoryLayer;
+  life: CityLife;
+  clock: string;
   active: boolean;
+  canEquip?: boolean;
+  onEquip?: () => void;
   refresh: () => void;
 }) {
-  const life = m.life;
   const armed = life.weapon === "sidearm";
   const equipped = armed ? "Field sidearm" : "Unarmed";
   const hurt = life.elapsed - life.lastHurt < 0.35;
@@ -245,20 +257,20 @@ export function CityInstruments({
         className="city-slot"
         aria-label={equipped + " — switch equipment"}
         title={equipped + " · Switch equipment (G)"}
-        disabled={!active || !m.canEquip}
+        disabled={!active || !canEquip}
         onClick={() => {
-          m.toggleEquipment();
+          onEquip();
           refresh();
         }}
       >
         <EquipmentIcon armed={armed} />
         {armed && (
           <span aria-label="Ammunition">
-            {m.sidearm.reserve}–{m.sidearm.ammo}
+            {life.sidearm.reserve}–{life.sidearm.ammo}
           </span>
         )}
       </button>
-      <time aria-label="District time">{m.clock}</time>
+      <time aria-label="District time">{clock}</time>
       <meter
         className="city-armour"
         aria-label="Body armour"
@@ -273,19 +285,19 @@ export function CityInstruments({
         aria-label="Christopher's health"
         min="0"
         max="100"
-        value={m.health}
+        value={life.health}
         title="Christopher's health"
       />
-      <strong className="city-cash" aria-label={`Field funds: $${m.cash}`}>
-        ${String(m.cash).padStart(7, "0")}
+      <strong className="city-cash" aria-label={`Field funds: $${life.cash}`}>
+        ${String(life.cash).padStart(7, "0")}
       </strong>
       <div
         className={"city-stars" + (life.searching ? " searching" : "")}
         role="img"
-        aria-label={`Wanted level ${m.wanted} of 6`}
+        aria-label={`Wanted level ${life.stars} of 6`}
       >
         {Array.from({ length: 6 }, (_, i) => (
-          <span key={i} className={i < m.wanted ? "lit" : ""}>
+          <span key={i} className={i < life.stars ? "lit" : ""}>
             ★
           </span>
         ))}
