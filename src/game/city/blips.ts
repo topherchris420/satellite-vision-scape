@@ -17,9 +17,10 @@ export type BlipKind =
   | "rounds"
   | "shop"
   | "contact"
-  | "target";
+  | "target"
+  | "raider";
 export type Blip = { x: number; z: number; kind: BlipKind; label: string; letter?: string; color?: string };
-export const EDGE_BLIPS: ReadonlySet<BlipKind> = new Set(["clinic", "precinct", "respray", "rounds", "shop", "contact", "target"]);
+export const EDGE_BLIPS: ReadonlySet<BlipKind> = new Set(["clinic", "precinct", "respray", "rounds", "shop", "contact", "target", "raider"]);
 
 /** What the street puts on the radar: police, pickups and the places worth knowing. */
 export function streetBlips(life: CityLife | null): Blip[] {
@@ -43,6 +44,7 @@ export function streetBlips(life: CityLife | null): Blip[] {
     }
   const target = jobs?.active?.target;
   if (target) out.push({ x: target.vehicle.physics.x, z: target.vehicle.physics.z, kind: "target", label: "Job target" });
+  for (const r of jobs?.raiders ?? []) out.push({ x: r.vehicle.physics.x, z: r.vehicle.physics.z, kind: "raider", label: "Contractors" });
   for (const c of life.police?.cruisers ?? [])
     if (c.active) out.push({ x: c.vehicle.physics.x, z: c.vehicle.physics.z, kind: "police", label: "Police cruiser" });
   for (const o of life.police?.live ?? [])

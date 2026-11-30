@@ -32,6 +32,8 @@ function BlipMark({ kind, flash, letter, color }: { kind: BlipKind; flash: numbe
           </text>
         </g>
       );
+    case "raider":
+      return <rect x="-3.4" y="-3.4" width="6.8" height="6.8" transform="rotate(45)" fill="#ff3b30" stroke="#0b0b0b" strokeWidth="1" />;
     case "target":
       return <path d="M0 -4.4 4 3.4 -4 3.4Z" fill={on ? "#ff5a4a" : "#ffd25e"} stroke="#0b0b0b" strokeWidth="1" />;
     case "police":
@@ -134,7 +136,7 @@ export function CityMap({
   const p = rig ?? game.player.position;
   const yaw = rig?.yaw ?? game.player.yaw;
   const pad = 8;
-  const keep: ReadonlySet<BlipKind> = new Set(["clinic", "precinct", "respray", "rounds", "shop", "police", "contact", "target"]);
+  const keep: ReadonlySet<BlipKind> = new Set(["clinic", "precinct", "respray", "rounds", "shop", "police", "contact", "target", "raider"]);
   return (
     <svg
       className="city-full-map"

@@ -153,6 +153,8 @@ export class CityLife implements GameLayer {
   readonly owned = new Set<Vehicle>();
   /** Vehicles nobody may take (a mission's subject). */
   readonly locked = new Set<Vehicle>();
+  /** Locked vehicles that still take ramming damage (a job's quarry). */
+  readonly rammable = new Set<Vehicle>();
   /** Told when a bullet strikes a vehicle. */
   readonly vehicleShot: ((v: Vehicle) => void)[] = [];
   wallet: Wallet;
@@ -187,9 +189,11 @@ export class CityLife implements GameLayer {
   lastPoliceSight = -Infinity;
   private resprayLatch = false;
   /** A jump in progress off one of the ramps. */
-  private stunt: { vehicle: Vehicle; x: number; z: number; air: number; peak: number; landing: number } | null = null;
+  private stunt: { vehicle: Vehicle; ramp: number; x: number; z: number; air: number; peak: number; landing: number } | null = null;
   /** Stunt jumps landed this session. */
   stunts = 0;
+  /** The last jump landed: how far, how long, off which ramp (an index into RAMPS) and in what. */
+  lastStunt: { distance: number; air: number; ramp: number; vehicle: Vehicle } | null = null;
   /** When each wreck caught fire; -1 once it has blown. */
   private readonly burning = new Map<Vehicle, number>();
   private lastStruck = -Infinity;
@@ -783,7 +787,7 @@ export class CityLife implements GameLayer {
       if (e.other === "vehicle") {
         const otherId = e.vehicleId === playerCar.id ? e.otherVehicleId : e.vehicleId;
         const other = this.game.vehicles.vehicles.find((v) => v.id === otherId);
-        if (other && !this.locked.has(other) && !this.owned.has(other)) other.damage((e.speed - 4) * 2);
+        if (other && (this.rammable.has(other) || (!this.locked.has(other) && !this.owned.has(other)))) other.damage((e.speed - 4) * 2);
         const cop = other && this.police?.isCruiser(other);
         this.crime(cop ? "security_shot" : "vehicle_crash", cop || this.witnessedAt(e.x, e.y + 1, e.z));
         this.traffic?.scare(e.x, e.z, 25);
@@ -1029,7 +1033,7 @@ export class CityLife implements GameLayer {
     if (!s) {
       if (ph.contact > 0.02 || ph.speed < 8) return;
       const lip = RAMP_LIPS.find((l) => Math.hypot(l.x - ph.x, l.z - ph.z) < 6);
-      if (lip) this.stunt = { vehicle: v, x: lip.x, z: lip.z, air: 0, peak: ph.y, landing: 0 };
+      if (lip) this.stunt = { vehicle: v, ramp: RAMP_LIPS.indexOf(lip), x: lip.x, z: lip.z, air: 0, peak: ph.y, landing: 0 };
       return;
     }
     if (ph.contact < 0.4) {
@@ -1046,6 +1050,7 @@ export class CityLife implements GameLayer {
     const distance = Math.hypot(ph.x - s.x, ph.z - s.z);
     const pay = Math.round((distance * 4 + s.air * 40 + s.peak * 12) / 5) * 5;
     this.stunts++;
+    this.lastStunt = { distance, air: s.air, ramp: s.ramp, vehicle: v };
     this.earn(pay);
     this.events.emit("stage", { t: this.elapsed, challenge: "stunt", index: this.stunts, id: "stunt", total: 0 });
     this.announce("STUNT BONUS", `${Math.round(distance)} m · ${s.air.toFixed(1)} s in the air · +$${pay}`, 3.4);
@@ -1165,7 +1170,7 @@ export class CityLife implements GameLayer {
   }
 
   get canStartRounds(): boolean {
-    return !this.rounds && !!this.roundsVan && this.game.interaction.driven === this.roundsVan;
+    return !this.rounds && !!this.roundsVan && this.game.interaction.driven === this.roundsVan && !this.missions?.active;
   }
 
   /** The next order: somewhere 45–260 m away, with time to get there that tightens level by level. */

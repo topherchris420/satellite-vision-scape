@@ -1,8 +1,8 @@
 # San Fierro streets
 
 Daily Bread and Christopher's San Fierro story share a live city: traffic,
-a crowd, police, pickups, side jobs, eight street jobs from four contacts and
-a wallet that persists. It is an
+a crowd, police, pickups, side jobs, eighteen street jobs from eight contacts
+and a wallet that persists. It is an
 original district built on the same engine as Pine Gap. It uses
 street-crime sandbox mechanics but none of another game's names, characters,
 music, maps or screen text.
@@ -53,7 +53,7 @@ plays the original empty street. The real-time playtest script uses it.
 
 ## Street jobs
 
-Four people in the city have work. A contact with a job waiting stands on a
+Eight people in the city have work. A contact with a job waiting stands on a
 coloured ring with their initial overhead, and shows on the radar and the map
 as a disc with that initial. Walk up and press E. The street pauses while you
 read the offer: take the job or leave it for later. Each contact's jobs come
@@ -62,22 +62,33 @@ in order. The next one unlocks when the last is done.
 | Contact | Where | Jobs |
 | --- | --- | --- |
 | **E. Mora** (M, orange) | Harbor Table, the community kitchen up Harbor Avenue | **Cold Chain** ($400). The kitchen's freezer has died. Take the reefer truck to Cold Store 9 on Market Avenue, wait while it is loaded, and bring it back before the stock thaws. Each leg has 85 seconds. The crates are glass jars, so the truck must keep 70% of its health. **Lunch Rush** ($500). Five lunch orders downtown, in order, in any car, inside 95 seconds. |
-| **Rex** (R, violet) | On Bayview Avenue, across from the docks | **Antenna Run** ($350). Find four transmitter parts dumped around the docks and the bay, on foot or by car, inside 150 seconds. **Static** ($600). A van with a jammer is parked up Bayview. Take Rex's car and stop the van when it runs (ram it or shoot it) before it gets away down Market Avenue, then pull the jammer out. |
+| **Rex** (R, violet) | On Bayview Avenue, across from the docks | **Antenna Run** ($350). Find four transmitter parts dumped around the docks and the bay, on foot or by car, inside 150 seconds. **Static** ($600). A van with a jammer is parked up Bayview. Take Rex's car and stop the van when it runs (ram it or shoot it) before it gets away down Market Avenue, then pull the jammer out. **Blind Spots** ($650). Ram five sensor masts flat along the docks and the promenade, in any car going faster than about 25 km/h, inside 120 seconds. The first one is reported: one star. |
 | **Ines Calder** (I, teal) | The Vers3 field lab | **False Positive** ($450). CERTAIN has flagged a cab as a courier. Follow it in a car, 12–55 m back: too close for too long and the driver spots you, too far and you lose it. When it stops, frame the handover on foot. **Clean Getaway** ($700). Take a cruiser from the precinct lot, lose the three stars that follow, and bring it to the lab. **The Witness** ($800). Drive to the Market Motel, pick up Marisol and get her to the lab inside 150 seconds with two stars on you. The car has to arrive with at least a quarter of its health. |
 | **Nico Vale** (N, yellow) | Outside Dawn Bread | **Flour Run** ($400). Race Mill Street Bakery's van to the flour mill on Bayview Avenue in Dawn Bread's second van. |
+| **Dot Okafor** (D, pink) | Okafor Recovery, beside Mission Auto Parts on Market Avenue | **Repo Job** ($450). Take a grey runabout from outside Hillcrest Flats. The owner calls the police: lose them, then bring the car to the yard with at least 80% of its health. The yard does not count while you still have stars. **Scrap Value** ($600). A cut-and-shut leaves for the auction on Pacific Street once you pull up within 80 m in Dot's tow truck. It folds early (60% health to start): wreck it before it arrives. The wreck burns where it stops. |
+| **Juno Park** (J, blue) | Outside the Harbor Lights Cinema, downtown | **Stunt Double** ($400). Jump any of the four ramps for at least 18 m in the hero car, inside 150 seconds. A shorter jump is counted and shown, not passed. **Chase Scene** ($550). Keep the hero car above 50 km/h for 30 seconds in all. The take starts once you first reach the speed; slower than that for more than 3 seconds ruins it. **The Big Finish** ($900). Two stars at once, then jump the Market Avenue ramp for at least 20 m inside 120 seconds (other ramps do not count), then lose the police. |
+| **Tomas Reyes** (T, green) | The Bay Cabs rank outside the Ferry Row Hostel on Bayview Avenue | **Fare Game** ($450). Three fares in cab nine: stop at each pick-up, wait for the passenger, then reach the drop-off inside 55–60 seconds. The cab has to keep 40% of its health. **Rival Rank** ($550). Race a Rapid Cars driver from Bayview to the Harbor Lights Cinema. He takes Pacific Street; the north plaza is shorter. |
+| **Lena Brandt** (L, red) | The dockers' picket outside Seaward Freight | **Convoy** ($650). In any car, ride with the strike fund truck from the docks to the Union Hotel. Two contractor cars come up the road behind it, overtake anything in the way and ram it. About six seconds of ramming runs it off the road; the count eases off while they are kept away. Ram or shoot each one until it stops. Falling more than 70 m behind for 8 seconds fails too. **Hold the Gate** ($700). Drive to the Pier 14 gate, then stay inside the ring in a car for 45 seconds with two stars on you. Keep moving: officers can only pull you out of a car that has stopped. Out of the ring for more than 8 seconds fails. Then lose the police. |
 
 While a job runs, the objective card shows its title, the contact, what to do
 now and either a clock or the stage count. The radar, the map and a gold
-beacon point at the next place. Parts to collect float and spin. A
-photograph spot has a blue ring. The car a job is about carries an arrow:
-red to stop it, yellow to follow it, green to race it.
+beacon point at the next place. Parts to collect float and spin, and sensor
+masts stand with a red ring and a blinking light. A photograph spot has a blue
+ring, and a place to hold has a wide amber ring. The car a job is about
+carries an arrow: red to stop or wreck it, yellow to follow it, green to race
+it, light blue to protect it. Cars sent after it carry red arrows and show as
+red diamonds on the radar.
 
 A job fails, with the reason on screen, when its clock runs out, its
 vehicle is wrecked or damaged past its limit, a chased van escapes, a tailed
-cab is lost or spots you, the rival van wins, or Christopher is knocked out or
-arrested. Go back to the contact to try again. A finished job pays once and
+cab is lost or spots you, a rival wins, the car to wreck arrives, an escorted
+truck is run off the road or left behind, Christopher leaves the ring he is
+holding or slows down during a take, or he is knocked out or arrested. Go back to the contact to try again. A finished job pays once and
 stays done between visits. Its id is kept in the wallet's one-time list
 (`mission:<id>`), alongside the receipts.
+
+A job's quarry (a van to stop, a car to wreck, a contractor) takes ramming
+damage like any car, though nobody can drive off in it.
 
 Jobs and Morning Rounds take turns: neither starts while the other runs, and
 no job is offered while a story objective is under way (Daily Bread's tail and
@@ -113,9 +124,10 @@ people it flags. None of it describes a real place, person or operation.
   (`99sure.city.life.v1` in browser storage), pickups, the respray, the
   counter, fires, stunts and Morning Rounds.
 - `CityMissions.ts` runs the street jobs. A job is a list of stages: get in a
-  vehicle, drive somewhere, hold still, collect items, hit checkpoints in
-  order, tail, chase or race a car driven by the Free Roam driver, lose the
-  police, draw the police, or take a photograph on foot. The jobs reach the
+  vehicle, drive somewhere, hold still, collect or ram items, hit checkpoints
+  in order, tail, chase, race or wreck a car driven by the Free Roam driver,
+  escort one while raiders come for it, hold a ring, keep up a speed, land a
+  jump, lose the police, draw the police, or take a photograph on foot. The jobs reach the
   world the same way the player does: spawning a vehicle, steering a driver,
   raising the wanted meter and paying through the wallet
   (`tests/city-missions.test.ts`).

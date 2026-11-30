@@ -75,6 +75,10 @@ export class CityLifeVisuals {
   private readonly photoRing: THREE.Mesh;
   private readonly targetArrow: THREE.Mesh;
   private readonly arrowMaterial: THREE.MeshBasicMaterial;
+  /** Sensor masts to ram flat, a ring to hold, and red arrows over the cars sent after an escort. */
+  private readonly masts: THREE.Group[] = [];
+  private readonly guardRing: THREE.Mesh;
+  private readonly raiderArrows: THREE.Mesh[] = [];
   private readonly farBody: THREE.InstancedMesh;
   private readonly farCab: THREE.InstancedMesh;
   private readonly dummy = new THREE.Object3D();
@@ -292,6 +296,35 @@ export class CityLifeVisuals {
     this.targetArrow = new THREE.Mesh(track(new THREE.ConeGeometry(0.55, 1.1, 4).rotateX(Math.PI)), this.arrowMaterial);
     this.targetArrow.visible = false;
     this.root.add(this.targetArrow);
+    const poleGeometry = track(new THREE.CylinderGeometry(0.2, 0.26, 5.6, 10).translate(0, 2.8, 0));
+    const headGeometry = track(new THREE.BoxGeometry(1.1, 0.7, 1.1).translate(0, 5.9, 0));
+    const lampGeometry = track(new THREE.SphereGeometry(0.3, 12, 10).translate(0, 6.5, 0));
+    const baseGeometry = track(new THREE.RingGeometry(1.3, 1.7, 36).rotateX(-Math.PI / 2).translate(0, 0.07, 0));
+    const poleMaterial = track(new THREE.MeshLambertMaterial({ color: "#8d9399" }));
+    const headMaterial = track(new THREE.MeshLambertMaterial({ color: "#2b2f33" }));
+    const lampMaterial = glow("#ff3b30");
+    for (let i = 0; i < 6; i++) {
+      const g = new THREE.Group();
+      g.add(
+        new THREE.Mesh(poleGeometry, poleMaterial),
+        new THREE.Mesh(headGeometry, headMaterial),
+        new THREE.Mesh(lampGeometry, lampMaterial),
+        new THREE.Mesh(baseGeometry, lampMaterial),
+      );
+      g.visible = false;
+      this.root.add(g);
+      this.masts.push(g);
+    }
+    this.guardRing = new THREE.Mesh(track(new THREE.RingGeometry(0.965, 1, 72).rotateX(-Math.PI / 2)), glow("#ffb347"));
+    this.guardRing.visible = false;
+    this.root.add(this.guardRing);
+    const raiderMaterial = glow("#ff5a4a");
+    for (let i = 0; i < 3; i++) {
+      const m = new THREE.Mesh(this.targetArrow.geometry, raiderMaterial);
+      m.visible = false;
+      this.root.add(m);
+      this.raiderArrows.push(m);
+    }
     // Far vehicles: a body and a cab per vehicle, in its paint, drawn in two calls for all of them.
     const farMaterial = track(new THREE.MeshLambertMaterial());
     this.farBody = new THREE.InstancedMesh(track(new THREE.BoxGeometry(1.95, 1.05, 4.7)), farMaterial, MAX_FAR);
@@ -396,26 +429,56 @@ export class CityLifeVisuals {
     }
     const stage = jobs?.stage;
     const active = jobs?.active;
-    let shown = 0;
+    let shown = 0,
+      standing = 0;
     if (stage?.kind === "collect" && active)
       stage.items.forEach((it, i) => {
-        if (active.collected[i] || shown >= this.parts.length) return;
+        if (active.collected[i]) return;
+        if (stage.look === "mast") {
+          if (standing >= this.masts.length) return;
+          const g = this.masts[standing++];
+          g.visible = true;
+          g.position.set(it.x, 0, it.z);
+          g.children[2].scale.setScalar(Math.floor(this.time * 2 + i) % 2 === 0 ? 1.25 : 0.8);
+          return;
+        }
+        if (shown >= this.parts.length) return;
         const m = this.parts[shown++];
         m.visible = true;
         m.position.set(it.x, 1 + Math.sin(this.time * 2.5 + i) * 0.15, it.z);
         m.rotation.y = this.time * 1.7 + i;
       });
     for (let i = shown; i < this.parts.length; i++) this.parts[i].visible = false;
+    for (let i = standing; i < this.masts.length; i++) this.masts[i].visible = false;
+    this.guardRing.visible = stage?.kind === "guard";
+    if (stage?.kind === "guard") {
+      this.guardRing.position.set(stage.at.x, 0.08, stage.at.z);
+      this.guardRing.scale.setScalar(stage.radius);
+    }
+    const raiders = jobs?.raiders ?? [];
+    this.raiderArrows.forEach((m, i) => {
+      const r = raiders[i];
+      m.visible = !!r;
+      if (!r) return;
+      const rp = r.vehicle.physics.render;
+      m.position.set(rp.x, rp.y + 3.4 + Math.sin(this.time * 3 + i) * 0.15, rp.z);
+      m.rotation.y = this.time * 1.5;
+    });
     this.photoRing.visible = stage?.kind === "photo";
     if (stage?.kind === "photo") this.photoRing.position.set(stage.at.x, 0.06, stage.at.z);
     const target = active?.target;
-    const pointAt = target && (stage?.kind === "chase" || stage?.kind === "tail" || stage?.kind === "race" || stage?.kind === "goto");
+    const pointAt =
+      target &&
+      (stage?.kind === "chase" || stage?.kind === "tail" || stage?.kind === "race" || stage?.kind === "goto" || stage?.kind === "wreck" || stage?.kind === "escort");
     this.targetArrow.visible = !!pointAt;
     if (target && pointAt) {
       const r = target.vehicle.physics.render;
       this.targetArrow.position.set(r.x, r.y + 3.6 + Math.sin(this.time * 3) * 0.15, r.z);
       this.targetArrow.rotation.y = this.time * 1.5;
-      this.arrowMaterial.color.set(stage?.kind === "chase" ? "#ff5a4a" : stage?.kind === "race" ? "#9be15d" : "#ffd25e");
+      const kind = stage?.kind;
+      this.arrowMaterial.color.set(
+        kind === "chase" || kind === "wreck" ? "#ff5a4a" : kind === "race" ? "#9be15d" : kind === "escort" ? "#62c7ff" : "#ffd25e",
+      );
     }
     if (van && this.roundsSign.visible) {
       const r = van.physics.render;

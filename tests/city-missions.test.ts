@@ -83,8 +83,18 @@ describe("San Fierro street jobs", () => {
   test("each contact offers their first job, the next unlocks after it, and none start during the tail", () => {
     const c = city();
     try {
-      expect(c.jobs.available().map((m) => m.id).sort()).toEqual(["antenna-run", "cold-chain", "false-positive", "flour-run"]);
-      expect(MISSIONS).toHaveLength(8);
+      expect(c.jobs.available().map((m) => m.id).sort()).toEqual([
+        "antenna-run",
+        "cold-chain",
+        "convoy",
+        "false-positive",
+        "fare-game",
+        "flour-run",
+        "repo-job",
+        "stunt-double",
+      ]);
+      expect(MISSIONS).toHaveLength(18);
+      expect(Object.keys(CONTACTS)).toHaveLength(8);
       for (const m of MISSIONS) expect(m.giver.name).toBe(CONTACTS[m.strand].name);
       c.life.wallet.paid.push("mission:cold-chain");
       expect(c.jobs.available().map((m) => m.id)).toContain("lunch-rush");
@@ -376,6 +386,396 @@ describe("San Fierro street jobs", () => {
       expect(reloaded.jobs.available().map((m) => m.id)).not.toContain("antenna-run");
     } finally {
       reloaded.dispose();
+    }
+  });
+});
+
+/** Put a car somewhere already moving: `speed` m/s along `yaw`. */
+function moving(car: Vehicle, x: number, z: number, yaw: number, speed: number) {
+  car.place(x, z, yaw);
+  car.physics.vx = Math.sin(yaw) * speed;
+  car.physics.vz = Math.cos(yaw) * speed;
+}
+
+describe("San Fierro street jobs: the second batch", () => {
+  test("a job's quarry takes ramming damage, though nobody can steal it", () => {
+    const c = city();
+    try {
+      unlock(c, "static");
+      c.take("static");
+      const rex = c.jobs.active!.vehicle!;
+      c.board(rex);
+      const van = c.jobs.active!.target!.vehicle;
+      expect(c.life.locked.has(van)).toBe(true);
+      const p = van.physics;
+      c.game.events.emit("impact", { x: p.x, y: 0.5, z: p.z, speed: 16, vehicleId: rex.id, other: "vehicle", otherVehicleId: van.id });
+      expect(van.health).toBe(76);
+    } finally {
+      c.dispose();
+    }
+  });
+
+  test("Blind Spots: only a car at speed flattens a mast, and the first one is reported", () => {
+    const c = city();
+    try {
+      unlock(c, "blind-spots");
+      const m = c.take("blind-spots");
+      const stage = m.stages[1];
+      if (stage.kind !== "collect") throw new Error("collect");
+      // On foot, standing at a mast: nothing.
+      c.game.teleportPlayer(stage.items[0].x, stage.items[0].z, 0);
+      c.run(0.3);
+      expect(c.jobs.stage?.kind).toBe("enter");
+      // Christopher's own wagon: taking it is no crime.
+      const car = c.mission.wagon;
+      c.board(car);
+      expect(c.jobs.stage?.kind).toBe("collect");
+      // Rolling into it is not enough.
+      moving(car, stage.items[0].x, stage.items[0].z - 1, 0, 3);
+      c.run(0.1);
+      expect(c.jobs.active!.collected[0]).toBe(false);
+      expect(c.life.stars).toBe(0);
+      for (const [i, it] of stage.items.entries()) {
+        moving(car, it.x, it.z - 1, 0, 12);
+        c.run(0.1);
+        if (i === 0) expect(c.life.stars).toBeGreaterThanOrEqual(1);
+      }
+      expect(c.jobs.done("blind-spots")).toBe(true);
+    } finally {
+      c.dispose();
+    }
+  });
+
+  test("Repo Job: the owner calls it in, and the yard waits until the police have lost you", () => {
+    const c = city();
+    try {
+      c.take("repo-job");
+      const car = c.jobs.active!.vehicle!;
+      expect(car.id).toBe("REPO-4");
+      c.board(car);
+      c.run(0.2);
+      expect(c.life.stars).toBeGreaterThanOrEqual(1);
+      expect(c.jobs.stage?.kind).toBe("goto");
+      car.place(-80.2, -121, Math.PI);
+      c.run(0.5);
+      expect(c.jobs.active).not.toBeNull();
+      expect(c.jobs.detail).toContain("Lose the police");
+      c.life.attention.reset();
+      c.run(0.3);
+      expect(c.jobs.done("repo-job")).toBe(true);
+    } finally {
+      c.dispose();
+    }
+    const dented = city();
+    try {
+      dented.take("repo-job");
+      const car = dented.jobs.active!.vehicle!;
+      dented.board(car);
+      car.damage(25);
+      dented.run(0.1);
+      expect(dented.jobs.active).toBeNull();
+      expect(dented.life.banner?.detail).toContain("dents");
+    } finally {
+      dented.dispose();
+    }
+  });
+
+  test("Scrap Value: the cut-and-shut leaves when you arrive, folds when wrecked, and burns where it stops", () => {
+    const c = city();
+    try {
+      unlock(c, "scrap-value");
+      c.take("scrap-value");
+      const tow = c.jobs.active!.vehicle!;
+      c.board(tow);
+      const sham = c.jobs.active!.target!;
+      expect(sham.vehicle.health).toBe(60);
+      c.run(2);
+      expect(sham.waiting).toBe(true);
+      expect(c.jobs.detail).toContain("leaves when");
+      tow.place(68.5, -140, 0);
+      c.run(3);
+      expect(sham.waiting).toBe(false);
+      expect(sham.vehicle.physics.z).toBeGreaterThan(-95);
+      sham.vehicle.damage(60);
+      c.run(0.2);
+      expect(c.jobs.done("scrap-value")).toBe(true);
+      expect(c.game.vehicles.vehicles.some((v) => v.id === "SHAM-1")).toBe(true);
+      // Long gone: the wreck is cleared away.
+      tow.place(-80, 200, 0);
+      c.run(0.2);
+      expect(c.game.vehicles.vehicles.some((v) => v.id === "SHAM-1")).toBe(false);
+    } finally {
+      c.dispose();
+    }
+    const late = city();
+    try {
+      unlock(late, "scrap-value");
+      late.take("scrap-value");
+      const tow = late.jobs.active!.vehicle!;
+      late.board(tow);
+      tow.place(68.5, -140, 0);
+      const sham = late.jobs.active!.target!.vehicle;
+      // Follow it at a distance and never touch it.
+      expect(
+        late.until(() => late.jobs.active === null, 120, () => {
+          const p = sham.physics;
+          if (Math.hypot(tow.physics.x - p.x, tow.physics.z - p.z) > 70) tow.place(p.x - Math.sin(p.yaw) * 40, p.z - Math.cos(p.yaw) * 40, p.yaw);
+        }),
+      ).toBe(true);
+      expect(late.life.banner?.detail).toContain("auction");
+    } finally {
+      late.dispose();
+    }
+  });
+
+  test("Stunt Double: a real jump off the Harbor Avenue ramp clears 18 m; a short one is counted, not passed", () => {
+    const c = city();
+    try {
+      c.take("stunt-double");
+      const hero = c.jobs.active!.vehicle!;
+      expect(hero.id).toBe("HERO-1");
+      c.board(hero);
+      expect(c.jobs.stage?.kind).toBe("stunt");
+      // A short hop first.
+      c.life.stunts++;
+      c.life.lastStunt = { distance: 12.4, air: 0.6, ramp: 0, vehicle: hero };
+      c.run(0.1);
+      expect(c.jobs.active).not.toBeNull();
+      expect(c.jobs.detail).toBe("Best 12 of 18 m");
+      // Then flat out up the median and over the ramp.
+      hero.place(0, 42, 0);
+      c.game.input.keyDown("KeyW");
+      const landed = c.until(() => c.jobs.active === null, 14);
+      c.game.input.keyUp("KeyW");
+      expect(landed).toBe(true);
+      expect(c.life.lastStunt!.distance).toBeGreaterThanOrEqual(18);
+      expect(c.jobs.done("stunt-double")).toBe(true);
+    } finally {
+      c.dispose();
+    }
+  });
+
+  test("Chase Scene: thirty seconds above 50 km/h, and failing when the car slows for too long", () => {
+    const c = city();
+    try {
+      unlock(c, "chase-scene");
+      c.take("chase-scene");
+      const hero = c.jobs.active!.vehicle!;
+      c.board(hero);
+      // Slow to start with is fine: the take begins once the car is up to speed.
+      c.run(5);
+      expect(c.jobs.active).not.toBeNull();
+      let z = 400;
+      expect(
+        c.until(() => c.jobs.active === null, 40, () => {
+          z -= 15 / 30;
+          moving(hero, -106, z, Math.PI, 15);
+        }),
+      ).toBe(true);
+      expect(c.jobs.done("chase-scene")).toBe(true);
+    } finally {
+      c.dispose();
+    }
+    const slow = city();
+    try {
+      unlock(slow, "chase-scene");
+      slow.take("chase-scene");
+      const hero = slow.jobs.active!.vehicle!;
+      slow.board(hero);
+      let z = 400;
+      slow.run(4, () => {
+        z -= 15 / 30;
+        moving(hero, -106, z, Math.PI, 15);
+      });
+      expect(slow.jobs.active?.started).toBe(true);
+      hero.place(-106, z, Math.PI);
+      slow.run(3.5);
+      expect(slow.jobs.active).toBeNull();
+      expect(slow.life.banner?.detail).toContain("Too slow");
+    } finally {
+      slow.dispose();
+    }
+  });
+
+  test("The Big Finish: two stars, the Market Avenue ramp only, then lose the police", () => {
+    const c = city();
+    try {
+      unlock(c, "big-finish");
+      c.take("big-finish");
+      const hero = c.jobs.active!.vehicle!;
+      c.board(hero);
+      c.run(0.2);
+      expect(c.life.stars).toBeGreaterThanOrEqual(2);
+      expect(c.jobs.stage?.kind).toBe("stunt");
+      c.life.stunts++;
+      c.life.lastStunt = { distance: 24, air: 1.1, ramp: 0, vehicle: hero };
+      c.run(0.1);
+      expect(c.jobs.stage?.kind).toBe("stunt");
+      c.life.stunts++;
+      c.life.lastStunt = { distance: 21, air: 1, ramp: 3, vehicle: hero };
+      c.run(0.1);
+      expect(c.jobs.stage?.kind).toBe("escape");
+      c.life.attention.reset();
+      c.run(0.2);
+      expect(c.jobs.done("big-finish")).toBe(true);
+    } finally {
+      c.dispose();
+    }
+  });
+
+  test("Fare Game: three fares picked up and dropped on the clock, or a fare lost to the clock", () => {
+    const c = city();
+    try {
+      const m = c.take("fare-game");
+      const cab = c.jobs.active!.vehicle!;
+      expect(cab.id).toBe("CAB-9");
+      c.board(cab);
+      for (const s of m.stages.slice(1)) {
+        expect(c.jobs.stage?.text).toBe(s.text);
+        if (s.kind === "goto" && s.at !== "target") {
+          cab.place(s.at.x, s.at.z, 0);
+          c.run(0.2);
+        } else if (s.kind === "hold") c.run(s.seconds + 0.2);
+      }
+      expect(c.jobs.done("fare-game")).toBe(true);
+    } finally {
+      c.dispose();
+    }
+    const late = city();
+    try {
+      late.take("fare-game");
+      const cab = late.jobs.active!.vehicle!;
+      late.board(cab);
+      cab.place(80.2, 112, 0);
+      late.run(2);
+      expect(late.jobs.stage?.text).toContain("Union Hotel");
+      late.run(56);
+      expect(late.jobs.active).toBeNull();
+      expect(late.life.banner?.detail).toContain("Out of time");
+    } finally {
+      late.dispose();
+    }
+  });
+
+  test("Rival Rank: first to the cinema, or the Rapid Cars driver takes the fare", () => {
+    const c = city();
+    try {
+      unlock(c, "rival-rank");
+      c.take("rival-rank");
+      const cab = c.jobs.active!.vehicle!;
+      c.board(cab);
+      expect(c.jobs.stage?.kind).toBe("race");
+      cab.place(8.4, 268, Math.PI);
+      c.run(0.3);
+      expect(c.jobs.done("rival-rank")).toBe(true);
+    } finally {
+      c.dispose();
+    }
+    const slow = city();
+    try {
+      unlock(slow, "rival-rank");
+      slow.take("rival-rank");
+      slow.board(slow.jobs.active!.vehicle!);
+      expect(slow.until(() => slow.jobs.active === null, 90)).toBe(true);
+      expect(slow.life.banner?.detail).toContain("the cinema first");
+    } finally {
+      slow.dispose();
+    }
+  });
+
+  test("Convoy: contractors come up behind the truck; drive them off and it reaches the Union Hotel", () => {
+    const c = city();
+    try {
+      c.take("convoy");
+      const car = c.life.parked[8];
+      c.board(car);
+      expect(c.jobs.stage?.kind).toBe("escort");
+      const truck = c.jobs.active!.target!;
+      expect(truck.waiting).toBe(true);
+      const seen = new Set<string>();
+      expect(
+        c.until(() => c.jobs.active === null, 150, () => {
+          const p = truck.vehicle.physics;
+          // Ride 14 m behind it, and wreck every raider the moment it shows.
+          if (Math.hypot(car.physics.x - p.x, car.physics.z - p.z) > 20) car.place(p.x - Math.sin(p.yaw) * 14, p.z - Math.cos(p.yaw) * 14, p.yaw);
+          for (const r of c.jobs.active?.raiders ?? []) {
+            seen.add(r.vehicle.id);
+            if (!r.disabled) r.vehicle.damage(70);
+          }
+        }),
+      ).toBe(true);
+      expect([...seen].sort()).toEqual(["CTR-1", "CTR-2"]);
+      expect(c.jobs.done("convoy")).toBe(true);
+      expect(c.game.vehicles.vehicles.some((v) => v.id.startsWith("CTR-"))).toBe(false);
+    } finally {
+      c.dispose();
+    }
+  });
+
+  test("Convoy fails when a raider is left to force the truck off the road", () => {
+    const c = city();
+    try {
+      c.take("convoy");
+      const car = c.life.parked[8];
+      c.board(car);
+      const truck = c.jobs.active!.target!;
+      expect(
+        c.until(() => c.jobs.active === null, 120, () => {
+          const p = truck.vehicle.physics;
+          // Keep up, from the far lane, but leave the raiders alone.
+          if (Math.hypot(car.physics.x - p.x, car.physics.z - p.z) > 40) car.place(p.x + Math.cos(p.yaw) * 9, p.z - Math.sin(p.yaw) * 9 - Math.cos(p.yaw) * 20, p.yaw);
+        }),
+      ).toBe(true);
+      expect(c.life.banner?.detail).toContain("off the road");
+    } finally {
+      c.dispose();
+    }
+  });
+
+  test("Hold the Gate: forty-five seconds inside the ring under two stars, then lose them; leaving the ring fails", () => {
+    const c = city();
+    try {
+      unlock(c, "hold-the-gate");
+      const m = c.take("hold-the-gate");
+      const guard = m.stages[3];
+      if (guard.kind !== "guard") throw new Error("guard");
+      const car = c.life.parked[8];
+      c.board(car);
+      car.place(guard.at.x, guard.at.z, Math.PI);
+      c.run(0.3);
+      expect(c.jobs.stage?.kind).toBe("guard");
+      expect(c.life.stars).toBeGreaterThanOrEqual(2);
+      // Circle inside the ring so nobody can pull Christopher out.
+      let a = 0;
+      expect(
+        c.until(() => c.jobs.stage?.kind !== "guard", 50, () => {
+          a += 0.8 / 30;
+          moving(car, guard.at.x + Math.cos(a) * 7, guard.at.z + Math.sin(a) * 7, Math.atan2(-Math.sin(a), Math.cos(a)), 6);
+        }),
+      ).toBe(true);
+      expect(c.jobs.stage?.kind).toBe("escape");
+      c.life.attention.reset();
+      c.run(0.2);
+      expect(c.jobs.done("hold-the-gate")).toBe(true);
+    } finally {
+      c.dispose();
+    }
+    const left = city();
+    try {
+      unlock(left, "hold-the-gate");
+      const m = left.take("hold-the-gate");
+      const guard = m.stages[3];
+      if (guard.kind !== "guard") throw new Error("guard");
+      const car = left.life.parked[8];
+      left.board(car);
+      car.place(guard.at.x, guard.at.z, Math.PI);
+      left.run(0.3);
+      car.place(guard.at.x, guard.at.z + 60, 0);
+      left.run(9);
+      expect(left.jobs.active).toBeNull();
+      expect(left.life.banner?.detail).toContain("left your post");
+    } finally {
+      left.dispose();
     }
   });
 });
