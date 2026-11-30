@@ -5,7 +5,7 @@ import { CollisionLayer, createBox } from "./colliders";
 import { GroundQuery, boxSurface } from "./GroundQuery";
 
 export const LAB = { x: -11, z: 0 };
-export const SHELTER = { x: -6, z: 218 };
+export const SHELTER = { x: -10.6, z: 218 };
 /** Dawn Bread's van waits at the kerb under the bakery sign. */
 export const BAKERY = { x: 8.4, z: 26 };
 /**
