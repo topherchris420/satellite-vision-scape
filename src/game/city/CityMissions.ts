@@ -124,6 +124,8 @@ const KERB = {
   marketSouth: AVENUE.market + 7.7,
 };
 const LAB_KERB = { x: KERB.harborNorth, z: 4 };
+/** The Pier 14 gate: Bayview's junction with the 22 m south edge road. */
+const PIER_GATE = { x: AVENUE.bayview, z: -163 };
 
 export const MISSIONS: MissionDef[] = [
   {
@@ -155,7 +157,7 @@ export const MISSIONS: MissionDef[] = [
         radius: 5,
         drive: "job",
         stop: true,
-        time: 85,
+        time: 65,
       },
       { kind: "hold", text: "Hold still while they load the crates.", seconds: 5 },
       {
@@ -165,7 +167,7 @@ export const MISSIONS: MissionDef[] = [
         radius: 5,
         drive: "job",
         stop: true,
-        time: 85,
+        time: 65,
       },
     ],
   },
@@ -190,7 +192,7 @@ export const MISSIONS: MissionDef[] = [
           { x: KERB.harborSouth, z: 377 },
           { x: KERB.marketSouth, z: 304 },
         ],
-        time: 95,
+        time: 70,
         radius: 5,
       },
     ],
@@ -233,8 +235,9 @@ export const MISSIONS: MissionDef[] = [
         kind: "scout",
         variant: { paint: "#6b3fa0", canvas: "#2a1f33", rear: "open", roof: "open" },
         callsign: "REX-1",
+        // Clear of the car parked at the kerb outside Bayview Hall.
         x: KERB.bayviewNorth,
-        z: 48,
+        z: 71,
         yaw: 0,
       },
     },
@@ -341,7 +344,7 @@ export const MISSIONS: MissionDef[] = [
       },
       { kind: "hold", text: "Wait while Marisol gets in.", seconds: 3 },
       { kind: "alert", text: "They called it in: the police are coming. Get her to the lab.", stars: 2 },
-      { kind: "goto", text: "Get Marisol to the lab.", at: LAB_KERB, radius: 6, drive: "job", stop: true, time: 150 },
+      { kind: "goto", text: "Get Marisol to the lab.", at: LAB_KERB, radius: 6, drive: "job", stop: true, time: 110 },
     ],
   },
   {
@@ -681,7 +684,7 @@ export const MISSIONS: MissionDef[] = [
           { callsign: "CTR-2", kind: "utility", variant: { paint: "#1f2328", canvas: "#111316", rear: "hardtop", roof: "bare" }, after: 27, cruise: 17 },
         ],
         max: 70,
-        disableAt: 40,
+        disableAt: 50,
         lost: "They ran the truck off the road.",
       },
     ],
@@ -698,9 +701,10 @@ export const MISSIONS: MissionDef[] = [
     outro: "The picket held. Not one crew got through.",
     stages: [
       { kind: "enter", text: "Get a car.", any: true },
-      { kind: "goto", text: "Drive to the Pier 14 gate.", at: { x: BAY.south, z: -150 }, radius: 10, drive: "any" },
+      // The gate road: where Bayview meets the wide south edge road, room enough to keep circling.
+      { kind: "goto", text: "Drive to the Pier 14 gate.", at: PIER_GATE, radius: 10, drive: "any" },
       { kind: "alert", text: "Here come the police with the crews. Hold the gate!", stars: 2 },
-      { kind: "guard", text: "Hold the gate for 45 seconds.", at: { x: BAY.south, z: -150 }, radius: 14, seconds: 45, drive: "any" },
+      { kind: "guard", text: "Hold the gate for 45 seconds. Keep moving inside the ring.", at: PIER_GATE, radius: 18, seconds: 45, drive: "any" },
       { kind: "escape", text: "The picket is up. Now lose the police.", stars: 2 },
     ],
   },
@@ -743,18 +747,22 @@ export interface Raider {
   replanIn: number;
   /** Seconds it has sat wedged somewhere away from its quarry (it is put back on the road after a while). */
   stuckFor: number;
+  /** Knocked back by a solid hit: seconds it brakes off before coming again. */
+  reeling: number;
+  lastHealth: number;
 }
 
 /** Seconds a raider may spend alongside an escorted car before it is forced off the road. */
-export const ESCORT_PRESSURE = 6;
+export const ESCORT_PRESSURE = 8;
+/** A hit that takes this much off a raider knocks it back for a moment. */
+const RAIDER_KNOCK = { damage: 8, seconds: 1.5 } as const;
 /** How close (m) a raider must be to an escorted car to count as forcing it. */
 const RAIDER_REACH = 6.5;
 
 const MISSION_PAID = (id: string) => `mission:${id}`;
 
-/** The point `back` metres behind (x, z) along a route (carried on back past its start), and the heading there. */
-function behindOnRoute(route: Pt[], x: number, z: number, back: number): { x: number; z: number; yaw: number } {
-  // The segment nearest (x, z), and how far along the route that is.
+/** How far along a route (in metres from its start) the point nearest (x, z) lies. */
+export function alongRoute(route: Pt[], x: number, z: number): number {
   let bestD = Infinity,
     at = 0,
     run = 0;
@@ -770,7 +778,23 @@ function behindOnRoute(route: Pt[], x: number, z: number, back: number): { x: nu
     }
     run += len;
   }
-  let want = at - back;
+  return at;
+}
+
+/** The route's corners between two distances along it: the way a raider follows its quarry round the streets. */
+export function cornersBetween(route: Pt[], from: number, to: number): Pt[] {
+  const out: Pt[] = [];
+  let run = 0;
+  for (let i = 1; i < route.length; i++) {
+    run += Math.hypot(route[i].x - route[i - 1].x, route[i].z - route[i - 1].z);
+    if (run > from + 1 && run < to - 1) out.push({ x: route[i].x, z: route[i].z });
+  }
+  return out;
+}
+
+/** The point `back` metres behind (x, z) along a route (carried on back past its start), and the heading there. */
+function behindOnRoute(route: Pt[], x: number, z: number, back: number): { x: number; z: number; yaw: number } {
+  let want = alongRoute(route, x, z) - back;
   if (want < 0) {
     // Behind the start: straight back along the first leg.
     const [a, b] = route;
@@ -999,7 +1023,7 @@ export class CityMissions {
     const vehicle = life.game.vehicles.spawn(spec, { ...variant, callsign }, x, z, yaw);
     // Nobody else gets to drive it, but it can be rammed and shot like any car.
     life.locked.add(vehicle);
-    life.rammable.add(vehicle);
+    life.addQuarry(vehicle);
     return vehicle;
   }
 
@@ -1030,13 +1054,13 @@ export class CityMissions {
     const driver = new AiDriver(vehicle, new RoadNetwork([[at.x, at.z], [p.x, p.z]], []), r.cruise);
     vehicle.autonomous = true;
     vehicle.physics.wake();
-    a.raiders.push({ vehicle, driver, disabled: false, replanIn: 0, stuckFor: 0 });
+    a.raiders.push({ vehicle, driver, disabled: false, replanIn: 0, stuckFor: 0, reeling: 0, lastHealth: vehicle.health });
     this.life.tell("Contractors coming up behind the truck. Stop them!", 3);
   }
 
   private release(v: Vehicle): void {
     this.life.locked.delete(v);
-    this.life.rammable.delete(v);
+    this.life.forgetQuarry(v);
     this.life.game.vehicles.despawn(v);
   }
 
@@ -1300,7 +1324,8 @@ export class CityMissions {
     const raiderWorld = raiding ? { ...world, vehicles: [] } : world;
     if (moving) {
       t.driver.update(step, world);
-      if (Math.hypot(p.x - t.driver.targetX, p.z - t.driver.targetZ) < 5) {
+      // At its stop (or shoved past it after getting there): parked once it has stopped rolling.
+      if (t.driver.mode === "hold" || Math.hypot(p.x - t.driver.targetX, p.z - t.driver.targetZ) < 5) {
         t.driver.hold();
         if (p.speed < 0.6) {
           t.arrived = true;
@@ -1311,6 +1336,15 @@ export class CityMissions {
     for (const r of a.raiders) {
       if (r.disabled) continue;
       const rp = r.vehicle.physics;
+      // A solid hit knocks it off its line: it brakes, and the quarry gets away for a moment.
+      if (r.lastHealth - r.vehicle.health >= RAIDER_KNOCK.damage) r.reeling = RAIDER_KNOCK.seconds;
+      r.lastHealth = r.vehicle.health;
+      if (r.reeling > 0) {
+        r.reeling -= step;
+        r.driver.hold();
+        r.replanIn = 0;
+        continue;
+      }
       // Wedged against a corner, well short of the quarry: it comes back up the road behind it.
       r.stuckFor = rp.speed < 0.6 && Math.hypot(rp.x - p.x, rp.z - p.z) > 12 ? r.stuckFor + step : 0;
       if (r.stuckFor > 4) {
@@ -1341,10 +1375,11 @@ export class CityMissions {
           r.driver.pursue(aim.x, aim.z, 0);
           r.driver.waypoints = [aim];
         } else {
-          // Aim where the quarry is going to be, and drive into it.
+          // Up the quarry's own road, round its corners, and into it where it is going to be.
           const aim = { x: p.x + p.vx * 2.5, z: p.z + p.vz * 2.5 };
           r.driver.pursue(aim.x, aim.z, 0);
-          r.driver.waypoints = streetRoute({ x: rp.x, z: rp.z }, aim);
+          const corners = cornersBetween(t.route, alongRoute(t.route, rp.x, rp.z), alongRoute(t.route, p.x, p.z));
+          r.driver.waypoints = corners.length ? [...corners, aim] : streetRoute({ x: rp.x, z: rp.z }, aim);
         }
         r.driver.waypointIndex = 0;
       }

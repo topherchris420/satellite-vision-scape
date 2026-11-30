@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { Game } from "../src/game/Game";
-import { CityLife, LIFE_KEY, parseWallet } from "../src/game/city/CityLife";
-import { MISSIONS, CONTACTS, type MissionDef } from "../src/game/city/CityMissions";
+import { CityLife, LIFE_KEY, RAM, parseWallet } from "../src/game/city/CityLife";
+import { MISSIONS, CONTACTS, alongRoute, cornersBetween, type MissionDef } from "../src/game/city/CityMissions";
 import { CityStoryLayer } from "../src/game/campaign/CityStoryLayer";
 import { BAKERY_KEY } from "../src/game/campaign/bakery";
 import { CITY_DISTRICT } from "../src/game/world/buildCityWorld";
@@ -140,7 +140,7 @@ describe("San Fierro street jobs", () => {
     try {
       c.take("cold-chain");
       c.board(c.jobs.active!.vehicle!);
-      c.run(86);
+      c.run(66);
       expect(c.jobs.active).toBeNull();
       expect(c.life.banner?.title).toBe("MISSION FAILED");
       expect(c.game.vehicles.vehicles.some((v) => v.id === "MORA-1")).toBe(true);
@@ -398,7 +398,7 @@ function moving(car: Vehicle, x: number, z: number, yaw: number, speed: number) 
 }
 
 describe("San Fierro street jobs: the second batch", () => {
-  test("a job's quarry takes ramming damage, though nobody can steal it", () => {
+  test("a job's quarry takes damage from every solid knock, once per collision, though nobody can steal it", () => {
     const c = city();
     try {
       unlock(c, "static");
@@ -408,8 +408,19 @@ describe("San Fierro street jobs: the second batch", () => {
       const van = c.jobs.active!.target!.vehicle;
       expect(c.life.locked.has(van)).toBe(true);
       const p = van.physics;
-      c.game.events.emit("impact", { x: p.x, y: 0.5, z: p.z, speed: 16, vehicleId: rex.id, other: "vehicle", otherVehicleId: van.id });
-      expect(van.health).toBe(76);
+      const knock = (speed: number) =>
+        c.game.events.emit("impact", { x: p.x, y: 0.5, z: p.z, speed, vehicleId: rex.id, other: "vehicle", otherVehicleId: van.id });
+      // A shove from its bumper at a few metres a second counts (it used to do nothing below 4 m/s).
+      knock(3);
+      expect(van.health).toBeCloseTo(100 - (3 - RAM.threshold) * RAM.damage, 5);
+      // A second contact in the same collision is the same knock.
+      knock(3);
+      expect(van.health).toBeCloseTo(100 - (3 - RAM.threshold) * RAM.damage, 5);
+      c.run(RAM.cooldown + 0.05);
+      knock(10);
+      expect(van.health).toBeCloseTo(100 - (3 - RAM.threshold) * RAM.damage - (10 - RAM.threshold) * RAM.damage, 5);
+      // Christopher's own car only feels the hard ones.
+      expect(rex.health).toBeGreaterThanOrEqual(100 - (10 - 5) * 2 - 0.001);
     } finally {
       c.dispose();
     }
@@ -776,6 +787,183 @@ describe("San Fierro street jobs: the second batch", () => {
       expect(left.life.banner?.detail).toContain("left your post");
     } finally {
       left.dispose();
+    }
+  });
+});
+
+/**
+ * A player at the keys: steer for a point, flat out, and after each knock
+ * against `ram` ease off for a moment, then go again.
+ */
+function atTheWheel(game: Game) {
+  const held = new Set<string>();
+  const key = (code: string, on: boolean) => {
+    if (on && !held.has(code)) {
+      game.input.keyDown(code);
+      held.add(code);
+    } else if (!on && held.has(code)) {
+      game.input.keyUp(code);
+      held.delete(code);
+    }
+  };
+  let backOff = 0;
+  return {
+    toward(car: Vehicle, x: number, z: number, opts: { ram?: Vehicle } = {}) {
+      const p = car.physics;
+      let err = Math.atan2(x - p.x, z - p.z) - p.yaw;
+      while (err > Math.PI) err -= 2 * Math.PI;
+      while (err < -Math.PI) err += 2 * Math.PI;
+      if (opts.ram && Math.hypot(opts.ram.physics.x - p.x, opts.ram.physics.z - p.z) < 5.6) backOff = 20;
+      if (backOff > 0) backOff--;
+      key("KeyW", backOff === 0);
+      key("KeyA", err > 0.05);
+      key("KeyD", err < -0.05);
+    },
+    release() {
+      for (const k of [...held]) key(k, false);
+    },
+  };
+}
+
+/** Where to aim to hit a car: just behind its tail. */
+const tailOf = (v: Vehicle) => ({ x: v.physics.x - Math.sin(v.physics.yaw) * 1.5, z: v.physics.z - Math.cos(v.physics.yaw) * 1.5 });
+
+describe("San Fierro street jobs: winnable at the wheel", () => {
+  test("Static: chasing the van and ramming it from behind stops it before it gets away", () => {
+    const c = city();
+    try {
+      unlock(c, "static");
+      c.take("static");
+      const rex = c.jobs.active!.vehicle!;
+      c.board(rex);
+      const wheel = atTheWheel(c.game);
+      const stopped = c.until(() => c.jobs.stage?.kind !== "chase", 90, () => {
+        const van = c.jobs.active?.target?.vehicle;
+        if (!van) return;
+        const t = tailOf(van);
+        wheel.toward(rex, t.x, t.z, { ram: van });
+      });
+      wheel.release();
+      expect(stopped).toBe(true);
+      expect(c.jobs.stage?.kind).toBe("goto");
+      expect(c.jobs.active!.target!.disabled).toBe(true);
+    } finally {
+      c.dispose();
+    }
+  });
+
+  test("Scrap Value: Dot's tow truck rams the cut-and-shut to a wreck before the auction", () => {
+    const c = city();
+    try {
+      unlock(c, "scrap-value");
+      c.take("scrap-value");
+      const tow = c.jobs.active!.vehicle!;
+      c.board(tow);
+      // Round to Bayview behind it (getting there is not the question here).
+      tow.place(68.5, -140, 0);
+      const wheel = atTheWheel(c.game);
+      const wrecked = c.until(() => c.jobs.active === null, 120, () => {
+        const sham = c.jobs.active?.target?.vehicle;
+        if (!sham) return;
+        const t = tailOf(sham);
+        wheel.toward(tow, t.x, t.z, { ram: sham });
+      });
+      wheel.release();
+      expect(wrecked).toBe(true);
+      expect(c.jobs.done("scrap-value")).toBe(true);
+    } finally {
+      c.dispose();
+    }
+  });
+
+  test("Convoy: each contractor that reaches the truck can be rammed off it at the wheel in time", () => {
+    const c = city();
+    try {
+      c.take("convoy");
+      const car = c.mission.wagon;
+      c.board(car);
+      car.place(68.5, -80, 0);
+      const wheel = atTheWheel(c.game);
+      let driving = false;
+      const rammedOff = new Set<string>();
+      const delivered = c.until(() => c.jobs.active === null, 150, () => {
+        const a = c.jobs.active;
+        if (!a?.target) return;
+        const truck = a.target.vehicle.physics;
+        // A contractor closing on the truck: take the wheel and ram it until it stops.
+        const raider = c.jobs.raiders.find((r) => Math.hypot(r.vehicle.physics.x - truck.x, r.vehicle.physics.z - truck.z) < 30)?.vehicle;
+        if (raider) {
+          if (!driving) {
+            // Come up behind it, as a player riding with the truck would be.
+            const rp = raider.physics;
+            car.place(rp.x - Math.sin(rp.yaw) * 14, rp.z - Math.cos(rp.yaw) * 14, rp.yaw);
+            car.physics.vx = rp.vx;
+            car.physics.vz = rp.vz;
+            driving = true;
+          }
+          const t = tailOf(raider);
+          wheel.toward(car, t.x, t.z, { ram: raider });
+          return;
+        }
+        if (driving) {
+          wheel.release();
+          driving = false;
+        }
+        for (const r of a.raiders) if (r.disabled) rammedOff.add(r.vehicle.id);
+        // Otherwise ride along 16 m behind the truck.
+        if (!a.target.waiting) car.place(truck.x - Math.sin(truck.yaw) * 16, truck.z - Math.cos(truck.yaw) * 16, truck.yaw);
+        else if (Math.hypot(car.physics.x - truck.x, car.physics.z - truck.z) > 30) car.place(truck.x, truck.z - 20, 0);
+      });
+      wheel.release();
+      expect(delivered).toBe(true);
+      expect(c.jobs.done("convoy")).toBe(true);
+      expect([...rammedOff].length).toBeGreaterThanOrEqual(1);
+    } finally {
+      c.dispose();
+    }
+  });
+
+  test("Hold the Gate: circling inside the ring at the keys holds it for 45 s while the police ram", () => {
+    const c = city();
+    try {
+      unlock(c, "hold-the-gate");
+      const m = c.take("hold-the-gate");
+      const guard = m.stages[3];
+      if (guard.kind !== "guard") throw new Error("guard");
+      const car = c.mission.wagon;
+      c.board(car);
+      car.place(guard.at.x, guard.at.z, Math.PI / 2);
+      c.run(0.3);
+      expect(c.jobs.stage?.kind).toBe("guard");
+      expect(c.life.stars).toBeGreaterThanOrEqual(2);
+      // Round a 9.5 m circle at walking-pace-plus, never stopping long enough to be pulled out.
+      car.place(guard.at.x + 9.5, guard.at.z, 0);
+      const held = new Set<string>();
+      const key = (k: string, on: boolean) => {
+        if (on && !held.has(k)) {
+          c.game.input.keyDown(k);
+          held.add(k);
+        } else if (!on && held.has(k)) {
+          c.game.input.keyUp(k);
+          held.delete(k);
+        }
+      };
+      const done = c.until(() => c.jobs.stage?.kind !== "guard", 60, () => {
+        const p = car.physics;
+        const ang = Math.atan2(p.z - guard.at.z, p.x - guard.at.x) + 1.2;
+        let err = Math.atan2(guard.at.x + Math.cos(ang) * 9.5 - p.x, guard.at.z + Math.sin(ang) * 9.5 - p.z) - p.yaw;
+        while (err > Math.PI) err -= 2 * Math.PI;
+        while (err < -Math.PI) err += 2 * Math.PI;
+        key("KeyW", p.speed < 5);
+        key("KeyA", err > 0.08);
+        key("KeyD", err < -0.08);
+      });
+      for (const k of [...held]) key(k, false);
+      expect(done).toBe(true);
+      expect(c.jobs.stage?.kind).toBe("escape");
+      expect(c.life.alive).toBe(true);
+    } finally {
+      c.dispose();
     }
   });
 });

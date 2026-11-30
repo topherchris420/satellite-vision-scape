@@ -61,14 +61,14 @@ in order. The next one unlocks when the last is done.
 
 | Contact | Where | Jobs |
 | --- | --- | --- |
-| **E. Mora** (M, orange) | Harbor Table, the community kitchen up Harbor Avenue | **Cold Chain** ($400). The kitchen's freezer has died. Take the reefer truck to Cold Store 9 on Market Avenue, wait while it is loaded, and bring it back before the stock thaws. Each leg has 85 seconds. The crates are glass jars, so the truck must keep 70% of its health. **Lunch Rush** ($500). Five lunch orders downtown, in order, in any car, inside 95 seconds. |
+| **E. Mora** (M, orange) | Harbor Table, the community kitchen up Harbor Avenue | **Cold Chain** ($400). The kitchen's freezer has died. Take the reefer truck to Cold Store 9 on Market Avenue, wait while it is loaded, and bring it back before the stock thaws. Each leg has 65 seconds. The crates are glass jars, so the truck must keep 70% of its health. **Lunch Rush** ($500). Five lunch orders downtown, in order, in any car, inside 70 seconds. |
 | **Rex** (R, violet) | On Bayview Avenue, across from the docks | **Antenna Run** ($350). Find four transmitter parts dumped around the docks and the bay, on foot or by car, inside 150 seconds. **Static** ($600). A van with a jammer is parked up Bayview. Take Rex's car and stop the van when it runs (ram it or shoot it) before it gets away down Market Avenue, then pull the jammer out. **Blind Spots** ($650). Ram five sensor masts flat along the docks and the promenade, in any car going faster than about 25 km/h, inside 120 seconds. The first one is reported: one star. |
-| **Ines Calder** (I, teal) | The Vers3 field lab | **False Positive** ($450). CERTAIN has flagged a cab as a courier. Follow it in a car, 12–55 m back: too close for too long and the driver spots you, too far and you lose it. When it stops, frame the handover on foot. **Clean Getaway** ($700). Take a cruiser from the precinct lot, lose the three stars that follow, and bring it to the lab. **The Witness** ($800). Drive to the Market Motel, pick up Marisol and get her to the lab inside 150 seconds with two stars on you. The car has to arrive with at least a quarter of its health. |
+| **Ines Calder** (I, teal) | The Vers3 field lab | **False Positive** ($450). CERTAIN has flagged a cab as a courier. Follow it in a car, 12–55 m back: too close for too long and the driver spots you, too far and you lose it. When it stops, frame the handover on foot. **Clean Getaway** ($700). Take a cruiser from the precinct lot, lose the three stars that follow, and bring it to the lab. **The Witness** ($800). Drive to the Market Motel, pick up Marisol and get her to the lab inside 110 seconds with two stars on you. The car has to arrive with at least a quarter of its health. |
 | **Nico Vale** (N, yellow) | Outside Dawn Bread | **Flour Run** ($400). Race Mill Street Bakery's van to the flour mill on Bayview Avenue in Dawn Bread's second van. |
 | **Dot Okafor** (D, pink) | Okafor Recovery, beside Mission Auto Parts on Market Avenue | **Repo Job** ($450). Take a grey runabout from outside Hillcrest Flats. The owner calls the police: lose them, then bring the car to the yard with at least 80% of its health. The yard does not count while you still have stars. **Scrap Value** ($600). A cut-and-shut leaves for the auction on Pacific Street once you pull up within 80 m in Dot's tow truck. It folds early (60% health to start): wreck it before it arrives. The wreck burns where it stops. |
 | **Juno Park** (J, blue) | Outside the Harbor Lights Cinema, downtown | **Stunt Double** ($400). Jump any of the four ramps for at least 18 m in the hero car, inside 150 seconds. A shorter jump is counted and shown, not passed. **Chase Scene** ($550). Keep the hero car above 50 km/h for 30 seconds in all. The take starts once you first reach the speed; slower than that for more than 3 seconds ruins it. **The Big Finish** ($900). Two stars at once, then jump the Market Avenue ramp for at least 20 m inside 120 seconds (other ramps do not count), then lose the police. |
 | **Tomas Reyes** (T, green) | The Bay Cabs rank outside the Ferry Row Hostel on Bayview Avenue | **Fare Game** ($450). Three fares in cab nine: stop at each pick-up, wait for the passenger, then reach the drop-off inside 55–60 seconds. The cab has to keep 40% of its health. **Rival Rank** ($550). Race a Rapid Cars driver from Bayview to the Harbor Lights Cinema. He takes Pacific Street; the north plaza is shorter. |
-| **Lena Brandt** (L, red) | The dockers' picket outside Seaward Freight | **Convoy** ($650). In any car, ride with the strike fund truck from the docks to the Union Hotel. Two contractor cars come up the road behind it, overtake anything in the way and ram it. About six seconds of ramming runs it off the road; the count eases off while they are kept away. Ram or shoot each one until it stops. Falling more than 70 m behind for 8 seconds fails too. **Hold the Gate** ($700). Drive to the Pier 14 gate, then stay inside the ring in a car for 45 seconds with two stars on you. Keep moving: officers can only pull you out of a car that has stopped. Out of the ring for more than 8 seconds fails. Then lose the police. |
+| **Lena Brandt** (L, red) | The dockers' picket outside Seaward Freight | **Convoy** ($650). In any car, ride with the strike fund truck from the docks to the Union Hotel. Two contractor cars come up the road behind it, overtake anything in the way and ram it. About eight seconds of ramming runs it off the road; the count eases off while they are kept away. A solid hit knocks a contractor off its line for a moment, and one that has taken 50 damage stops for good. Falling more than 70 m behind for 8 seconds fails too. **Hold the Gate** ($700). Drive to the Pier 14 gate, where Bayview Avenue meets the wide south edge road, then stay inside the 18 m ring in a car for 45 seconds with two stars on you. There is room to circle. Keep moving: officers can only pull you out of a car that has stopped. Out of the ring for more than 8 seconds fails. Then lose the police. |
 
 While a job runs, the objective card shows its title, the contact, what to do
 now and either a clock or the stage count. The radar, the map and a gold
@@ -87,8 +87,11 @@ holding or slows down during a take, or he is knocked out or arrested. Go back t
 stays done between visits. Its id is kept in the wallet's one-time list
 (`mission:<id>`), alongside the receipts.
 
-A job's quarry (a van to stop, a car to wreck, a contractor) takes ramming
-damage like any car, though nobody can drive off in it.
+A job's quarry (a van to stop, a car to wreck, a contractor) cannot be
+taken, but every solid knock from Christopher's car wears it down: anything
+from a 1.5 m/s closing speed counts, once per collision. A car on a van's
+bumper that eases off and rams again will stop it; ordinary traffic still
+only takes damage from hard crashes. Shooting works only on foot.
 
 Jobs and Morning Rounds take turns: neither starts while the other runs, and
 no job is offered while a story objective is under way (Daily Bread's tail and
@@ -130,7 +133,9 @@ people it flags. None of it describes a real place, person or operation.
   jump, lose the police, draw the police, or take a photograph on foot. The jobs reach the
   world the same way the player does: spawning a vehicle, steering a driver,
   raising the wanted meter and paying through the wallet
-  (`tests/city-missions.test.ts`).
+  (`tests/city-missions.test.ts`). Some of those tests drive at the keys, as a
+  player would: Static, Scrap Value and Convoy are won by ramming, and Hold
+  the Gate by circling inside the ring while the police ram.
 - `CityLifeVisuals.ts` and the HUD only read that state: the instanced
   crowd, pickup and beacon meshes, far-vehicle silhouettes, radar blips,
   the city map and banners. Sirens and gunfire reuse Free Roam's audio
