@@ -1,5 +1,6 @@
 import { SafeCityExit } from "./SafeCityExit";
 import { CityPlay } from "./CityPlay";
+import { quietStreets } from "@/lib/chapters";
 import { CityBanner, DrivePad, RoundsCard } from "./CityMissionHUD";
 import { CityInstruments, CityRadar, cityClock } from "./CityInstruments";
 import { streetBlips } from "@/game/city/blips";
@@ -16,7 +17,7 @@ export function CityCampaign() {
   return (
     <CityPlay
       label="San Fierro story"
-      streets
+      streets={!quietStreets()}
       makeMission={(game, storage, life) =>
         new CityCampaignLayer(game, storage, storage ? navigator.locks : undefined, life)
       }

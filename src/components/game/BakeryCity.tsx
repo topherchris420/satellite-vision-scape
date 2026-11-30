@@ -2,12 +2,13 @@ import { CityPlay } from "./CityPlay";
 import { CityMissionHUD } from "./CityMissionHUD";
 import { CityStoryLayer } from "@/game/campaign/CityStoryLayer";
 import { BAKERY_KEY } from "@/game/campaign/bakery";
+import { quietStreets } from "@/lib/chapters";
 
 export function BakeryCity() {
   return (
     <CityPlay
       label="Bakery delivery mission"
-      streets
+      streets={!quietStreets()}
       makeMission={(game, storage, life) =>
         new CityStoryLayer(game, storage, storage ? navigator.locks : undefined, life ?? undefined)
       }

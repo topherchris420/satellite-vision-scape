@@ -55,7 +55,21 @@ There are two ways into **99.9% SURE**. [Open Pine Gap in a browser](https://geo
 
 [**Try the original three-observation case**](https://geotwn.vercel.app/?chapter=san-fierro). You play Christopher Woodyard, starting at R.A.I.N.'s field HQ (teal) in a compact, original 3D district. CERTAIN has flagged a family vehicle. Visit the three amber markers for a witness statement, an independent record and a sensor audit, borrow the red car if you like, then return to HQ and choose **accept**, **reject** or **abstain**. Your verdict appears on Pine Gap's menu, and you can reopen the case any time. After the first observation, you can optionally record a first impression. The field notebook sets it beside your filed verdict and shows what you had yet to discover. It stays in this browser and does not affect the outcome.
 
-Choose **Daily Bread** from the city case to play Christopher's waterfront assignment. Follow Dawn Bread in the research wagon, interview the driver at Harbor Table, collect the signed receipt and file both findings at the lab. The chapter saves checkpoints in this browser. The radar marks the current objective in gold. The white bar tracks the wagon, the red bar tracks Christopher, and the item icon equips or holsters his optional sidearm. Use WASD or arrows to move, E to interact and Space to brake, or use the on-screen touch controls.
+Choose **Daily Bread** from the city case to play Christopher's waterfront assignment. Follow Dawn Bread in the research wagon, interview the driver at Harbor Table, collect the signed receipt and file both findings at the lab. The chapter saves checkpoints in this browser. The radar marks the current objective in gold.
+
+**The streets are alive.** Daily Bread and the full San Fierro story share a working city. Traffic keeps right, pedestrians walk the sidewalks, and you can take any car. Step in front of one and pull the driver out. A wanted level brings police cruisers with sirens: at low levels officers run in to arrest you, and from three stars they shoot. Lose them or pay for a respray. You can fight with fists or the sidearm, collect health, armour, cash and ammunition, buy supplies at Harbor Outfitters, and jump the stunt ramps. Run Dawn Bread's **Morning Rounds** delivery job against the clock, and hunt twelve hidden receipts. Cash persists between visits. A filed case pays its fee and leaves the city open. See [San Fierro streets](docs/CITY_STREETS.md) for every rule. Add `&streets=quiet` to the address for the original empty street.
+
+**Controls:** `WASD` or arrows to walk and drive, `Shift` to run, `E` to enter any car or use things, `Space` to handbrake, `G` to switch weapon, `Z` to punch or fire, `Q` (or right mouse) to aim, `R` to start or stop Morning Rounds, and drag to look. On a phone, use the on-screen pad, action, punch and fire buttons.
+
+| A living waterfront | Taking a car |
+| --- | --- |
+| ![Christopher outside the Vers3 field lab beside Ines; a car passes in the northbound lane, Dawn Bread's vans are parked across the avenue and pedestrians walk both sidewalks](docs/media/screens/san-fierro-streets/traffic.jpg) | ![Christopher climbing into a red runabout he has just stopped in the street, its door open, while the driver runs off](docs/media/screens/san-fierro-streets/carjack.jpg) |
+| ![Three stars: an officer aims from beside his cruiser as the screen edge flashes red and the armour bar drains above health](docs/media/screens/san-fierro-streets/police.jpg) | ![Morning Rounds in Dawn Bread's van: the banner, a 1:08 countdown and a gold beacon over Harbor Table at the end of the avenue](docs/media/screens/san-fierro-streets/morning-rounds.jpg) |
+| **Three stars** | **Morning Rounds** |
+| ![A wrecked car burning at the kerb, black smoke rising and debris across the road after it exploded](docs/media/screens/san-fierro-streets/wreck.jpg) | ![A pedestrian knocked down on the sidewalk while a beat officer runs in to make an arrest](docs/media/screens/san-fierro-streets/arrest.jpg) |
+| **A wreck goes up** | **Witnessed** |
+
+*Captured in the running browser game (headless Chromium, software WebGL), not in GTA: San Andreas. Software rendering is too slow to drive in real time, so these scenes were placed and advanced with the development-only session handle.*
 
 | Arriving at the case | Collecting evidence |
 | --- | --- |
@@ -383,6 +397,7 @@ The simulation uses stylised vehicle dynamics and simplified collision geometry.
 | Agent contracts, validation, takeover and evaluation | [Agent runtime](docs/AGENT_RUNTIME.md) |
 | Jev configuration, recorded success and failure analysis | [Jev After Hours](docs/JEV_AFTER_HOURS.md) |
 | Seeded scenarios, shared actions, replay and comparison | [Free Roam](docs/FREE_ROAM.md) · [Acceptance review](docs/FREE_ROAM_ACCEPTANCE.md) |
+| San Fierro's traffic, police, wanted level, side jobs and wallet | [San Fierro streets](docs/CITY_STREETS.md) |
 | How startup and frame rate were measured and what changed | [Performance](docs/PERFORMANCE.md) |
 | Reproducible experiments and hypothesis tracking | [Experiments](docs/EXPERIMENTS.md) · [Research backlog](experiments/HYPOTHESES.md) |
 | Prompt assists, capability probes and model comparisons | [Next-model method](docs/NEXT_MODEL.md) |

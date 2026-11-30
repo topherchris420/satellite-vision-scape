@@ -285,6 +285,31 @@ describe("San Fierro street life", () => {
     }
   });
 
+  test("Dawn Bread's van makes its run through live traffic to Harbor Table", () => {
+    const c = city();
+    try {
+      c.saves.set(BAKERY_KEY, JSON.stringify({ version: 1, checkpoint: "departure" }));
+      c.mission.syncSavedProgress();
+      const wagon = c.mission.wagon;
+      c.game.teleportPlayer(wagon.physics.x - 2.2, wagon.physics.z, 0);
+      c.until(() => c.game.interaction.promptTarget === wagon.id, 10);
+      c.press("KeyE");
+      expect(c.until(() => c.mission.phase === "tail", 8)).toBe(true);
+      // Shadow the van 30 m back along the kerb, as a careful driver would.
+      const van = c.mission.van;
+      const arrived = c.until(() => c.mission.arrived, 120, () => {
+        const z = Math.max(8, van.physics.z - 30);
+        if (Math.abs(wagon.physics.z - z) > 1) wagon.place(-12.6, z, 0);
+      });
+      expect(arrived).toBe(true);
+      expect(van.physics.z).toBeGreaterThan(215);
+      expect(van.health).toBeGreaterThanOrEqual(90);
+      expect(c.mission.phase).not.toBe("failed");
+    } finally {
+      c.dispose();
+    }
+  });
+
   test("a chase near the van calls off the delivery, and a knockout fails the tail", () => {
     const c = city();
     try {

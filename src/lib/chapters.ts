@@ -12,3 +12,7 @@ export const DAILY_BREAD_BRIEFING_HREF = "/?briefing=daily-bread";
 export const DAILY_BREAD_HREF = "/?chapter=san-fierro&mission=bakery";
 export const CITY_CAMPAIGN_HREF = "/?chapter=san-fierro&story=full";
 export const CITY_BRIEFING_HREF = "/?briefing=san-fierro";
+
+/** `?streets=quiet` plays San Fierro's original empty street (scripted playtests, slow devices). */
+export const quietStreets = () =>
+  typeof window !== "undefined" && new URLSearchParams(window.location.search).get("streets") === "quiet";
