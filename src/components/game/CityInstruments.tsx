@@ -1,26 +1,74 @@
 import type { CityStoryLayer } from "@/game/campaign/CityStoryLayer";
+import { EDGE_BLIPS, streetBlips, type Blip, type BlipKind } from "@/game/city/blips";
 import { CITY_BLOCKS, CITY_BOUNDS, LAB, SHELTER } from "@/game/world/buildCityWorld";
 
 /** North-up radar. The engine looks along +Z with -X to the player's right. */
 export function StreetMap({ mission: m }: { mission: CityStoryLayer }) {
   const van = m.van.physics;
-  const dest =
-    m.phase === "tail"
+  const drop = m.life.dropPoint;
+  const dest = drop
+    ? drop
+    : m.phase === "tail"
       ? van
       : m.phase === "board"
         ? m.wagon.physics
         : m.phase === "interview"
           ? SHELTER
-          : LAB;
+          : m.phase === "free"
+            ? null
+            : LAB;
   return (
     <CityRadar
       game={m.game}
       dest={dest}
       wagon={m.wagon.physics}
-      traffic={van}
+      traffic={m.phase === "free" ? null : van}
       trafficLabel="Delivery van"
+      blips={streetBlips(m.life)}
+      flash={m.life.elapsed}
     />
   );
+}
+
+function BlipMark({ kind, flash }: { kind: BlipKind; flash: number }) {
+  const on = Math.floor(flash * 4) % 2 === 0;
+  switch (kind) {
+    case "police":
+      return <rect x="-3" y="-3" width="6" height="6" fill={on ? "#ff3b3b" : "#3b7bff"} stroke="#0b0b0b" strokeWidth="1.2" />;
+    case "officer":
+      return <circle r="2.2" fill={on ? "#3b7bff" : "#ff3b3b"} stroke="#0b0b0b" strokeWidth="0.9" />;
+    case "health":
+      return <path d="M-1.2 -3.4h2.4v2.2h2.2v2.4h-2.2v2.2h-2.4v-2.2h-2.2v-2.4h2.2Z" fill="#3ddc84" stroke="#0b0b0b" strokeWidth="0.8" />;
+    case "armour":
+      return <path d="M0 -3.6 3.2 -2.2 2.6 1.6 0 3.6 -2.6 1.6 -3.2 -2.2Z" fill="#4aa3ff" stroke="#0b0b0b" strokeWidth="0.8" />;
+    case "cash":
+      return <text y="3" textAnchor="middle" fontSize="8" fontWeight="900" fill="#9be15d" stroke="#0b0b0b" strokeWidth="1.6" paintOrder="stroke">$</text>;
+    case "ammo":
+      return <rect x="-2.6" y="-1.8" width="5.2" height="3.6" fill="#e0b04a" stroke="#0b0b0b" strokeWidth="0.8" />;
+    case "clinic":
+      return (
+        <g>
+          <circle r="4.6" fill="#f2f2f2" stroke="#0b0b0b" strokeWidth="1" />
+          <text y="2.8" textAnchor="middle" fontSize="7.5" fontWeight="900" fill="#c4232d">H</text>
+        </g>
+      );
+    case "precinct":
+      return <path d="M0 -4.8 1.4 -1.5 4.8 -1.3 2.2 0.9 3 4.3 0 2.5 -3 4.3 -2.2 0.9 -4.8 -1.3 -1.4 -1.5Z" fill="#7fb2ff" stroke="#0b0b0b" strokeWidth="1" />;
+    case "respray":
+      return (
+        <g>
+          <circle r="4.6" fill="#ff7aa8" stroke="#0b0b0b" strokeWidth="1" />
+          <rect x="-1.5" y="-2.2" width="3" height="4.6" rx="0.6" fill="#1b1b1b" />
+        </g>
+      );
+    case "rounds":
+      return (
+        <g>
+          <circle r="4.6" fill="#ffcf5a" stroke="#0b0b0b" strokeWidth="1" />
+          <path d="M-2.6 1.2c0-3 5.2-3 5.2 0v1h-5.2Z" fill="#8a4b1e" />
+        </g>
+      );
+  }
 }
 
 export function CityRadar({
@@ -29,18 +77,22 @@ export function CityRadar({
   wagon,
   traffic,
   trafficLabel = "Target vehicle",
+  blips = [],
+  flash = 0,
 }: {
   game: CityStoryLayer["game"];
-  dest: { x: number; z: number };
+  dest: { x: number; z: number } | null;
   wagon: { x: number; z: number };
   traffic?: { x: number; z: number } | null;
   trafficLabel?: string;
+  blips?: Blip[];
+  flash?: number;
 }) {
   const rig = game.interaction.driven?.physics;
   const p = rig ?? game.player.position;
   const yaw = rig?.yaw ?? game.player.yaw;
-  const dx = p.x - dest.x,
-    dy = p.z - dest.z;
+  const dx = dest ? p.x - dest.x : 0,
+    dy = dest ? p.z - dest.z : 0;
   const scale = Math.min(1, 44 / Math.max(1, Math.hypot(dx, dy)));
   return (
     <svg className="city-map" viewBox="-55 -55 110 110" role="img" aria-label="Harbor Avenue radar">
@@ -91,14 +143,31 @@ export function CityRadar({
             <rect x="-2" y="-3" width="4" height="6" fill="#50bfb3" stroke="#143c38" />
           </g>
         </g>
-        <path
-          aria-label="Destination"
-          transform={`translate(${dx * scale} ${dy * scale})`}
-          d="M0 -5 4 0 0 5 -4 0Z"
-          fill="#ffca56"
-          stroke="#34210b"
-          strokeWidth="1.8"
-        />
+        {blips.map((b, i) => {
+          let bx = p.x - b.x,
+            by = p.z - b.z;
+          const d = Math.hypot(bx, by);
+          if (d > 46) {
+            if (!EDGE_BLIPS.has(b.kind)) return null;
+            bx *= 44 / d;
+            by *= 44 / d;
+          }
+          return (
+            <g key={i} transform={`translate(${bx} ${by})`} aria-label={b.label}>
+              <BlipMark kind={b.kind} flash={flash} />
+            </g>
+          );
+        })}
+        {dest && (
+          <path
+            aria-label="Destination"
+            transform={`translate(${dx * scale} ${dy * scale})`}
+            d="M0 -5 4 0 0 5 -4 0Z"
+            fill="#ffca56"
+            stroke="#34210b"
+            strokeWidth="1.8"
+          />
+        )}
         <path
           aria-label="Christopher"
           data-world-z={p.z}
@@ -166,14 +235,16 @@ export function CityInstruments({
   active: boolean;
   refresh: () => void;
 }) {
-  const armed = m.game.storySidearmDrawn;
+  const life = m.life;
+  const armed = life.weapon === "sidearm";
   const equipped = armed ? "Field sidearm" : "Unarmed";
+  const hurt = life.elapsed - life.lastHurt < 0.35;
   return (
     <aside className="city-instruments" aria-label="Christopher's status">
       <button
         className="city-slot"
         aria-label={equipped + " — switch equipment"}
-        title={equipped + " · Switch equipment"}
+        title={equipped + " · Switch equipment (G)"}
         disabled={!active || !m.canEquip}
         onClick={() => {
           m.toggleEquipment();
@@ -189,15 +260,16 @@ export function CityInstruments({
       </button>
       <time aria-label="District time">{m.clock}</time>
       <meter
-        className="city-condition"
-        aria-label="Research wagon condition"
+        className="city-armour"
+        aria-label="Body armour"
         min="0"
         max="100"
-        value={m.wagon.health}
-        title="Research wagon condition"
+        value={life.armour}
+        title="Body armour"
+        style={{ visibility: life.armour > 0 ? "visible" : "hidden" }}
       />
       <meter
-        className="city-health"
+        className={"city-health" + (hurt ? " hurt" : "")}
         aria-label="Christopher's health"
         min="0"
         max="100"
@@ -207,7 +279,11 @@ export function CityInstruments({
       <strong className="city-cash" aria-label={`Field funds: $${m.cash}`}>
         ${String(m.cash).padStart(7, "0")}
       </strong>
-      <div className="city-stars" role="img" aria-label={`Wanted level ${m.wanted} of 6`}>
+      <div
+        className={"city-stars" + (life.searching ? " searching" : "")}
+        role="img"
+        aria-label={`Wanted level ${m.wanted} of 6`}
+      >
         {Array.from({ length: 6 }, (_, i) => (
           <span key={i} className={i < m.wanted ? "lit" : ""}>
             ★

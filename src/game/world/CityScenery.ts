@@ -3,7 +3,7 @@ import { MeshBatcher } from "../core/MeshBatcher";
 import { CITY_BLOCKS, CITY_BOUNDS } from "./buildCityWorld";
 
 /** Original waterfront blocks. Frontage, sidewalk and collision use the same footprint. */
-export function cityScenery() {
+export function cityScenery(frontage: Record<number, string> = {}) {
   const root = new THREE.Group();
   // A dawn sky painted with vertex colours, independent of texture downloads.
   const skyGeometry = new THREE.SphereGeometry(333, 48, 24);
@@ -98,17 +98,18 @@ export function cityScenery() {
         box(face - side * 0.15, y - 0.74, b.z + dz, 0.32, 0.14, 2.05, "#e2c5a5");
       }
     }
-    if (b.frontage) {
+    const name = b.frontage || frontage[i];
+    if (name) {
       const canvas = document.createElement("canvas");
       canvas.width = 512;
       canvas.height = 80;
       const ctx = canvas.getContext("2d")!;
-      ctx.fillStyle = i === 3 ? "#813e23" : "#154d48";
+      ctx.fillStyle = i === 3 ? "#813e23" : name.includes("CLINIC") ? "#9b2630" : name.includes("PRECINCT") ? "#1d3557" : "#154d48";
       ctx.fillRect(0, 0, 512, 80);
       ctx.fillStyle = "#fff0ce";
       ctx.font = "bold 37px sans-serif";
       ctx.textAlign = "center";
-      ctx.fillText(b.frontage, 256, 52);
+      ctx.fillText(name, 256, 52);
       const map = new THREE.CanvasTexture(canvas);
       map.colorSpace = THREE.SRGBColorSpace;
       const sign = new THREE.Sprite(new THREE.SpriteMaterial({ map }));

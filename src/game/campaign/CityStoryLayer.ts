@@ -1,16 +1,14 @@
 import { confirmTravelCheckpoint } from "./travelCheckpoint";
-import { RandomStream } from "../../lib/freeroam/rng";
-import { Attention } from "../freeroam/Attention";
-import { createAimSample, Sidearm } from "../freeroam/Weapons";
-import { GameplayState } from "../core/GameState";
 import type { InputState } from "../core/Input";
 import type { Game, GameLayer } from "../Game";
+import { CityLife } from "../city/CityLife";
 import type { KeyValueStorage } from "../afterhours/progress";
 import { AiDriver, type DriverWorld } from "../freeroam/Traffic";
 import { RoadNetwork } from "../freeroam/Roads";
 import { TRANSPORT_HAULER } from "../freeroam/fleet";
 import type { InteractableProvider } from "../interaction/InteractionManager";
 import { BAKERY, CITY_DISTRICT, DELIVERY_ROUTE, LAB, SHELTER } from "../world/buildCityWorld";
+import { CURB } from "../city/streets";
 import type { Vehicle } from "../vehicles/Vehicle";
 import {
   BAKERY_KEY,
@@ -33,6 +31,8 @@ export type CityPhase =
   | "return"
   | "report"
   | "filed"
+  /** The case is filed and the report closed: the city is the player's. */
+  | "free"
   | "failed";
 const distance = (a: { x: number; z: number }, b: { x: number; z: number }) =>
   Math.hypot(a.x - b.x, a.z - b.z);
@@ -45,28 +45,45 @@ const CHECKPOINT_PHASE = {
   filed: "filed",
 } as const satisfies Record<BakerySave["checkpoint"], CityPhase>;
 
+/** What R.A.I.N. pays for a filed Daily Bread report. */
+export const CASE_FEE = 250;
+/** Phases in which the street is live and the player has their hands free. */
+const PLAYING: readonly CityPhase[] = ["meet", "board", "tail", "interview", "return", "free"];
+
 export class CityStoryLayer implements GameLayer {
   readonly wagon: Vehicle;
   readonly van: Vehicle;
   readonly driver: AiDriver;
   readonly tail = freshTail();
+  /** The street under the story: health, wanted level, weapons, wallet, traffic and police. */
+  readonly life: CityLife;
   phase: CityPhase = "meet";
   record: BakerySave;
   arrived = false;
   failure = "";
   storageOK: boolean;
-  readonly attention = new Attention();
-  readonly sidearm = new Sidearm(new RandomStream(642));
-  private readonly aim = createAimSample();
   elapsed = 0;
-  health = 100;
-  lastShot = -Infinity;
+  get attention() {
+    return this.life.attention;
+  }
+  get sidearm() {
+    return this.life.sidearm;
+  }
+  get health() {
+    return this.life.health;
+  }
+  set health(value: number) {
+    this.life.health = value;
+  }
+  get lastShot() {
+    return this.life.lastShot;
+  }
   get cash() {
-    return this.record.checkpoint === "filed" ? 400 : 350;
+    return this.life.cash;
   }
   // Six city HUD stars span the full continuous attention meter.
   get wanted() {
-    return Math.min(6, Math.ceil(this.attention.meter));
+    return this.life.stars;
   }
   get clock() {
     const minutes = (6 * 60 + 42 + Math.floor(this.elapsed / 3)) % 1440;
@@ -75,54 +92,39 @@ export class CityStoryLayer implements GameLayer {
       .join(":");
   }
   get canEquip() {
-    return (
-      this.game.interaction.state === GameplayState.OnFoot &&
-      ["meet", "board", "tail", "interview", "return"].includes(this.phase)
-    );
+    return this.life.canEquip && PLAYING.includes(this.phase);
   }
   toggleEquipment() {
-    if (this.canEquip) this.game.storySidearmDrawn = !this.game.storySidearmDrawn;
+    this.life.weaponsLocked = !PLAYING.includes(this.phase);
+    this.life.cycleWeapon();
   }
-  private fire() {
-    if (!this.canEquip || !this.game.storySidearmDrawn) return;
-    const { player, camera, collision, ground } = this.game;
-    const result = this.sidearm.fire(
-      { collision, ground, people: [] },
-      {
-        ...player.position,
-        yaw: camera.yaw,
-        pitch: camera.pitch,
-        grounded: player.grounded,
-        speed: player.speed,
-        aiming: true,
-      },
-      this.elapsed,
-      "human",
-      this.aim,
-    );
-    if (!result.fired) return;
-    this.lastShot = this.elapsed;
-    this.game.audio?.impact(6);
-    this.attention.report("gunshot", true, player.position.x, player.position.z, this.elapsed);
-    this.attention.seen(player.position.x, player.position.z, this.elapsed);
-    if (result.hit.vehicle === this.van && this.phase === "tail") this.van.damage(12);
-  }
-  update(_dt: number, input: InputState) {
-    if (!this.canEquip) this.game.storySidearmDrawn = false;
-    if (input.wasPressed("fire") || input.virtual.fire) this.fire();
+  update(_dt: number, _input: InputState) {
+    this.life.weaponsLocked = !PLAYING.includes(this.phase);
   }
   private disposed = false;
   private driverTime = 0;
   private readonly world: DriverWorld;
   private readonly removeLayer: () => void;
   private readonly removeImpact: () => void;
+  private readonly removeRespawn: () => void;
   private readonly previousFilter: Game["interaction"]["enterFilter"];
+  private readonly ownsLife: boolean;
+  private readonly onVanShot = (v: Vehicle) => {
+    if (v === this.van && this.phase === "tail") {
+      this.van.damage(12);
+      this.fail("Gunfire hit the delivery van. Nico called off the run.");
+    }
+  };
 
   constructor(
     readonly game: Game,
     private readonly storage: KeyValueStorage | null,
     private readonly locks?: Pick<LockManager, "request">,
+    /** The street to play on (traffic, police, wallet). Without one, a quiet street of its own. */
+    life?: CityLife,
   ) {
+    this.ownsLife = !life;
+    this.life = life ?? new CityLife(game, { ambient: false });
     this.storageOK = !!storage;
     let raw: string | null = null;
     try {
@@ -151,26 +153,22 @@ export class CityStoryLayer implements GameLayer {
       collision: game.collision,
       roads,
       vehicles: game.vehicles.vehicles,
-      people: [],
+      people: this.life.people,
       walker: null,
     };
+    this.life.owned.add(this.wagon);
+    this.life.locked.add(this.van);
+    this.life.vehicleShot.push(this.onVanShot);
     this.previousFilter = game.interaction.enterFilter;
-    game.interaction.enterFilter = (v) => v === this.wagon;
+    // On a quiet street the wagon is the only way to travel; a live street lends every car.
+    if (!this.life.ambient) game.interaction.enterFilter = (v) => v === this.wagon;
     game.interaction.providers.push(this.offer);
     this.removeLayer = game.addLayer(this);
+    this.removeRespawn = this.life.events.on("playerRespawned", () => {
+      if (this.phase === "tail" || this.phase === "interview")
+        this.fail("Christopher was out of action and the delivery went on without him.");
+    });
     this.removeImpact = game.events.on("impact", (event) => {
-      if (
-        event.other &&
-        game.interaction.vehicle === this.wagon &&
-        this.wagon.driven &&
-        (event.vehicleId === this.wagon.id || event.otherVehicleId === this.wagon.id) &&
-        event.speed > 5
-      ) {
-        this.wagon.damage((event.speed - 5) * 2);
-        this.health = Math.max(0, this.health - (event.speed - 5));
-        this.attention.report("vehicle_crash", true, event.x, event.z, this.elapsed);
-        this.attention.seen(event.x, event.z, this.elapsed);
-      }
       if (this.phase !== "tail" || !event.other) return;
       if (event.vehicleId !== this.van.id && event.otherVehicleId !== this.van.id) return;
       // Ignore parking taps. A closing speed of 7 m/s costs 10 of the van's 100 health.
@@ -236,6 +234,7 @@ export class CityStoryLayer implements GameLayer {
       }
       this.record = record;
       this.phase = CHECKPOINT_PHASE[record.checkpoint];
+      if (record.checkpoint === "filed") this.life.payOnce("daily-bread", CASE_FEE, "CASE FILED", "Daily Bread");
     };
     if (this.storage && this.locks) {
       // Serialize the read and write across same-origin tabs.
@@ -250,15 +249,11 @@ export class CityStoryLayer implements GameLayer {
     this.game.resetForScenario(
       atShelter ? { x: SHELTER.x, z: SHELTER.z, yaw: Math.PI } : CITY_DISTRICT.playerSpawn,
     );
-    if (atShelter) this.wagon.place(-4, 212, Math.PI);
+    if (atShelter) this.wagon.place(-CURB, 212, 0);
     this.van.resetState();
     const [x, z] = DELIVERY_ROUTE[DELIVERY_ROUTE.length - 1];
     this.van.place(atShelter ? x : BAKERY.x, atShelter ? z : BAKERY.z, 0);
-    this.health = 100;
-    this.attention.reset();
-    this.sidearm.reset(new RandomStream(642));
-    this.game.storySidearmDrawn = false;
-    this.lastShot = -Infinity;
+    this.life.revive();
     this.driver.reset();
     this.driver.hold();
     this.arrived = atShelter;
@@ -268,6 +263,12 @@ export class CityStoryLayer implements GameLayer {
   }
 
   private readonly offer: InteractableProvider = (x, _y, z) => {
+    if (this.phase === "free") {
+      const gap = distance({ x, z }, LAB);
+      return gap > 4
+        ? null
+        : { id: "city-lab", label: "Read the filed report", distance: gap, priority: true, act: () => this.review() };
+    }
     const atLab = this.phase === "meet" || this.phase === "return";
     if (!atLab && this.phase !== "interview") return null;
     const gap = distance({ x, z }, atLab ? LAB : SHELTER);
@@ -311,6 +312,27 @@ export class CityStoryLayer implements GameLayer {
     if (this.phase === "failed") this.restore();
   }
 
+  /** Close the filed report and play on in the city. */
+  roam() {
+    if (this.phase === "filed") this.phase = "free";
+  }
+
+  /** Open the filed report again (from the lab, after roaming). */
+  review() {
+    if (this.phase === "free" && this.record.checkpoint === "filed") {
+      this.game.input.releaseAll();
+      this.phase = "filed";
+    }
+  }
+
+  private fail(reason: string) {
+    if (this.phase === "failed") return;
+    this.failure = reason;
+    this.phase = "failed";
+    this.driver.hold();
+    this.game.input.releaseAll();
+  }
+
   get gap() {
     return distance(
       this.game.interaction.driven?.physics ?? this.game.player.position,
@@ -320,13 +342,9 @@ export class CityStoryLayer implements GameLayer {
 
   fixedStep(dt: number) {
     this.elapsed += dt;
-    this.attention.tick(dt, false, this.elapsed);
-    this.sidearm.update(this.elapsed, dt);
-    if ((this.wagon.wrecked || this.health <= 0) && this.phase !== "failed") {
-      this.failure = "The research wagon cannot finish the run. Restart at your last checkpoint.";
-      this.phase = "failed";
-      this.driver.hold();
-      this.game.input.releaseAll();
+    const working = ["board", "tail", "interview", "return"].includes(this.phase);
+    if (working && this.wagon.wrecked) {
+      this.fail("The research wagon cannot finish the run. Restart at your last checkpoint.");
       return;
     }
     const inWagon = this.game.interaction.driven === this.wagon;
@@ -363,20 +381,27 @@ export class CityStoryLayer implements GameLayer {
       this.wagon.physics.speed < 0.5,
     );
     if (result.lost || this.van.health < 90) {
-      this.failure = result.lost
-        ? "The delivery van left your observation range."
-        : "The delivery was interrupted by a collision.";
-      this.phase = "failed";
-      this.driver.hold();
-      this.game.input.releaseAll();
+      this.fail(
+        result.lost
+          ? "The delivery van left your observation range."
+          : "The delivery was interrupted by a collision.",
+      );
+    } else if (this.life.stars >= 2 && this.gap < 70) {
+      this.fail("Nico saw the police chasing you and called off the run.");
     } else if (result.complete) this.phase = "interview";
   }
 
   dispose() {
     this.disposed = true;
-    this.game.storySidearmDrawn = false;
+    this.game.storySidearmDrawn = this.game.storyAiming = false;
     this.removeLayer();
     this.removeImpact();
+    this.removeRespawn();
+    const shot = this.life.vehicleShot.indexOf(this.onVanShot);
+    if (shot >= 0) this.life.vehicleShot.splice(shot, 1);
+    this.life.owned.delete(this.wagon);
+    this.life.locked.delete(this.van);
+    if (this.ownsLife) this.life.dispose();
     const list = this.game.interaction.providers;
     const index = list.indexOf(this.offer);
     if (index >= 0) list.splice(index, 1);

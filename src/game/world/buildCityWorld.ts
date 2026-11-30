@@ -4,15 +4,23 @@ import { CollisionWorld } from "./CollisionWorld";
 import { CollisionLayer, createBox } from "./colliders";
 import { GroundQuery, boxSurface } from "./GroundQuery";
 
-export const LAB = { x: -7, z: 0 };
+export const LAB = { x: -11, z: 0 };
 export const SHELTER = { x: -6, z: 218 };
-export const BAKERY = { x: 3, z: 32 };
+/** Dawn Bread's van waits at the kerb under the bakery sign. */
+export const BAKERY = { x: 8.4, z: 26 };
+/**
+ * The morning run keeps right: up the kerb, across into the northbound lane,
+ * and a delivery stop with the hazards on outside Harbor Table.
+ */
 export const DELIVERY_ROUTE: [number, number][] = [
   [BAKERY.x, BAKERY.z],
-  [3, 90],
-  [5, 126],
-  [3, 174],
-  [3, 222],
+  [8, 42],
+  [3, 54],
+  [-3.6, 66],
+  [-4, 126],
+  [-4, 174],
+  [-4.2, 206],
+  [-4.8, 222],
 ];
 export const CITY_BOUNDS = { halfWidth: 45, minZ: -29, maxZ: 254 };
 export const CITY_BLOCKS = Array.from({ length: 20 }, (_, i) => {
@@ -59,10 +67,10 @@ export function buildCityWorld() {
 
 export const CITY_DISTRICT: GameDistrict = {
   buildWorld: buildCityWorld,
-  playerSpawn: { x: -5.7, z: 0.5, yaw: 0 },
+  playerSpawn: { x: -9.3, z: 0.5, yaw: 0 },
   vehicleSpawns: [
     {
-      x: -4,
+      x: -8.4,
       z: 8,
       yaw: 0,
       variant: {

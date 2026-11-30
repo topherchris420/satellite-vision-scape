@@ -155,6 +155,7 @@ test("city instruments follow the simulation clock, equipment, incidents and che
     expect(mission.clock).toBe("06:45");
     enter();
     expect(game.storySidearmDrawn).toBe(false);
+    // A wall costs the wagon and Christopher, but only striking another car is an incident.
     game.events.emit("impact", {
       x: 0,
       y: 0,
@@ -165,6 +166,18 @@ test("city instruments follow the simulation clock, equipment, incidents and che
     });
     expect(mission.wagon.health).toBe(90);
     expect(mission.health).toBe(95);
+    expect(mission.wanted).toBe(0);
+    game.events.emit("impact", {
+      x: 0,
+      y: 0,
+      z: 0,
+      vehicleId: mission.wagon.id,
+      speed: 7,
+      other: "vehicle",
+      otherVehicleId: "SF-P1",
+    });
+    expect(mission.wagon.health).toBe(86);
+    expect(mission.health).toBe(93);
     expect(mission.wanted).toBe(1);
   } finally {
     mission.dispose();

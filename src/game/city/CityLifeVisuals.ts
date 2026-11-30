@@ -1,0 +1,249 @@
+import * as THREE from "three";
+import { hashString } from "@/lib/freeroam/rng";
+import { CrowdVisual, type UniformPalette } from "../freeroam/CrowdVisual";
+import type { CityLife } from "./CityLife";
+import { PICKUPS, RECEIPTS, RESPRAY, CROSS_ALLEYS, type PickupKind } from "./streets";
+
+/**
+ * What San Fierro's street life looks like: the crowd and the police on
+ * foot, pickups and hidden receipts, the respray bay, the Morning Rounds
+ * drop beacon and the sign over Dawn Bread's van.
+ *
+ * Presentation only. It reads `CityLife` every frame and changes nothing in
+ * it, so the street plays the same with or without it.
+ */
+
+const POLICE: UniformPalette = { vest: "#2a4a78", legs: "#151a22", alert: "#2a4a78", cap: "#10141b" };
+const DRAW_RADIUS = 140;
+const PICKUP_COLOR: Record<PickupKind, string> = {
+  health: "#3ddc84",
+  armour: "#4aa3ff",
+  cash: "#9be15d",
+  ammo: "#e0b04a",
+};
+
+function label(text: string, sub: string, color: string): { sprite: THREE.Sprite; dispose: () => void } {
+  const canvas = document.createElement("canvas");
+  canvas.width = 512;
+  canvas.height = 128;
+  const ctx = canvas.getContext("2d")!;
+  ctx.fillStyle = "rgba(14, 16, 18, 0.82)";
+  ctx.beginPath();
+  ctx.roundRect(8, 8, 496, 112, 18);
+  ctx.fill();
+  ctx.fillStyle = color;
+  ctx.font = "900 46px sans-serif";
+  ctx.textAlign = "center";
+  ctx.fillText(text, 256, 62);
+  ctx.fillStyle = "#f4eee0";
+  ctx.font = "600 28px sans-serif";
+  ctx.fillText(sub, 256, 102);
+  const map = new THREE.CanvasTexture(canvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  const material = new THREE.SpriteMaterial({ map, depthWrite: false, fog: false });
+  const sprite = new THREE.Sprite(material);
+  sprite.scale.set(4.6, 1.15, 1);
+  return {
+    sprite,
+    dispose: () => {
+      map.dispose();
+      material.dispose();
+    },
+  };
+}
+
+export class CityLifeVisuals {
+  readonly root = new THREE.Group();
+  private readonly crowd = new CrowdVisual(72, POLICE);
+  private readonly pickups: { id: string; group: THREE.Group; phase: number }[] = [];
+  private readonly receipts: { id: string; group: THREE.Group; phase: number }[] = [];
+  private readonly beacon = new THREE.Group();
+  private readonly beaconColumn: THREE.Mesh;
+  private readonly beaconRing: THREE.Mesh;
+  private readonly roundsSign: THREE.Sprite;
+  private readonly disposers: (() => void)[] = [];
+  private time = 0;
+
+  constructor(private readonly life: CityLife) {
+    this.root.name = "city-life";
+    this.root.add(this.crowd.root);
+    const track = <T extends { dispose(): void }>(x: T) => {
+      this.disposers.push(() => x.dispose());
+      return x;
+    };
+    const glow = (color: string) =>
+      track(new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.9, toneMapped: false, fog: false }));
+    const ringGeometry = track(new THREE.RingGeometry(0.55, 0.72, 32).rotateX(-Math.PI / 2));
+    // Pickups: a shape for each kind, floating and turning.
+    const shapes: Record<PickupKind, () => THREE.Object3D> = {
+      health: () => {
+        const g = new THREE.Group();
+        const m = glow(PICKUP_COLOR.health);
+        g.add(new THREE.Mesh(track(new THREE.BoxGeometry(0.62, 0.2, 0.2)), m));
+        g.add(new THREE.Mesh(track(new THREE.BoxGeometry(0.2, 0.62, 0.2)), m));
+        return g;
+      },
+      armour: () => {
+        const g = new THREE.Group();
+        const body = new THREE.Mesh(track(new THREE.CylinderGeometry(0.34, 0.26, 0.58, 6)), glow(PICKUP_COLOR.armour));
+        body.scale.z = 0.45;
+        g.add(body);
+        return g;
+      },
+      cash: () => {
+        const g = new THREE.Group();
+        const m = glow(PICKUP_COLOR.cash);
+        for (let i = 0; i < 3; i++) {
+          const bill = new THREE.Mesh(track(new THREE.BoxGeometry(0.62, 0.07, 0.3)), m);
+          bill.position.y = i * 0.09 - 0.09;
+          bill.rotation.y = i * 0.25;
+          g.add(bill);
+        }
+        return g;
+      },
+      ammo: () => {
+        const g = new THREE.Group();
+        g.add(new THREE.Mesh(track(new THREE.BoxGeometry(0.5, 0.32, 0.32)), glow(PICKUP_COLOR.ammo)));
+        return g;
+      },
+    };
+    for (const k of PICKUPS) {
+      const group = new THREE.Group();
+      group.position.set(k.x, 0, k.z);
+      const item = shapes[k.kind]();
+      item.position.y = 0.9;
+      group.add(item);
+      const ring = new THREE.Mesh(ringGeometry, glow(PICKUP_COLOR[k.kind]));
+      ring.position.y = 0.05;
+      group.add(ring);
+      this.root.add(group);
+      this.pickups.push({ id: k.id, group, phase: (hashString(k.id) % 628) / 100 });
+    }
+    // Receipts: a slip of paper, turning over a faint gold ring.
+    const slip = track(new THREE.BoxGeometry(0.34, 0.02, 0.5));
+    const paper = track(new THREE.MeshBasicMaterial({ color: "#fff7e2", toneMapped: false, fog: false }));
+    const gold = glow("#ffcf5a");
+    for (const r of RECEIPTS) {
+      const group = new THREE.Group();
+      group.position.set(r.x, 0, r.z);
+      const s = new THREE.Mesh(slip, paper);
+      s.position.y = 0.75;
+      s.rotation.x = 0.9;
+      group.add(s);
+      const ring = new THREE.Mesh(ringGeometry, gold);
+      ring.position.y = 0.04;
+      ring.scale.setScalar(0.7);
+      group.add(ring);
+      this.root.add(group);
+      this.receipts.push({ id: r.id, group, phase: (hashString(r.id) % 628) / 100 });
+    }
+    // The respray bay: a gantry across the cross alley, a sign to the avenue, a marked floor.
+    const bay = new THREE.Group();
+    const steel = track(new THREE.MeshStandardMaterial({ color: "#3d4248", roughness: 0.6 }));
+    const z0 = CROSS_ALLEYS[5] - 3.35,
+      z1 = CROSS_ALLEYS[5] + 3.35;
+    for (const x of [15.2, 26.8])
+      for (const z of [z0, z1]) {
+        const post = new THREE.Mesh(track(new THREE.BoxGeometry(0.3, 4.4, 0.3)), steel);
+        post.position.set(x, 2.2, z);
+        bay.add(post);
+      }
+    for (const x of [15.2, 26.8]) {
+      const beam = new THREE.Mesh(track(new THREE.BoxGeometry(0.4, 0.5, z1 - z0 + 0.3)), steel);
+      beam.position.set(x, 4.35, (z0 + z1) / 2);
+      bay.add(beam);
+    }
+    const roof = new THREE.Mesh(
+      track(new THREE.BoxGeometry(11.9, 0.25, z1 - z0 + 0.6)),
+      track(new THREE.MeshStandardMaterial({ color: "#c2452d", roughness: 0.8 })),
+    );
+    roof.position.set(21, 4.7, (z0 + z1) / 2);
+    bay.add(roof);
+    const floor = new THREE.Mesh(
+      track(new THREE.RingGeometry(RESPRAY.radius - 0.35, RESPRAY.radius, 40).rotateX(-Math.PI / 2)),
+      glow("#ff5fa2"),
+    );
+    floor.position.set(RESPRAY.x, 0.05, RESPRAY.z);
+    bay.add(floor);
+    const sign = label("QUICK COAT", "RESPRAY · $100", "#ff7aa8");
+    this.disposers.push(sign.dispose);
+    sign.sprite.position.set(14.6, 5.6, RESPRAY.z);
+    bay.add(sign.sprite);
+    this.root.add(bay);
+    // Morning Rounds: the drop beacon and the sign over Dawn Bread's van.
+    const column = track(new THREE.CylinderGeometry(1, 1, 1, 32, 1, true));
+    const ring = track(new THREE.RingGeometry(0.9, 1, 48).rotateX(-Math.PI / 2));
+    const beam = track(
+      new THREE.MeshBasicMaterial({
+        color: "#ffd25e",
+        transparent: true,
+        opacity: 0.2,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        side: THREE.DoubleSide,
+        fog: false,
+      }),
+    );
+    this.beaconColumn = new THREE.Mesh(column, beam);
+    this.beaconRing = new THREE.Mesh(ring, glow("#ffe08a"));
+    this.beacon.add(this.beaconColumn, this.beaconRing);
+    this.beacon.visible = false;
+    this.root.add(this.beacon);
+    const rounds = label("MORNING ROUNDS", "Get in · press R", "#ffcf5a");
+    this.disposers.push(rounds.dispose);
+    this.roundsSign = rounds.sprite;
+    this.roundsSign.visible = false;
+    this.root.add(this.roundsSign);
+  }
+
+  update(dt: number): void {
+    this.time += dt;
+    const life = this.life;
+    const p = life.playerPosition();
+    this.crowd.begin(dt);
+    for (const q of life.people) {
+      if (!q.active && q.alive) continue;
+      if (Math.abs(q.x - p.x) > DRAW_RADIUS || Math.abs(q.z - p.z) > DRAW_RADIUS) continue;
+      if (!this.crowd.add(q, dt)) break;
+    }
+    this.crowd.end();
+    for (const k of this.pickups) {
+      k.group.visible = life.available(k.id);
+      if (!k.group.visible) continue;
+      const item = k.group.children[0];
+      item.rotation.y = this.time * 1.8 + k.phase;
+      item.position.y = 0.9 + Math.sin(this.time * 2.4 + k.phase) * 0.12;
+    }
+    for (const r of this.receipts) {
+      r.group.visible = !life.wallet.receipts.includes(r.id);
+      if (!r.group.visible) continue;
+      const s = r.group.children[0];
+      s.rotation.y = this.time * 1.3 + r.phase;
+      s.position.y = 0.75 + Math.sin(this.time * 2 + r.phase) * 0.1;
+    }
+    const drop = life.dropPoint;
+    this.beacon.visible = !!drop;
+    if (drop) {
+      const pulse = 0.5 + 0.5 * Math.sin(this.time * 3);
+      this.beacon.position.set(drop.x, 0, drop.z);
+      this.beaconColumn.scale.set(3.4, 60, 3.4);
+      this.beaconColumn.position.y = 30;
+      (this.beaconColumn.material as THREE.MeshBasicMaterial).opacity = 0.12 + pulse * 0.1;
+      this.beaconRing.scale.set(4.5, 1, 4.5);
+      this.beaconRing.position.y = 0.08;
+    }
+    const van = life.roundsVan;
+    const near = van && !life.rounds && Math.hypot(van.physics.x - p.x, van.physics.z - p.z) < 18;
+    this.roundsSign.visible = !!near && life.game.interaction.driven !== van;
+    if (van && this.roundsSign.visible) {
+      const r = van.physics.render;
+      this.roundsSign.position.set(r.x, r.y + 4 + Math.sin(this.time * 2) * 0.1, r.z);
+    }
+  }
+
+  dispose(): void {
+    this.crowd.dispose();
+    for (const d of this.disposers) d();
+    this.root.removeFromParent();
+  }
+}

@@ -13,13 +13,19 @@ import { CITY_DISTRICT, LAB, SHELTER } from "@/game/world/buildCityWorld";
 import { cityCourtyard } from "@/game/world/CityCourtyard";
 import { cityScenery } from "@/game/world/CityScenery";
 import { makePuffSprite } from "@/lib/site-textures";
+import { CityLife } from "@/game/city/CityLife";
+import { CityLifeVisuals } from "@/game/city/CityLifeVisuals";
+import { CITY_FRONTAGE } from "@/game/city/streets";
+import { FreeRoamAudio } from "@/game/audio/FreeRoamAudio";
 import { resetMobileInput } from "@/lib/mobile-input";
 import "./city-story.css";
 
 type Mission = { dispose(): void };
 type CityPlayProps<T extends Mission> = {
   label: string;
-  makeMission: (game: Game, storage: KeyValueStorage | null) => T;
+  /** Live streets: traffic, a crowd, police, pickups and side jobs under the mission. */
+  streets?: boolean;
+  makeMission: (game: Game, storage: KeyValueStorage | null, life: CityLife | null) => T;
   modal: (mission: T) => boolean;
   onStorage: (mission: T, key: string | null) => void;
   bakery?: (mission: T) => boolean;
@@ -36,6 +42,7 @@ type CityPlayProps<T extends Mission> = {
 };
 function createSession<T extends Mission>({
   makeMission,
+  streets,
   bakery,
   waypoint,
   courtyard,
@@ -44,9 +51,19 @@ function createSession<T extends Mission>({
   const storage = browserStorage();
   const dustSprite = makePuffSprite(5309, 4);
   const game = new Game({ visuals: true, district: CITY_DISTRICT, storage, dustSprite });
-  const mission = makeMission(game, storage);
-  const scenery = cityScenery();
+  const life = streets ? new CityLife(game, { storage, ambient: true }) : null;
+  const mission = makeMission(game, storage, life);
+  const scenery = cityScenery(streets ? CITY_FRONTAGE : {});
   game.root.add(scenery.root);
+  // The street, seen and heard: crowd, pickups and beacons; light bars, gunfire and sirens.
+  const lifeVisuals = life ? new CityLifeVisuals(life) : null;
+  if (lifeVisuals) game.root.add(lifeVisuals.root);
+  const offShot = life?.events.on("shot", (e) => game.showShot(e));
+  if (life) game.respondingHook = (v) => life.police?.responding(v) ?? false;
+  const streetAudio =
+    life && game.audio
+      ? new FreeRoamAudio(game.audio, life.events, () => life.playerPosition(), life.unitsOnCall, false)
+      : null;
   const npcs = [
     new CharacterVisual({ variant: "technician", palette: "visitor" }),
     new CharacterVisual({ variant: "technician", palette: "staff" }),
@@ -88,6 +105,8 @@ function createSession<T extends Mission>({
   game.root.add(subjectModel.root);
   const remove = game.addLayer({
     present(dt) {
+      lifeVisuals?.update(dt);
+      streetAudio?.frame(dt);
       npcs[1].visible = bakery?.(mission) ?? false;
       npcShadows[1].visible = npcs[1].visible;
       const mark = waypoint?.(mission);
@@ -154,6 +173,7 @@ function createSession<T extends Mission>({
     game,
     initialCamera,
     mission,
+    life,
     running: false,
     get figure() {
       return figure;
@@ -171,6 +191,11 @@ function createSession<T extends Mission>({
       torch.removeFromParent();
       scenery.dispose();
       mission.dispose();
+      offShot?.();
+      streetAudio?.dispose();
+      lifeVisuals?.dispose();
+      game.respondingHook = null;
+      life?.dispose();
       game.dispose();
       dustSprite.dispose();
       resetMobileInput();
@@ -199,6 +224,8 @@ export function CityPlay<T extends Mission>(props: CityPlayProps<T>) {
     if (import.meta.env.DEV && !props.bakery) {
       (window as unknown as { __cityCampaign?: typeof s }).__cityCampaign = s;
     }
+    // Development-only: lets capture scripts place the player under slow software rendering.
+    if (import.meta.env.DEV) (window as unknown as { __citySession?: typeof s }).__citySession = s;
     setSession(s);
     const timer = window.setInterval(() => redraw((n) => (n + 1) % 1000), 90);
     const hide = () => {
@@ -229,8 +256,10 @@ export function CityPlay<T extends Mission>(props: CityPlayProps<T>) {
       document.removeEventListener("visibilitychange", hide);
       window.removeEventListener("blur", blur);
       window.removeEventListener("keydown", escape);
-      if (import.meta.env.DEV)
+      if (import.meta.env.DEV) {
         delete (window as unknown as { __cityCampaign?: typeof s }).__cityCampaign;
+        delete (window as unknown as { __citySession?: typeof s }).__citySession;
+      }
       s.dispose();
     };
     // The mission is owned by this mount, including its storage listeners and actors.

@@ -1,7 +1,9 @@
 import { SafeCityExit } from "./SafeCityExit";
 import { useRef } from "react";
 import { bakeryScore, CLAIMS } from "@/game/campaign/bakery";
-import type { CityStoryLayer } from "@/game/campaign/CityStoryLayer";
+import { CASE_FEE, type CityStoryLayer } from "@/game/campaign/CityStoryLayer";
+import type { CityLife } from "@/game/city/CityLife";
+import { RECEIPTS } from "@/game/city/streets";
 import { StreetMap, CityInstruments } from "./CityInstruments";
 import { GameplayState } from "@/game/core/GameState";
 import { mobileInput } from "@/lib/mobile-input";
@@ -17,6 +19,7 @@ const objectives = {
   return: "Return to the field lab. Speak to Ines on foot.",
   report: "Review the two claims.",
   filed: "Findings filed.",
+  free: "Case filed. The city is yours: take any car, find the receipts, or run Morning Rounds.",
   failed: "Observation interrupted.",
 };
 
@@ -62,6 +65,48 @@ export function DrivePad({ driving }: { driving: boolean }) {
   );
 }
 
+/** Big centre-screen news: a payout, a respawn, a level done. Presentation of `life.banner`. */
+export function CityBanner({ life }: { life: CityLife }) {
+  const b = life.banner;
+  const d = life.down;
+  return (
+    <>
+      {d && <div className={"city-down " + d.kind} aria-hidden="true" />}
+      {life.elapsed - life.lastHurt < 0.4 && <div className="city-hurt" aria-hidden="true" />}
+      {b && (
+        <div className={"city-banner " + b.tone} role="status">
+          <strong>{b.title}</strong>
+          {b.detail && <span>{b.detail}</span>}
+        </div>
+      )}
+      {life.note && !b && (
+        <p className="city-note" role="status">
+          {life.note.text}
+        </p>
+      )}
+    </>
+  );
+}
+
+/** Morning Rounds on the objective card: level, drops, the clock and the takings. */
+export function RoundsCard({ life }: { life: CityLife }) {
+  const r = life.rounds;
+  if (!r) return null;
+  const drop = life.dropPoint!;
+  const low = r.timeLeft < 15;
+  return (
+    <div className="city-rounds" aria-label="Morning Rounds">
+      <b className={low ? "low" : ""}>
+        {Math.floor(r.timeLeft / 60)}:{String(Math.floor(r.timeLeft % 60)).padStart(2, "0")}
+      </b>
+      <span>
+        Level {r.level} · order {r.done + 1}/{r.drops} · ${r.earned}
+      </span>
+      <small>Deliver to {drop.name}. Stop in the gold beacon.</small>
+    </div>
+  );
+}
+
 export function CityMissionHUD({
   mission: m,
   figure,
@@ -90,8 +135,11 @@ export function CityMissionHUD({
       ? "CERTAIN flagged the morning bread run as dangerous cargo. Take our wagon and follow Dawn Bread to Harbor Table. Get the driver’s account and the kitchen’s receipt before you file."
       : "Thirty sourdough loaves, six trays of rolls. I baked them before dawn. Ask the kitchen — they signed for every tray.";
   const prompt = g.interaction.prompt?.label;
+  const life = m.life;
   let objective = objectives[phase];
-  if (phase === "tail") {
+  if (life.rounds) objective = "Morning Rounds: deliver the order before the bread goes cold.";
+  else if (phase === "free" && life.canStartRounds) objective = "Press R to start Morning Rounds.";
+  else if (phase === "tail") {
     if (!driving) objective = "Get back in the teal research wagon.";
     else if (m.arrived) objective = "Park within 30 m of the delivery van to finish the reading.";
     else if (m.gap < 15) objective = "Ease off. Give the van at least 15 m.";
@@ -110,6 +158,7 @@ export function CityMissionHUD({
       data-figure={figure}
     >
       <CityInstruments mission={m} active={!paused && !panel} refresh={refresh} />
+      {!paused && !panel && <CityBanner life={life} />}
       {!paused && !panel && (
         <>
           <div className="city-objective">
@@ -124,6 +173,12 @@ export function CityMissionHUD({
               </button>
             </header>
             <p>{objective}</p>
+            <RoundsCard life={life} />
+            {phase === "free" && !life.rounds && (
+              <small>
+                Receipts {life.wallet.receipts.length}/{RECEIPTS.length} · best round {life.wallet.roundsBest}/5
+              </small>
+            )}
             {phase === "tail" && (
               <>
                 <progress max={100} value={m.tail.reading} aria-label="Observation progress" />
@@ -137,9 +192,9 @@ export function CityMissionHUD({
             )}
           </div>
           <StreetMap mission={m} />
-          {g.storySidearmDrawn && (
+          {g.storyAiming && (
             <div
-              className={"city-reticle" + (m.elapsed - m.lastShot < 0.18 ? " flash" : "")}
+              className={"city-reticle" + (life.elapsed - m.lastShot < 0.18 ? " flash" : "")}
               aria-hidden="true"
             />
           )}
@@ -149,18 +204,38 @@ export function CityMissionHUD({
               {moving && (
                 <div className="city-speed">
                   <b>{Math.round(moving.speed * 3.6)}</b> km/h
+                  <meter
+                    className="city-condition"
+                    aria-label="Vehicle condition"
+                    min="0"
+                    max="100"
+                    value={g.interaction.driven?.health ?? 0}
+                    title="Vehicle condition"
+                  />
                 </div>
               )}
-              {g.storySidearmDrawn && (
+              {(life.canStartRounds || life.rounds) && (
                 <button
                   className="city-trigger"
-                  aria-label="Fire sidearm"
+                  onClick={() => {
+                    g.audio?.unlock();
+                    life.toggleRounds();
+                    refresh();
+                  }}
+                >
+                  {life.rounds ? "Stop rounds" : "Morning Rounds"} <kbd>R</kbd>
+                </button>
+              )}
+              {m.canEquip && (
+                <button
+                  className="city-trigger"
+                  aria-label={life.weapon === "sidearm" ? "Fire sidearm" : "Punch"}
                   onClick={() => {
                     g.audio?.unlock();
                     mobileInput.firePulse = true;
                   }}
                 >
-                  Fire <kbd>Z</kbd>
+                  {life.weapon === "sidearm" ? "Fire" : "Punch"} <kbd>Z</kbd>
                 </button>
               )}
               <button
@@ -174,7 +249,9 @@ export function CityMissionHUD({
                 {prompt ?? "Approach objective"} <kbd>E</kbd>
               </button>
               <small className="city-keys">
-                WASD / arrows · drag to look · {driving ? "Space brake" : "click item to equip"}
+                {driving
+                  ? "WASD drive · Space handbrake · E get out · drag to look"
+                  : "WASD · Shift run · E use / enter any car · G weapon · Z attack · Q aim"}
               </small>
             </div>
           </div>
@@ -275,7 +352,10 @@ export function CityMissionHUD({
                 <strong className="city-score">
                   {bakeryScore(r.cargo, r.delivery)} / 20 evidence points
                 </strong>
-                <p>Case filed · $50 field allowance received.</p>
+                <p>Case filed · ${CASE_FEE} case fee received.</p>
+                <button className="city-primary" onClick={() => apply(() => m.roam())}>
+                  Keep exploring San Fierro
+                </button>
                 <div className="city-links">
                   <button
                     onClick={async () => {

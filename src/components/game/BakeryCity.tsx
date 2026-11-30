@@ -7,8 +7,9 @@ export function BakeryCity() {
   return (
     <CityPlay
       label="Bakery delivery mission"
-      makeMission={(game, storage) =>
-        new CityStoryLayer(game, storage, storage ? navigator.locks : undefined)
+      streets
+      makeMission={(game, storage, life) =>
+        new CityStoryLayer(game, storage, storage ? navigator.locks : undefined, life ?? undefined)
       }
       modal={(mission) =>
         ["briefing", "receipt", "report", "filed", "failed"].includes(mission.phase)
