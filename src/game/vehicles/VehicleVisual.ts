@@ -213,7 +213,35 @@ export class VehicleVisual {
     this.root.add(this.headlightAnchor, this.headlightTarget);
     for (const g of this.scratch) g.dispose();
     this.scratch.length = 0;
+    this.shareGeometry();
     this.setLights(false, false);
+  }
+
+  /**
+   * Vehicles of one shape (model, rear body, roof, livery band) are built
+   * from identical geometry; only their materials (paint, canvas, plate)
+   * differ. The first of a shape gives its merged geometry to the library and
+   * every later one uses that copy, so a street full of traffic holds a dozen
+   * bodies in memory rather than one per vehicle.
+   */
+  private shareGeometry(): void {
+    const v = this.variant;
+    const shape = `${this.spec.model}|${v.rear}|${v.roof ?? "rack"}|${v.stripe ? 1 : 0}`;
+    let index = 0;
+    this.root.traverse((o) => {
+      if (!(o instanceof THREE.Mesh)) return;
+      const at = this.owned.indexOf(o.geometry);
+      if (at < 0) return;
+      const mine = o.geometry as THREE.BufferGeometry;
+      const key = `body:${shape}:${index++}:${mine.getAttribute("position").count}`;
+      const shared = this.lib.sharedGeometry(key, () => mine);
+      if (shared !== mine) {
+        mine.dispose();
+        o.geometry = shared;
+      }
+      // The library owns it now and disposes it with the fleet.
+      this.owned.splice(at, 1);
+    });
   }
 
   /** Temporary primitive; disposed once the batch is merged. */
