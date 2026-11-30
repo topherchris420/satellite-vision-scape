@@ -1,23 +1,12 @@
 import type { CityStoryLayer } from "@/game/campaign/CityStoryLayer";
 import type { CityLife } from "@/game/city/CityLife";
-import { EDGE_BLIPS, streetBlips, type Blip, type BlipKind } from "@/game/city/blips";
-import { CITY_BLOCKS, CITY_BOUNDS, LAB, SHELTER } from "@/game/world/buildCityWorld";
+import { EDGE_BLIPS, storyDestination, streetBlips, type Blip, type BlipKind } from "@/game/city/blips";
+import { AVENUE, CITY_BLOCKS, CITY_BOUNDS } from "@/game/world/buildCityWorld";
 
 /** North-up radar. The engine looks along +Z with -X to the player's right. */
 export function StreetMap({ mission: m }: { mission: CityStoryLayer }) {
   const van = m.van.physics;
-  const drop = m.life.dropPoint;
-  const dest = drop
-    ? drop
-    : m.phase === "tail"
-      ? van
-      : m.phase === "board"
-        ? m.wagon.physics
-        : m.phase === "interview"
-          ? SHELTER
-          : m.phase === "free"
-            ? null
-            : LAB;
+  const dest = storyDestination(m);
   return (
     <CityRadar
       game={m.game}
@@ -79,6 +68,125 @@ function BlipMark({ kind, flash }: { kind: BlipKind; flash: number }) {
   }
 }
 
+/**
+ * The city in plan, in world metres with z flipped to point up the page: the
+ * bay, the streets, a sidewalk round every block and the blocks themselves.
+ * Drawn inside a group that has already mirrored x, so west is on the left.
+ */
+function CityGround() {
+  const { halfWidth, minZ, maxZ } = CITY_BOUNDS;
+  return (
+    <>
+      <rect x={halfWidth} y={-maxZ - 200} width="400" height={maxZ - minZ + 400} fill="#5d8797" />
+      <rect x={-halfWidth} y={-maxZ} width={2 * halfWidth} height={maxZ - minZ} fill="#57564c" />
+      {CITY_BLOCKS.map((b) => (
+        <rect
+          key={"s" + b.x + "-" + b.z}
+          x={b.x - b.width / 2 - 1.7}
+          y={-b.z - b.depth / 2 - 1.7}
+          width={b.width + 3.4}
+          height={b.depth + 3.4}
+          fill="#b4aa8a"
+        />
+      ))}
+      {CITY_BLOCKS.map((b) => (
+        <rect
+          key={b.x + "-" + b.z}
+          x={b.x - b.width / 2}
+          y={-b.z - b.depth / 2}
+          width={b.width}
+          height={b.depth}
+          fill={b.district === "downtown" ? "#d9dde0" : "#ede3c7"}
+          stroke="#8b8a75"
+          strokeWidth="1"
+        />
+      ))}
+    </>
+  );
+}
+
+/**
+ * The whole city at a glance (the pause menu): every street, the places worth
+ * knowing, the current destination and where Christopher is.
+ */
+export function CityMap({
+  game,
+  dest,
+  blips = [],
+}: {
+  game: CityStoryLayer["game"];
+  dest: { x: number; z: number } | null;
+  blips?: Blip[];
+}) {
+  const { halfWidth, minZ, maxZ } = CITY_BOUNDS;
+  const rig = game.interaction.driven?.physics;
+  const p = rig ?? game.player.position;
+  const yaw = rig?.yaw ?? game.player.yaw;
+  const pad = 8;
+  const keep: ReadonlySet<BlipKind> = new Set(["clinic", "precinct", "respray", "rounds", "shop", "police"]);
+  return (
+    <svg
+      className="city-full-map"
+      viewBox={`${-halfWidth - pad} ${-maxZ - pad} ${2 * (halfWidth + pad)} ${maxZ - minZ + 2 * pad}`}
+      role="img"
+      aria-label="Map of San Fierro"
+    >
+      <g transform="scale(-1 1)">
+        <CityGround />
+      </g>
+      {blips
+        .filter((b) => keep.has(b.kind))
+        .map((b, i) => (
+          <g key={i} transform={`translate(${-b.x} ${-b.z}) scale(2.4)`} aria-label={b.label}>
+            <BlipMark kind={b.kind} flash={0} />
+          </g>
+        ))}
+      {dest && (
+        <path
+          aria-label="Destination"
+          transform={`translate(${-dest.x} ${-dest.z}) scale(2.6)`}
+          d="M0 -5 4 0 0 5 -4 0Z"
+          fill="#ffca56"
+          stroke="#34210b"
+          strokeWidth="1.4"
+        />
+      )}
+      <path
+        aria-label="Christopher on the map"
+        transform={`translate(${-p.x} ${-p.z}) rotate(${(-yaw * 180) / Math.PI}) scale(2.8)`}
+        d="M0 -7 4.7 5 0 3 -4.7 5Z"
+        fill="white"
+        stroke="#161713"
+        strokeWidth="1.4"
+        strokeLinejoin="round"
+      />
+      {(
+        [
+          ["Bayview Ave", -AVENUE.bayview],
+          ["Harbor Ave", 0],
+          ["Market Ave", -AVENUE.market],
+        ] as const
+      ).map(([name, x]) => (
+        <text
+          key={name}
+          transform={`translate(${x + 4} ${-maxZ + 70}) rotate(-90)`}
+          fontSize="12"
+          fontWeight="800"
+          fill="#f3ecd8"
+          stroke="#2b2a24"
+          strokeWidth="2.5"
+          paintOrder="stroke"
+        >
+          {name}
+        </text>
+      ))}
+      <text x={-halfWidth - 40} y={(-maxZ - minZ) / 2} fontSize="16" fontWeight="800" fill="#d9eef3" textAnchor="middle" transform={`rotate(-90 ${-halfWidth - 40} ${(-maxZ - minZ) / 2})`}>
+        THE BAY
+      </text>
+    </svg>
+  );
+}
+
 export function CityRadar({
   game,
   dest,
@@ -113,28 +221,7 @@ export function CityRadar({
       <g clipPath="url(#harbor-rim)">
         <circle r="50" fill="#78885f" />
         <g transform={`translate(${p.x} ${p.z}) scale(-1 1)`}>
-          <rect
-            x="-45"
-            y={-CITY_BOUNDS.maxZ}
-            width="90"
-            height={CITY_BOUNDS.maxZ - CITY_BOUNDS.minZ}
-            fill="#b4aa8a"
-          />
-          <path d="M-41 29V-254 M41 29V-254" stroke="#8e8b75" strokeWidth="10" />
-          <path d="M0 29V-254" stroke="#e1cba5" strokeWidth="20" />
-          <path d="M0 29V-254" stroke="#48483f" strokeWidth="15" />
-          {CITY_BLOCKS.map((b) => (
-            <rect
-              key={b.x + "-" + b.z}
-              x={b.x - b.width / 2}
-              y={-b.z - b.depth / 2}
-              width={b.width}
-              height={b.depth}
-              fill="#ede3c7"
-              stroke="#8b8a75"
-              strokeWidth="1"
-            />
-          ))}
+          <CityGround />
           {traffic && (
             <rect
               aria-label={trafficLabel}
@@ -232,12 +319,6 @@ function EquipmentIcon({ armed }: { armed: boolean }) {
       )}
     </svg>
   );
-}
-
-/** District time: the morning moves on three seconds to the minute. */
-export function cityClock(seconds: number, start = 6 * 60 + 42) {
-  const minutes = (start + Math.floor(seconds / 3)) % 1440;
-  return [Math.floor(minutes / 60), minutes % 60].map((n) => String(n).padStart(2, "0")).join(":");
 }
 
 export function CityInstruments({

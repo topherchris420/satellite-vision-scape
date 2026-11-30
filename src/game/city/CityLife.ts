@@ -860,7 +860,7 @@ export class CityLife implements GameLayer {
         onVehicleHit: this.onPedestrianHit,
       });
       if (this.stepIndex % TICK_EVERY === 0) this.clearRoadway();
-      this.traffic!.step(dt, this.stepIndex, TICK_EVERY, this.drivers);
+      this.traffic!.step(dt, this.stepIndex, TICK_EVERY, this.drivers, pos.x, pos.z);
       this.police!.step(dt, this.stepIndex, TICK_EVERY, this.world);
       if (this.stepIndex % TICK_EVERY === 0) {
         this.refreshPeople();
@@ -1125,7 +1125,7 @@ export class CityLife implements GameLayer {
       return;
     }
     this.roundsRuns++;
-    this.rounds = { level: 1, drops: 3, done: 0, target: -1, timeLeft: 70, earned: 0, outside: 0 };
+    this.rounds = { level: 1, drops: 3, done: 0, target: -1, timeLeft: 0, earned: 0, outside: 0 };
     this.nextDrop();
     this.announce("MORNING ROUNDS", "Level 1 · deliver 3 orders before the bread goes cold", 3.5, "info");
   }
@@ -1134,12 +1134,17 @@ export class CityLife implements GameLayer {
     return !this.rounds && !!this.roundsVan && this.game.interaction.driven === this.roundsVan;
   }
 
+  /** The next order: somewhere 45–260 m away, with time to get there that tightens level by level. */
   private nextDrop(): void {
     const r = this.rounds!;
     const from: Pt = r.target >= 0 ? DROPS[r.target] : this.roundsVan!.physics;
     const rng = new RandomStream((hashString(`rounds:${this.roundsRuns}:${r.level}:${r.done}`) ^ 0x9e37) >>> 0);
-    const choices = DROPS.map((_, i) => i).filter((i) => i !== r.target && Math.hypot(DROPS[i].x - from.x, DROPS[i].z - from.z) > 45);
+    const away = (i: number) => Math.hypot(DROPS[i].x - from.x, DROPS[i].z - from.z);
+    const all = DROPS.map((_, i) => i).filter((i) => i !== r.target && away(i) > 45);
+    const near = all.filter((i) => away(i) < 260);
+    const choices = near.length ? near : all;
     r.target = choices[rng.int(0, choices.length - 1)];
+    r.timeLeft += 12 + away(r.target) / (7 + r.level * 0.6);
   }
 
   private stepRounds(dt: number): void {
@@ -1160,7 +1165,6 @@ export class CityLife implements GameLayer {
       this.earn(pay);
       this.events.emit("stage", { t: this.elapsed, challenge: "rounds", index: r.done, id: drop.name, total: r.drops });
       if (r.done < r.drops) {
-        r.timeLeft += 20;
         this.tell(`Delivered to ${drop.name}. +$${pay}`);
         this.nextDrop();
         return;
@@ -1183,7 +1187,6 @@ export class CityLife implements GameLayer {
       r.level++;
       r.drops = r.level + 2;
       r.done = 0;
-      r.timeLeft += 35;
       this.nextDrop();
       this.announce(`LEVEL ${r.level - 1} DELIVERED`, `+$${bonus} bonus · level ${r.level}: ${r.drops} orders`, 3.2);
     }

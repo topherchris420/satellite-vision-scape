@@ -1,3 +1,5 @@
+import type { CityStoryLayer } from "../campaign/CityStoryLayer";
+import { LAB, SHELTER } from "../world/buildCityWorld";
 import type { CityLife } from "./CityLife";
 import { PICKUPS, PLACES } from "./streets";
 
@@ -35,5 +37,23 @@ export function streetBlips(life: CityLife | null): Blip[] {
   for (const o of life.police?.live ?? [])
     if (o.alive && o.hostile) out.push({ x: o.x, z: o.z, kind: "officer", label: "Police officer" });
   return out;
+}
+
+
+/** Where Daily Bread wants Christopher next (or the Morning Rounds drop). */
+export function storyDestination(m: CityStoryLayer): { x: number; z: number } | null {
+  const drop = m.life.dropPoint;
+  if (drop) return drop;
+  if (m.phase === "tail") return m.van.physics;
+  if (m.phase === "board") return m.wagon.physics;
+  if (m.phase === "interview") return SHELTER;
+  return m.phase === "free" ? null : LAB;
+}
+
+
+/** District time: the morning moves on three seconds to the minute. */
+export function cityClock(seconds: number, start = 6 * 60 + 42) {
+  const minutes = (start + Math.floor(seconds / 3)) % 1440;
+  return [Math.floor(minutes / 60), minutes % 60].map((n) => String(n).padStart(2, "0")).join(":");
 }
 

@@ -3,8 +3,18 @@ import { Game } from "../src/game/Game";
 import { CityLife, LIFE_KEY, parseWallet } from "../src/game/city/CityLife";
 import { CityStoryLayer } from "../src/game/campaign/CityStoryLayer";
 import { BAKERY_KEY } from "../src/game/campaign/bakery";
-import { DROPS, PICKUPS, PLACES, RECEIPTS, RESPRAY, streetRoute, clearLine } from "../src/game/city/streets";
-import { CITY_DISTRICT } from "../src/game/world/buildCityWorld";
+import {
+  DROPS,
+  PICKUPS,
+  PLACES,
+  RECEIPTS,
+  RESPRAY,
+  STREET_GRAPH,
+  clearLine,
+  insideBlock,
+  streetRoute,
+} from "../src/game/city/streets";
+import { AVENUE, CITY_BLOCKS, CITY_BOUNDS, CITY_DISTRICT } from "../src/game/world/buildCityWorld";
 import { GameplayState } from "../src/game/core/GameState";
 
 function memory(saves = new Map<string, string>()) {
@@ -61,10 +71,13 @@ describe("San Fierro street life", () => {
     expect(snapshot()).toBe(snapshot());
   });
 
-  test("traffic keeps circulating on the right without jams or crashes", () => {
+  test("traffic keeps circulating on the right on every avenue without jams or crashes", () => {
     const c = city();
     try {
+      // The whole city moving, not only the streets near Christopher.
+      c.life.traffic!.activeRadius = Infinity;
       const cars = c.life.traffic!.cars;
+      expect(cars.length).toBe(35);
       const moved = cars.map(() => 0);
       const stopped = cars.map(() => 0);
       const worst = cars.map(() => 0);
@@ -79,9 +92,12 @@ describe("San Fierro street life", () => {
           moved[i] += Math.hypot(p.x - last[i].x, p.z - last[i].z);
           stopped[i] = p.speed < 0.3 ? stopped[i] + 1 / 30 : 0;
           worst[i] = Math.max(worst[i], stopped[i]);
-          // Keep right: northbound traffic on the avenue's west half, southbound on the east.
-          if (Math.abs(p.x) < 12 && p.z > 5 && p.z < 225 && Math.abs(Math.cos(p.yaw)) > 0.9)
-            expect(Math.sign(p.x)).toBe(Math.cos(p.yaw) > 0 ? -1 : 1);
+          // Keep right: northbound traffic on each avenue's east half (−X), southbound on its west.
+          for (const centre of [0, AVENUE.bayview, AVENUE.market]) {
+            const dx = p.x - centre;
+            if (Math.abs(dx) < 8 && p.z > -140 && p.z < 375 && Math.abs(Math.cos(p.yaw)) > 0.9)
+              expect(Math.sign(dx)).toBe(Math.cos(p.yaw) > 0 ? -1 : 1);
+          }
         });
         last = cars.map((x) => ({ x: x.vehicle.physics.x, z: x.vehicle.physics.z }));
       });
@@ -93,14 +109,59 @@ describe("San Fierro street life", () => {
     }
   });
 
-  test("the street grid routes round the blocks", () => {
-    const route = streetRoute({ x: -38, z: 60 }, { x: 38, z: 140 });
-    let from = { x: -38, z: 60 };
-    for (const wp of route) {
-      expect(clearLine(from, wp, 0.4)).toBe(true);
-      from = wp;
+  test("the street grid reaches every corner of the city and routes round the blocks", () => {
+    const { nodes, edges } = STREET_GRAPH;
+    const seen = new Set([0]);
+    const queue = [0];
+    while (queue.length)
+      for (const v of edges[queue.pop()!])
+        if (!seen.has(v)) {
+          seen.add(v);
+          queue.push(v);
+        }
+    expect(seen.size).toBe(nodes.length);
+    // Every block has open street on at least one side.
+    for (const b of CITY_BLOCKS) {
+      const sides = [
+        { x: b.x - b.width / 2 - 3, z: b.z },
+        { x: b.x + b.width / 2 + 3, z: b.z },
+        { x: b.x, z: b.z - b.depth / 2 - 3 },
+        { x: b.x, z: b.z + b.depth / 2 + 3 },
+      ];
+      expect(sides.some((p) => !insideBlock(p.x, p.z, 0.5))).toBe(true);
     }
-    expect(route.at(-1)).toEqual({ x: 38, z: 140 });
+    for (const [from, to] of [
+      [{ x: -38, z: 60 }, { x: 38, z: 140 }],
+      [{ x: -106, z: -170 }, { x: 106, z: 400 }],
+      [{ x: AVENUE.market, z: -120 }, { x: -91.25, z: 285.75 }],
+    ]) {
+      const route = streetRoute(from, to);
+      let at = from;
+      for (const wp of route) {
+        expect(clearLine(at, wp, 0.4)).toBe(true);
+        at = wp;
+      }
+      expect(route.at(-1)).toEqual(to);
+    }
+    // The city is several times the size of the original avenue.
+    const { halfWidth, minZ, maxZ } = CITY_BOUNDS;
+    expect((2 * halfWidth * (maxZ - minZ)) / (90 * 283)).toBeGreaterThan(5);
+    expect(CITY_BLOCKS.length).toBe(88);
+  });
+
+  test("traffic far from Christopher waits where it is and drives on when he comes back", () => {
+    const c = city();
+    try {
+      const far = c.life.traffic!.cars.find((x) => Math.hypot(x.vehicle.physics.x - c.game.player.position.x, x.vehicle.physics.z - c.game.player.position.z) > 330)!;
+      const at = { x: far.vehicle.physics.x, z: far.vehicle.physics.z };
+      c.run(5);
+      expect(Math.hypot(far.vehicle.physics.x - at.x, far.vehicle.physics.z - at.z)).toBeLessThan(0.5);
+      c.game.teleportPlayer(far.vehicle.physics.x + 14, far.vehicle.physics.z, 0);
+      c.run(5);
+      expect(Math.hypot(far.vehicle.physics.x - at.x, far.vehicle.physics.z - at.z)).toBeGreaterThan(10);
+    } finally {
+      c.dispose();
+    }
   });
 
   test("standing in front of traffic stops it, and taking the car throws the driver out", () => {
@@ -278,7 +339,7 @@ describe("San Fierro street life", () => {
       c.press("KeyE");
       c.until(() => c.game.interaction.driven === van, 8);
       c.press("KeyR");
-      expect(c.until(() => c.life.rounds === null, 80)).toBe(true);
+      expect(c.until(() => c.life.rounds === null, 150)).toBe(true);
       expect(c.life.banner?.title).toBe("ROUNDS OVER");
     } finally {
       c.dispose();

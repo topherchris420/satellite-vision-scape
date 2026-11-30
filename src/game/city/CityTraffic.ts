@@ -4,7 +4,7 @@ import { FLEET_SPECS, type FleetKind } from "../freeroam/fleet";
 import type { Vehicle } from "../vehicles/Vehicle";
 import type { VehicleVariant } from "../vehicles/VehicleSpec";
 import type { VehicleManager } from "../vehicles/VehicleManager";
-import { EAST_LOOP, LoopRoads, WEST_LOOP } from "./streets";
+import { LoopRoads, TRAFFIC_LOOPS } from "./streets";
 
 /**
  * San Fierro's ambient traffic: ordinary vehicles driven by the Free Roam
@@ -52,12 +52,16 @@ export interface CityCar {
   waiting: boolean;
 }
 
-const PER_LOOP = 6;
 /** Seconds held up before pulling round. */
 const PASS_AFTER = 3.2;
 
+/** Traffic farther than this from the player is parked where it is, and drives on when they come back. */
+export const TRAFFIC_ACTIVE_RADIUS = 300;
+
 export class CityTraffic {
   readonly cars: CityCar[] = [];
+  /** Metres from the player within which traffic drives (Infinity keeps the whole city moving). */
+  activeRadius = TRAFFIC_ACTIVE_RADIUS;
 
   constructor(
     private readonly vehicles: VehicleManager,
@@ -65,15 +69,15 @@ export class CityTraffic {
   ) {
     const rng = new RandomStream(seed);
     let n = 0;
-    for (const [loopIndex, loop] of [WEST_LOOP, EAST_LOOP].entries()) {
-      for (let i = 0; i < PER_LOOP; i++) {
+    for (const [loopIndex, { loop, cars }] of TRAFFIC_LOOPS.entries()) {
+      for (let i = 0; i < cars; i++) {
         const roads = new LoopRoads(loop);
         const livery = LIVERIES[(n * 3 + loopIndex) % LIVERIES.length];
         const callsign = `SF-${101 + n}`;
         const vehicle = vehicles.spawn(FLEET_SPECS[livery.kind], { ...livery.variant, callsign }, 0, 0, 0);
         const cruise = 8.5 + rng.float() * 3;
         const driver = new AiDriver(vehicle, roads, cruise);
-        const home = (roads.lap / PER_LOOP) * (i + 0.25 + rng.float() * 0.5);
+        const home = (roads.lap / cars) * (i + 0.25 + rng.float() * 0.5);
         this.cars.push({
           vehicle,
           driver,
@@ -157,13 +161,25 @@ export class CityTraffic {
     }
   }
 
-  /** Advance at the AI rate. `stepIndex` counts fixed steps. */
-  step(dt: number, stepIndex: number, tickEvery: number, world: DriverWorld): void {
+  /** Advance at the AI rate. `stepIndex` counts fixed steps; (px, pz) is the player. */
+  step(dt: number, stepIndex: number, tickEvery: number, world: DriverWorld, px = 0, pz = 0): void {
     if (stepIndex % tickEvery !== 0) return;
     const tickDt = dt * tickEvery;
     for (const car of this.cars) {
       const { vehicle, driver, roads } = car;
       if (car.released) continue;
+      const far = Math.hypot(vehicle.physics.x - px, vehicle.physics.z - pz) > this.activeRadius;
+      if (far) {
+        if (vehicle.autonomous) {
+          vehicle.autonomous = false;
+          driver.controller.applyParked(vehicle.controls);
+        }
+        continue;
+      }
+      if (!vehicle.autonomous) {
+        vehicle.autonomous = true;
+        vehicle.physics.wake();
+      }
       if (vehicle.wrecked) {
         car.released = true;
         driver.hold();

@@ -1,5 +1,5 @@
 import { RoadNetwork } from "../freeroam/Roads";
-import { CITY_BLOCKS } from "../world/buildCityWorld";
+import { AVENUE, CITY_BLOCKS, CITY_BOUNDS, STREETS_EW, STREETS_NS } from "../world/buildCityWorld";
 
 /**
  * The street plan of the San Fierro waterfront district, as the city's
@@ -7,14 +7,17 @@ import { CITY_BLOCKS } from "../world/buildCityWorld";
  *
  * Harbor Avenue runs north–south down the middle with a one-way service
  * alley behind each row of blocks, cross alleys between the blocks and an
- * open plaza at each end. Traffic keeps to the right. Every number here is a
+ * open plaza at each end. Bayview Avenue (on the bay side, west) and Market
+ * Avenue (inland, east) run the full length of the city beside it, with
+ * downtown to the north, warehouses to the south, an edge road inland and a
+ * promenade on the bay. Traffic keeps to the right. Every number here is a
  * world position in metres (+Z is north, +X is west: a driver facing north
- * has −X on their right).
+ * has −X, east, on their right).
  */
 
 export type Pt = { x: number; z: number };
 
-/** Lane centres on Harbor Avenue: northbound on the west half, southbound on the east. */
+/** Lane centres on Harbor Avenue: northbound on the east half (−X), southbound on the west. */
 export const LANE = { north: -4, south: 4 } as const;
 /** Kerbside parking, just inside each sidewalk. */
 export const CURB = 8.4;
@@ -30,11 +33,12 @@ export const CROSS_ALLEYS = Array.from({ length: 9 }, (_, r) => 25 * r + 11.5);
 export const CROSSWALKS = [11, 88, 163, 231] as const;
 
 /**
- * The two traffic loops. Each stays on its own half of the district, so they
- * never cross: the west loop runs north up the avenue and back down the west
- * alley, the east loop south down the avenue and back up the east alley.
+ * The two core traffic loops. Each stays on its own half of the district, so
+ * they never cross: the east loop runs north up the avenue and back down the
+ * east service alley, the west loop south down the avenue and back up the
+ * west one.
  */
-export const WEST_LOOP: Pt[] = [
+export const EAST_LOOP: Pt[] = [
   { x: LANE.north, z: -8 },
   { x: LANE.north, z: 232 },
   { x: -5.2, z: 238.5 },
@@ -52,9 +56,60 @@ export const WEST_LOOP: Pt[] = [
   { x: -9.5, z: -17.9 },
   { x: -5.2, z: -14 },
 ];
-export const EAST_LOOP: Pt[] = WEST_LOOP.map((p) => ({ x: -p.x, z: p.z }))
+export const WEST_LOOP: Pt[] = EAST_LOOP.map((p) => ({ x: -p.x, z: p.z }))
   // Mirrored, the loop would run north up the avenue's west lane; reverse it to drive on the right.
   .reverse();
+
+/** The avenues' lanes beyond Harbor Avenue: northbound east (−X) of the centre line. */
+export const AVENUE_LANES = {
+  bayview: { north: AVENUE.bayview - 4, south: AVENUE.bayview + 4 },
+  market: { north: AVENUE.market - 4, south: AVENUE.market + 4 },
+} as const;
+
+/**
+ * A two-way avenue as one loop: up the northbound lane, round a wide
+ * turning circle at the end, and back down the southbound lane. Only that
+ * avenue and its end streets are used, so no loop crosses another.
+ */
+function avenueLoop(centre: number, south: number, north: number, southTurn: number, northTurn: number): Pt[] {
+  const R = 7;
+  const arc = (cz: number, from: number, to: number) =>
+    Array.from({ length: 11 }, (_, k) => {
+      const a = from + ((to - from) * k) / 10;
+      return { x: centre + R * Math.cos(a), z: cz + R * Math.sin(a) };
+    });
+  return [
+    { x: centre - 4, z: south },
+    { x: centre - 4, z: north },
+    // Swing out across the kerb lane, round a 7 m circle in open road, and back into the southbound lane.
+    ...arc(northTurn, Math.PI + 0.4, -0.4),
+    { x: centre + 4, z: north },
+    { x: centre + 4, z: south },
+    ...arc(southTurn, 0.4, -Math.PI - 0.4),
+  ];
+}
+
+/** The turning circles: in the wide edge streets, past the last blocks. */
+const EDGE_TURN = { south: -169, north: 401 } as const;
+export const BAYVIEW_LOOP = avenueLoop(AVENUE.bayview, -150, 386, EDGE_TURN.south, EDGE_TURN.north);
+export const MARKET_LOOP = avenueLoop(AVENUE.market, -150, 386, EDGE_TURN.south, EDGE_TURN.north);
+/**
+ * Harbor Avenue south of the south plaza and north of the north plaza, each
+ * with its own loop; the inner turns are made in the avenue itself, which is
+ * wide enough, short of the plazas the core loops cross.
+ */
+export const HARBOR_SOUTH_LOOP = avenueLoop(0, -150, -40, EDGE_TURN.south, -33);
+export const HARBOR_NORTH_LOOP = avenueLoop(0, 271, 386, 263, EDGE_TURN.north);
+
+/** Every traffic loop and how many cars drive it. */
+export const TRAFFIC_LOOPS: { loop: Pt[]; cars: number }[] = [
+  { loop: EAST_LOOP, cars: 6 },
+  { loop: WEST_LOOP, cars: 6 },
+  { loop: BAYVIEW_LOOP, cars: 8 },
+  { loop: MARKET_LOOP, cars: 8 },
+  { loop: HARBOR_SOUTH_LOOP, cars: 3 },
+  { loop: HARBOR_NORTH_LOOP, cars: 4 },
+];
 
 /**
  * A traffic loop as a road the Free Roam driver can follow. The loop is laid
@@ -122,6 +177,18 @@ export const PARKED: [number, number, number][] = [
   [CURB, 204, Math.PI],
   [-ALLEY - 4.5, 98, 0],
   [ALLEY + 4.5, 150, Math.PI],
+  // Bayview and Market: northbound kerbs (east side) face north, southbound kerbs south.
+  [AVENUE.bayview - 7.7, 60, 0],
+  [AVENUE.bayview - 7.7, 270, 0],
+  [AVENUE.bayview + 7.7, 120, Math.PI],
+  [AVENUE.bayview + 7.7, -75, Math.PI],
+  [AVENUE.market - 7.7, 150, 0],
+  [AVENUE.market - 7.7, -110, 0],
+  [AVENUE.market + 7.7, 65, Math.PI],
+  [AVENUE.market + 7.7, 300, Math.PI],
+  // Harbor Avenue beyond the plazas.
+  [-CURB, -70, 0],
+  [CURB, 300, Math.PI],
 ];
 
 /** Pursuit cruisers parked outside the precinct, ready to be stolen. */
@@ -139,6 +206,7 @@ export const PLACES = {
   respray: { x: 21, z: CROSS_ALLEYS[5], label: "Quick Coat Respray" },
   shop: { x: 11.6, z: 74, label: "Harbor Outfitters" },
   harbor: { x: -11.5, z: 224, label: "Harbor Table" },
+  promenade: { x: 106, z: 100, label: "Bay promenade" },
 } as const;
 
 /** Storefront names the city adds to the blocks (the story's own signs keep their blocks). */
@@ -160,17 +228,27 @@ export const RESPRAY = { x: PLACES.respray.x, z: PLACES.respray.z, radius: 3.6, 
 
 export type PickupKind = "health" | "armour" | "cash" | "ammo";
 export const PICKUPS: { id: string; kind: PickupKind; x: number; z: number; value: number }[] = [
-  { id: "hp-west-alley", kind: "health", x: -ALLEY, z: 61.5, value: 50 },
-  { id: "hp-east-alley", kind: "health", x: ALLEY, z: 186.5, value: 50 },
+  { id: "hp-east-alley", kind: "health", x: -ALLEY, z: 61.5, value: 50 },
+  { id: "hp-west-alley", kind: "health", x: ALLEY, z: 186.5, value: 50 },
   { id: "hp-north-plaza", kind: "health", x: -22, z: 249, value: 50 },
-  { id: "ar-east-south", kind: "armour", x: ALLEY + 3, z: -24, value: 100 },
-  { id: "ar-west-north", kind: "armour", x: -ALLEY, z: 206, value: 100 },
+  { id: "ar-west-south", kind: "armour", x: ALLEY + 3, z: -24, value: 100 },
+  { id: "ar-east-north", kind: "armour", x: -ALLEY, z: 206, value: 100 },
   { id: "cash-cross-1", kind: "cash", x: 23, z: CROSS_ALLEYS[4], value: 150 },
   { id: "cash-cross-2", kind: "cash", x: -23, z: CROSS_ALLEYS[2], value: 100 },
   { id: "cash-south", kind: "cash", x: 0, z: -25, value: 75 },
   { id: "cash-north", kind: "cash", x: 41, z: 249, value: 200 },
-  { id: "ammo-west", kind: "ammo", x: -41, z: -24, value: 24 },
-  { id: "ammo-east", kind: "ammo", x: 23, z: CROSS_ALLEYS[7], value: 24 },
+  { id: "ammo-east-plaza", kind: "ammo", x: -41, z: -24, value: 24 },
+  { id: "ammo-west-cross", kind: "ammo", x: 23, z: CROSS_ALLEYS[7], value: 24 },
+  // The wider city.
+  { id: "hp-downtown", kind: "health", x: -38, z: 325, value: 50 },
+  { id: "hp-market", kind: "health", x: -91, z: 36.5, value: 50 },
+  { id: "ar-docks", kind: "armour", x: 91, z: -93, value: 100 },
+  { id: "ar-downtown", kind: "armour", x: 38, z: 361, value: 100 },
+  { id: "cash-promenade", kind: "cash", x: 108, z: 186.5, value: 250 },
+  { id: "cash-warehouse", kind: "cash", x: -38, z: -129, value: 150 },
+  { id: "cash-edge", kind: "cash", x: -106, z: 300, value: 200 },
+  { id: "ammo-bayview", kind: "ammo", x: 53.5, z: 136.5, value: 24 },
+  { id: "ammo-mission", kind: "ammo", x: 0, z: -93, value: 24 },
 ];
 /** Seconds before a taken pickup comes back. */
 export const PICKUP_RESPAWN = 90;
@@ -189,6 +267,14 @@ export const RECEIPTS: { id: string; x: number; z: number }[] = [
   { id: "r10", x: 43.2, z: 252.5 },
   { id: "r11", x: -43.2, z: 252.5 },
   { id: "r12", x: 0, z: 252.5 },
+  { id: "r13", x: -110, z: -178 },
+  { id: "r14", x: 110.5, z: -178 },
+  { id: "r15", x: -110, z: 410 },
+  { id: "r16", x: 110.5, z: 410 },
+  { id: "r17", x: 23, z: -57.25 },
+  { id: "r18", x: -53.5, z: 285.75 },
+  { id: "r19", x: 91.25, z: 361 },
+  { id: "r20", x: -91.25, z: -129 },
 ];
 export const RECEIPT_REWARD = 100;
 export const ALL_RECEIPTS_REWARD = 1500;
@@ -209,6 +295,16 @@ export const DROPS: { name: string; x: number; z: number }[] = [
   { name: "Little Pier Market", x: -24, z: PLAZA.north },
   { name: "Bayside School", x: 24, z: PLAZA.south },
   { name: "Mora's Kitchen", x: CURB, z: 124 },
+  { name: "Market Motel", x: AVENUE.market + 7.7, z: 111.5 },
+  { name: "Hillcrest Flats", x: AVENUE.market - 7.7, z: 161.5 },
+  { name: "Bayview Hall", x: AVENUE.bayview - 7.7, z: 61.5 },
+  { name: "Bayside Fish Co", x: AVENUE.bayview + 7.7, z: 111.5 },
+  { name: "Pacific Trust", x: -CURB, z: 268 },
+  { name: "Grand Arcade", x: CURB, z: 377 },
+  { name: "Mission Auto Parts", x: AVENUE.market - 7.7, z: -113 },
+  { name: "Pier 14 Stores", x: AVENUE.bayview + 7.7, z: -145 },
+  { name: "Seaward Freight", x: AVENUE.bayview - 7.7, z: -41 },
+  { name: "Corner Bakery", x: AVENUE.bayview - 7.7, z: 304 },
 ];
 
 /** Sidewalk strolls and crossings for the crowd: [x, z][] paths. */
@@ -246,36 +342,56 @@ export function crowdPaths(): { id: string; path: [number, number][]; role: "wal
   out.push({ id: "alley-e", path: [[ALLEY - 4, 110], [ALLEY - 4, 170]], role: "walker" });
   out.push({ id: "plaza-n", path: [[-20, 249], [20, 249], [0, 236]], role: "walker" });
   out.push({ id: "plaza-s", path: [[18, -25], [-18, -25]], role: "walker" });
+  // The wider city: both sidewalks of Bayview and Market, Harbor Avenue beyond the plazas, the promenade.
+  const strolls: [number, number, number][] = [];
+  for (const centre of [AVENUE.bayview, AVENUE.market])
+    for (const side of [-1, 1]) for (const z0 of [-140, -60, 20, 100, 180, 270, 345]) strolls.push([centre + side * 9.6, z0, 34]);
+  for (const side of [-1, 1]) for (const z0 of [-140, -70, 262, 330]) strolls.push([side * SIDEWALK, z0, 30]);
+  for (const z0 of [-150, -60, 30, 120, 210, 300]) strolls.push([105 + (z0 % 2 ? 1.5 : -1.5), z0, 60]);
+  for (const [k, [x, z0, length]] of strolls.entries())
+    out.push({
+      id: `stroll-${k}`,
+      path: [
+        [x, z0],
+        [x, z0 + length],
+        [x, z0 + length * 0.3],
+      ],
+      role: k % 6 === 5 ? "loiterer" : "walker",
+    });
   return out;
 }
 
 // --- Routing ---------------------------------------------------------------------------
 
-/** Street-grid nodes: the avenue, both alleys, and every cross alley and plaza between them. */
-const ROWS = [PLAZA.south, ...CROSS_ALLEYS, PLAZA.north];
-const NODES: Pt[] = [];
-const EDGES: number[][] = [];
-{
-  const columns = [-ALLEY, 0, ALLEY];
-  for (const x of columns) for (const z of ROWS) NODES.push({ x, z });
-  const id = (c: number, r: number) => c * ROWS.length + r;
-  for (let i = 0; i < NODES.length; i++) EDGES.push([]);
-  const link = (a: number, b: number) => {
-    EDGES[a].push(b);
-    EDGES[b].push(a);
-  };
-  for (let c = 0; c < columns.length; c++)
-    for (let r = 0; r < ROWS.length; r++) {
-      if (r + 1 < ROWS.length) link(id(c, r), id(c, r + 1));
-      if (c + 1 < columns.length) link(id(c, r), id(c + 1, r));
+/** Blocks by 10 m cell, so asking "is this point inside a block?" costs a handful of tests. */
+const CELL = 10;
+const GRID_W = Math.ceil((2 * CITY_BOUNDS.halfWidth) / CELL) + 2;
+const GRID_H = Math.ceil((CITY_BOUNDS.maxZ - CITY_BOUNDS.minZ) / CELL) + 2;
+const BLOCK_CELLS: number[][] = Array.from({ length: GRID_W * GRID_H }, () => []);
+const cellOf = (x: number, z: number) => {
+  const cx = Math.floor((x + CITY_BOUNDS.halfWidth) / CELL) + 1;
+  const cz = Math.floor((z - CITY_BOUNDS.minZ) / CELL) + 1;
+  if (cx < 0 || cz < 0 || cx >= GRID_W || cz >= GRID_H) return -1;
+  return cz * GRID_W + cx;
+};
+CITY_BLOCKS.forEach((b, i) => {
+  // Registered with a 2 m margin, the most any caller asks for.
+  for (let x = b.x - b.width / 2 - 2; x <= b.x + b.width / 2 + 2 + CELL; x += CELL)
+    for (let z = b.z - b.depth / 2 - 2; z <= b.z + b.depth / 2 + 2 + CELL; z += CELL) {
+      const c = cellOf(Math.min(x, b.x + b.width / 2 + 2), Math.min(z, b.z + b.depth / 2 + 2));
+      if (c >= 0 && !BLOCK_CELLS[c].includes(i)) BLOCK_CELLS[c].push(i);
     }
-}
+});
 
-/** Is (x, z) inside a block's footprint (with a margin)? */
+/** Is (x, z) inside a block's footprint (with a margin of at most 2 m)? */
 export function insideBlock(x: number, z: number, margin = 0): boolean {
-  return CITY_BLOCKS.some(
-    (b) => Math.abs(x - b.x) < b.width / 2 + margin && Math.abs(z - b.z) < b.depth / 2 + margin,
-  );
+  const c = cellOf(x, z);
+  if (c < 0) return false;
+  for (const i of BLOCK_CELLS[c]) {
+    const b = CITY_BLOCKS[i];
+    if (Math.abs(x - b.x) < b.width / 2 + margin && Math.abs(z - b.z) < b.depth / 2 + margin) return true;
+  }
+  return false;
 }
 
 /** Does a straight line between two points stay out of the blocks? */
@@ -289,25 +405,60 @@ export function clearLine(a: Pt, b: Pt, margin = 0.6): boolean {
   return true;
 }
 
+/**
+ * Street-grid nodes: where the city's north–south streets meet its east–west
+ * ones, kept only where both are open road, and linked wherever a street runs
+ * straight from one to the next.
+ */
+const centre = (r: readonly [number, number]) => (r[0] + r[1]) / 2;
+const COLUMNS = Object.values(STREETS_NS).map(centre);
+const ROWS = [
+  ...Object.values(STREETS_EW).map(centre),
+  ...CROSS_ALLEYS,
+  // The outer columns' cross streets, and the alleys between the new rows.
+  36.5,
+  86.5,
+  136.5,
+  186.5,
+  -129,
+  -57.25,
+  285.75,
+  361,
+].filter((z, i, all) => all.indexOf(z) === i).sort((a, b) => a - b);
+const NODES: Pt[] = [];
+const EDGES: number[][] = [];
+{
+  const at = new Map<string, number>();
+  for (const x of COLUMNS)
+    for (const z of ROWS) {
+      if (insideBlock(x, z, 0.5)) continue;
+      at.set(`${x}:${z}`, NODES.length);
+      NODES.push({ x, z });
+      EDGES.push([]);
+    }
+  const link = (a: number, b: number) => {
+    EDGES[a].push(b);
+    EDGES[b].push(a);
+  };
+  // Along each column, then along each row, to the next node with open road between.
+  for (const x of COLUMNS) {
+    const line = ROWS.map((z) => at.get(`${x}:${z}`)).filter((i): i is number => i !== undefined);
+    for (let k = 0; k + 1 < line.length; k++) if (clearLine(NODES[line[k]], NODES[line[k + 1]], 0.8)) link(line[k], line[k + 1]);
+  }
+  for (const z of ROWS) {
+    const line = COLUMNS.map((x) => at.get(`${x}:${z}`)).filter((i): i is number => i !== undefined);
+    for (let k = 0; k + 1 < line.length; k++) if (clearLine(NODES[line[k]], NODES[line[k + 1]], 0.8)) link(line[k], line[k + 1]);
+  }
+}
+
+/** How many street-grid nodes there are and how they link (for tests). */
+export const STREET_GRAPH = { nodes: NODES as readonly Pt[], edges: EDGES as readonly (readonly number[])[] };
+
 function nearestNode(p: Pt): number {
-  let best = -1;
-  let bestD = Infinity;
-  for (let i = 0; i < NODES.length; i++) {
-    const d = Math.hypot(NODES[i].x - p.x, NODES[i].z - p.z);
-    if (d < bestD && clearLine(p, NODES[i])) {
-      bestD = d;
-      best = i;
-    }
-  }
-  if (best >= 0) return best;
-  for (let i = 0; i < NODES.length; i++) {
-    const d = Math.hypot(NODES[i].x - p.x, NODES[i].z - p.z);
-    if (d < bestD) {
-      bestD = d;
-      best = i;
-    }
-  }
-  return best;
+  // Nearest first; the first one in a straight, open line wins.
+  const order = NODES.map((n, i) => ({ i, d: Math.hypot(n.x - p.x, n.z - p.z) })).sort((a, b) => a.d - b.d);
+  for (const { i } of order.slice(0, 12)) if (clearLine(p, NODES[i])) return i;
+  return order[0].i;
 }
 
 /**
@@ -344,10 +495,18 @@ export function streetRoute(from: Pt, to: Pt): Pt[] {
   return path;
 }
 
-/** Road positions a pursuit car can appear at, out of the way: lanes, alleys and plazas. */
+/** Road positions a pursuit car can appear at, out of the way: every avenue lane and the alleys. */
 export const POLICE_ENTRIES: { x: number; z: number; yaw: number }[] = [
-  ...[-12, 40, 92, 145, 200, 240].map((z) => ({ x: LANE.north, z, yaw: 0 })),
-  ...[-12, 40, 92, 145, 200, 240].map((z) => ({ x: LANE.south, z, yaw: Math.PI })),
+  ...[-140, -95, -50, -12, 40, 92, 145, 200, 240, 290, 340, 380].flatMap((z) => [
+    { x: LANE.north, z, yaw: 0 },
+    { x: LANE.south, z, yaw: Math.PI },
+  ]),
   ...[0, 60, 120, 180, 230].map((z) => ({ x: -ALLEY, z, yaw: Math.PI })),
   ...[0, 60, 120, 180, 230].map((z) => ({ x: ALLEY, z, yaw: 0 })),
+  ...[-140, -80, -20, 40, 100, 160, 260, 320, 375].flatMap((z) =>
+    [AVENUE_LANES.bayview, AVENUE_LANES.market].flatMap((lane) => [
+      { x: lane.north, z, yaw: 0 },
+      { x: lane.south, z, yaw: Math.PI },
+    ]),
+  ),
 ];

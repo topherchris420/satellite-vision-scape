@@ -584,3 +584,23 @@
   min-height: 44px;
   text-transform: none;
 }
+
+.city-map-panel {
+  margin-top: 12px;
+}
+.city-map-panel summary {
+  cursor: pointer;
+  font: 700 11px/1.4 monospace;
+  letter-spacing: 0.12em;
+  color: var(--amber);
+  text-transform: uppercase;
+  padding: 6px 0;
+}
+.city-full-map {
+  display: block;
+  width: 100%;
+  max-height: 46dvh;
+  margin-top: 6px;
+  background: #2a2c27;
+  border: 2px solid #11140e;
+}

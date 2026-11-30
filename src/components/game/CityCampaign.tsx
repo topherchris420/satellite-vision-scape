@@ -2,8 +2,8 @@ import { SafeCityExit } from "./SafeCityExit";
 import { CityPlay } from "./CityPlay";
 import { quietStreets } from "@/lib/chapters";
 import { CityBanner, DrivePad, RoundsCard } from "./CityMissionHUD";
-import { CityInstruments, CityRadar, cityClock } from "./CityInstruments";
-import { streetBlips } from "@/game/city/blips";
+import { CityInstruments, CityMap, CityRadar } from "./CityInstruments";
+import { cityClock, streetBlips } from "@/game/city/blips";
 import { CityResearchDesk } from "./CityResearchDesk";
 import { CityCampaignLayer } from "@/game/campaign/CityCampaignLayer";
 import { TRIAGE, verdicts } from "@/game/campaign/cityEpisodes";
@@ -259,6 +259,12 @@ function CampaignHUD({
               >
                 {m.game.audio?.isMuted ? "Unmute audio" : "Mute audio"}
               </button>
+              {life?.ambient && (
+                <details className="city-map-panel" open>
+                  <summary>City map</summary>
+                  <CityMap game={m.game} dest={life.dropPoint ?? m.destination} blips={streetBlips(life)} />
+                </details>
+              )}
               <SafeCityExit
                 href={CHAPTER_HREF["san-fierro"]}
                 label="Return to chapter menu"

@@ -105,7 +105,8 @@ function createSession<T extends Mission>({
   subjectModel.visible = false;
   game.root.add(subjectModel.root);
   const remove = game.addLayer({
-    present(dt) {
+    present(dt, camera) {
+      if (camera) scenery.sky.position.copy(camera.position);
       lifeVisuals?.update(dt);
       streetAudio?.frame(dt);
       npcs[1].visible = bakery?.(mission) ?? false;

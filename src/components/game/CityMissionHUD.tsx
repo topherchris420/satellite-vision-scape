@@ -4,7 +4,8 @@ import { bakeryScore, CLAIMS } from "@/game/campaign/bakery";
 import { CASE_FEE, type CityStoryLayer } from "@/game/campaign/CityStoryLayer";
 import type { CityLife } from "@/game/city/CityLife";
 import { RECEIPTS } from "@/game/city/streets";
-import { StreetMap, CityInstruments } from "./CityInstruments";
+import { StreetMap, CityInstruments, CityMap } from "./CityInstruments";
+import { storyDestination, streetBlips } from "@/game/city/blips";
 import { GameplayState } from "@/game/core/GameState";
 import { mobileInput } from "@/lib/mobile-input";
 import { CHAPTER_HREF, CITY_CAMPAIGN_HREF, DAILY_BREAD_BRIEFING_HREF } from "@/lib/chapters";
@@ -287,6 +288,12 @@ export function CityMissionHUD({
               >
                 {g.audio?.isMuted ? "Unmute audio" : "Mute audio"}
               </button>
+              {m.life.ambient && (
+                <details className="city-map-panel" open>
+                  <summary>City map</summary>
+                  <CityMap game={g} dest={storyDestination(m)} blips={streetBlips(m.life)} />
+                </details>
+              )}
             </>
           ) : phase === "briefing" || phase === "receipt" ? (
             <>
