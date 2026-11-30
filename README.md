@@ -47,7 +47,7 @@ There are two ways into **99.9% SURE**. [Open Pine Gap in a browser](https://geo
 
 ## Chapter I · San Fierro
 
-[**Play Christopher’s San Fierro story**](https://geotwn.vercel.app/?chapter=san-fierro&story=full). Take on five connected missions and eight Vers3Dynamics research assignments, then carry your decisions into Pine Gap. The full story needs writable browser storage for its checkpoints. See the [campaign guide](docs/CAMPAIGN_BRIDGE.md) for the handoff.
+**Browser edition.** [**Play Christopher’s San Fierro story**](https://geotwn.vercel.app/?chapter=san-fierro&story=full). Take on five connected missions and eight Vers3Dynamics research assignments, then carry your decisions into Pine Gap. The full story needs writable browser storage for its checkpoints. See the [campaign guide](docs/CAMPAIGN_BRIDGE.md) for the handoff.
 
 ![Browser gameplay: Christopher frames a tai chi class beside its community noticeboard, with the framing meter and field radar still visible](docs/media/screens/san-fierro-courtyard.jpg)
 
@@ -76,12 +76,14 @@ Choose **Daily Bread** from the city case to play Christopher's waterfront assig
 | ![The promenade on the bay: a seawall and railing, lamps and benches, the water to one side and the dock warehouses to the other](docs/media/screens/san-fierro-streets/promenade.jpg) | ![The pause menu's map of the whole city: the bay on the west, Bayview, Harbor and Market avenues, the places worth knowing and Christopher's position](docs/media/screens/san-fierro-streets/city-map.jpg) |
 | **The bay promenade** | **The city map** |
 
-| Street jobs | | |
-| --- | --- | --- |
-| ![Rex's offer of Antenna Run on the sidewalk by the docks: the job's brief with Take The Job and Not Now, and 0 of 8 street jobs done](docs/media/screens/san-fierro-streets/job-offer.jpg) | ![Cold Chain: Christopher drives Mora's reefer truck down Harbor Avenue with 1:22 left to reach Cold Store 9 on Market Avenue](docs/media/screens/san-fierro-streets/job-cold-chain.jpg) | ![Static: in Rex's purple runabout, Christopher chases the jamming van, marked by a red arrow, up Bayview Avenue, with the van at 100% on the job card](docs/media/screens/san-fierro-streets/job-static.jpg) |
-| **A contact's offer** | **Cold Chain** | **Static** |
-| ![Convoy: Christopher follows the strike fund truck, marked with a light-blue arrow, up Bayview Avenue while the job card counts two contractor cars after it](docs/media/screens/san-fierro-streets/job-convoy.jpg) | ![Blind Spots starting: a sensor mast with a red base ring and a red light on the Bayview kerb ahead of Christopher's van, with a two-minute clock](docs/media/screens/san-fierro-streets/job-blind-spots.jpg) | ![Hold the Gate: two stars, the amber ring at the Pier 14 gate and a police pickup arriving while the card counts 7 of 45 seconds](docs/media/screens/san-fierro-streets/job-hold-the-gate.jpg) |
-| **Convoy** | **Blind Spots** | **Hold the Gate** |
+| Street jobs · browser gameplay | |
+| --- | --- |
+| ![Convoy: Christopher follows the strike fund truck up Bayview Avenue while the job card tracks two contractor cars](docs/media/screens/san-fierro-streets/job-convoy.jpg) | ![Cold Chain: Christopher drives the reefer truck down Harbor Avenue with 1:22 left to reach Cold Store 9](docs/media/screens/san-fierro-streets/job-cold-chain.jpg) |
+| **Convoy** | **Cold Chain** |
+| ![Static: Christopher pursues the jamming van in Rex’s purple runabout, with the target tracked on the HUD](docs/media/screens/san-fierro-streets/job-static.jpg) | ![Blind Spots: a red-lit sensor mast stands ahead of Christopher’s van, with the countdown running](docs/media/screens/san-fierro-streets/job-blind-spots.jpg) |
+| **Static** | **Blind Spots** |
+
+[See Hold the Gate in progress](docs/media/screens/san-fierro-streets/job-hold-the-gate.jpg).
 
 *Captured in the running browser game (headless Chromium, software WebGL), not in GTA: San Andreas. Software rendering is too slow to drive in real time, so these scenes were placed and advanced with the development-only session handle.*
 
@@ -101,11 +103,20 @@ Choose **Daily Bread** from the city case to play Christopher's waterfront assig
 
 [**Play Daily Bread**](https://geotwn.vercel.app/?chapter=san-fierro&mission=bakery) · [Download the desktop playthrough (WebM, 13 MB)](docs/media/daily-bread-desktop.webm?raw=true)
 
-| Follow the delivery | Stop at Harbor Table |
+| Get to the wagon | Follow the delivery |
 | --- | --- |
-| ![Driving the research wagon behind the gold Dawn Bread van, with the distance and tracking progress on the HUD](docs/media/screens/daily-bread-driving.jpg) | ![Christopher stands beside the delivery driver and the parked research wagon at Harbor Table](docs/media/screens/daily-bread-harbor-table.jpg) |
+| ![Christopher runs toward the teal research wagon, with the gold Dawn Bread van farther up the avenue](docs/media/screens/daily-bread-wagon.jpg) | ![Driving the research wagon behind the gold Dawn Bread van, with the distance and tracking progress on the HUD](docs/media/screens/daily-bread-driving.jpg) |
 
-*Captured in the running browser game, not in GTA: San Andreas. The Harbor Table frame is from 1:28 in the linked playthrough.*
+<details>
+<summary>Finish Daily Bread (mission spoilers)</summary>
+
+| Stop at Harbor Table | File the findings |
+| --- | --- |
+| ![Christopher stands beside the delivery driver and the parked research wagon at Harbor Table](docs/media/screens/daily-bread-harbor-table.jpg) | ![Back at the field lab, Christopher stands beside Ines and the parked wagon, with File findings available](docs/media/screens/daily-bread-file-findings.jpg) |
+
+</details>
+
+*Browser gameplay, not GTA: San Andreas. The wagon approach, Harbor Table and filing frames are from 0:06, 1:28 and 2:05 in the linked desktop playthrough.*
 
 <details>
 <summary>See the Pine Gap handoff (mission spoilers)</summary>
@@ -132,7 +143,7 @@ Sign in to GitHub, open the latest successful run on `main`, and download **99su
 | ![Evidence board preview](gta-sa-99-9-percent-sure/docs/media/preview_evidence.png) | ![Validation console preview](gta-sa-99-9-percent-sure/docs/media/preview_console.png) |
 | ![Cymatics rig preview](gta-sa-99-9-percent-sure/docs/media/preview_rig.png) | ![Signal receiver preview](gta-sa-99-9-percent-sure/docs/media/preview_receiver.png) |
 
-The script test harness renders these panels from the compiled mission scripts. The [PC playtest guide](gta-sa-99-9-percent-sure/docs/PLAYTEST.md) tracks verification inside GTA: San Andreas.
+No native gameplay captures are verified for this edition yet. The script test harness renders these panels from the compiled mission scripts. The [PC playtest guide](gta-sa-99-9-percent-sure/docs/PLAYTEST.md) tracks verification inside GTA: San Andreas.
 
 </details>
 
@@ -161,6 +172,10 @@ The script test harness renders these panels from the compiled mission scripts. 
 <summary>Field journal · gameplay screenshots (spoilers)</summary>
 
 **99.9% SURE · Pine Gap browser edition.** Christopher Woodyard follows a fictional case across the reconstruction. These frames were captured while playing in Chromium.
+
+![The browser's Pine Gap briefing displaying decisions from the full San Fierro dossier and eight filed research assignments](docs/media/screens/san-fierro-dossier-desktop.jpg)
+
+*The full campaign handoff: the decisions you made in Chapter I reach the Pine Gap briefing before you enter the field.*
 
 ![Christopher on foot in front of the survey dish and radomes, with his case objectives visible](docs/media/screens/hidden-case/on-foot.jpg)
 
