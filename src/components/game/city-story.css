@@ -173,13 +173,29 @@
 .city-instruments meter::-moz-meter-bar {
   background: var(--fill);
 }
-.city-condition {
+.city-armour {
   grid-row: 2;
-  --fill: #eee9de;
+  --fill: #5aa7e8;
 }
 .city-health {
   grid-row: 3;
   --fill: #cb4741;
+}
+.city-health.hurt {
+  --fill: #ff8a7a;
+}
+.city-speed .city-condition {
+  appearance: none;
+  display: block;
+  width: 100%;
+  height: 6px;
+  margin-top: 3px;
+  --fill: #eee9de;
+}
+.city-speed .city-condition::-webkit-meter-optimum-value,
+.city-speed .city-condition::-webkit-meter-suboptimum-value,
+.city-speed .city-condition::-webkit-meter-even-less-good-value {
+  background: var(--fill);
 }
 .city-cash,
 .city-stars {
@@ -201,6 +217,118 @@
 }
 .city-stars .lit {
   color: #ffd05a;
+}
+/* The police have lost sight of you: the stars blink while they search. */
+.city-stars.searching .lit {
+  animation: city-blink 0.7s steps(2, jump-none) infinite;
+}
+@keyframes city-blink {
+  50% {
+    color: #43473d;
+  }
+}
+.city-banner {
+  position: absolute;
+  left: 50%;
+  top: 30%;
+  transform: translate(-50%, -50%);
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  text-align: center;
+  pointer-events: none;
+  animation: city-banner-in 0.35s ease-out;
+}
+.city-banner strong {
+  font:
+    italic 900 clamp(30px, 7.5vmin, 66px) / 1 Georgia,
+    serif;
+  letter-spacing: 0.02em;
+  color: #ffcf5a;
+  -webkit-text-stroke: 2px #17140c;
+  paint-order: stroke fill;
+  text-shadow: 3px 4px #0d0c08aa;
+}
+.city-banner.bad strong {
+  color: #e8463c;
+}
+.city-banner.info strong {
+  color: #fff3d8;
+}
+.city-banner span {
+  font: 800 clamp(13px, 2.3vmin, 19px) / 1.2 system-ui, sans-serif;
+  color: #fff7e5;
+  background: rgb(15 16 12 / 72%);
+  padding: 4px 12px;
+}
+@keyframes city-banner-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(1.25);
+  }
+}
+.city-note {
+  position: absolute;
+  left: 50%;
+  bottom: calc(max(var(--edge), env(safe-area-inset-bottom)) + 110px);
+  transform: translateX(-50%);
+  max-width: min(520px, 80vw);
+  margin: 0;
+  padding: 7px 14px;
+  background: rgb(15 16 12 / 82%);
+  border-left: 3px solid var(--amber);
+  font-weight: 700;
+  font-size: 14px;
+  text-align: center;
+}
+.city-down {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  backdrop-filter: grayscale(1) contrast(1.15) brightness(0.8);
+  -webkit-backdrop-filter: grayscale(1) contrast(1.15) brightness(0.8);
+  background: radial-gradient(circle, transparent 35%, #000a 100%);
+  animation: city-fade 0.8s ease-out;
+}
+.city-down.busted {
+  background: radial-gradient(circle, transparent 35%, #0a1530cc 100%);
+}
+.city-hurt {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(circle, transparent 55%, #c4141466 100%);
+}
+@keyframes city-fade {
+  from {
+    opacity: 0;
+  }
+}
+.city-rounds {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 2px 9px;
+  align-items: center;
+  margin-top: 7px;
+  padding-top: 6px;
+  border-top: 1px solid #ffffff22;
+}
+.city-rounds b {
+  grid-row: span 2;
+  font: 900 26px/1 Arial Black, system-ui, sans-serif;
+  color: #ffcf5a;
+  font-variant-numeric: tabular-nums;
+}
+.city-rounds b.low {
+  color: #ff6b5e;
+  animation: city-blink 0.6s steps(2, jump-none) infinite;
+}
+.city-rounds span {
+  font-weight: 800;
+  font-size: 13px;
+}
+.city-rounds small {
+  grid-column: 2;
 }
 .city-reticle {
   position: absolute;
@@ -455,4 +583,34 @@
 .city-exit-choice .city-choices button {
   min-height: 44px;
   text-transform: none;
+}
+
+.city-map-panel {
+  margin-top: 12px;
+}
+.city-map-panel summary {
+  cursor: pointer;
+  font: 700 11px/1.4 monospace;
+  letter-spacing: 0.12em;
+  color: var(--amber);
+  text-transform: uppercase;
+  padding: 6px 0;
+}
+.city-full-map {
+  display: block;
+  width: 100%;
+  max-height: 46dvh;
+  margin-top: 6px;
+  background: #2a2c27;
+  border: 2px solid #11140e;
+}
+
+.city-job b {
+  font-size: 20px;
+  color: #ffb36b;
+}
+.city-job-progress {
+  font: 11px/1.4 monospace;
+  color: #d8cfb5;
+  margin-top: 12px;
 }

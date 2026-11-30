@@ -36,7 +36,10 @@ export type Action =
   | "takeover"
   // Free Roam: let Jev play (J), or have Jev assist (K)
   | "letJev"
-  | "assist";
+  | "assist"
+  // San Fierro streets: switch weapon (G), start or stop a side job (R)
+  | "weaponNext"
+  | "job";
 
 export const KEY_BINDINGS: Record<Action, readonly string[]> = {
   forward: ["KeyW", "ArrowUp"],
@@ -69,6 +72,8 @@ export const KEY_BINDINGS: Record<Action, readonly string[]> = {
   takeover: ["KeyH"],
   letJev: ["KeyJ"],
   assist: ["KeyK"],
+  weaponNext: ["KeyG"],
+  job: ["KeyR"],
 };
 
 /** Pseudo key code for a pointer button (0 left, 2 right). */

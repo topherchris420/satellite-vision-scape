@@ -165,7 +165,8 @@ async function play(profile) {
     assert(Date.now() < deadline, "completed driving leg within time");
   }
   try {
-    await page.goto(new URL("/?chapter=san-fierro&mission=bakery", base).href, {
+    // The quiet street: this driver reads the radar and holds a lane, it does not dodge traffic.
+    await page.goto(new URL("/?chapter=san-fierro&mission=bakery&streets=quiet", base).href, {
       waitUntil: "domcontentloaded",
       timeout: 120000,
     });

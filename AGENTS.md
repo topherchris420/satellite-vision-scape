@@ -15,6 +15,7 @@ bun run verify:secrets   # canary build: the model key must never reach the clie
 ## Rules that tests enforce
 
 - **The Free Roam simulation is deterministic.** No clock and no random number in it; a seed gives the same world to whoever plays it (`tests/freeroam-authority.test.ts`).
+- **So are San Fierro's streets.** Traffic, crowd, police and side jobs run from seeded streams, never the clock (`tests/city-life.test.ts`); see `docs/CITY_STREETS.md`.
 - **An agent acts only through the action bus.** It cannot write to the world, and a person can take the controls back at once (`tests/agent-authority.test.ts`).
 - **The model key stays on the server** (`tests/agent-secret-boundary.test.ts`, `bun run verify:secrets`).
 - **Numbers about Jev come from committed traces.** The race target is generated (`bun run race:build`) and a test fails if it disagrees with the trace.

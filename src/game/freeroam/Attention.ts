@@ -35,7 +35,9 @@ export type CrimeKind =
   | "vehicle_stolen"
   | "vehicle_crash"
   | "security_shot"
-  | "security_killed";
+  | "security_killed"
+  /** A blow struck in the street (the San Fierro district). */
+  | "assault";
 
 /** Meter added by each crime, when witnessed and when not. */
 export const CRIME_WEIGHT: Record<CrimeKind, { witnessed: number; unwitnessed: number }> = {
@@ -48,6 +50,7 @@ export const CRIME_WEIGHT: Record<CrimeKind, { witnessed: number; unwitnessed: n
   vehicle_crash: { witnessed: 0.45, unwitnessed: 0.2 },
   security_shot: { witnessed: 0.7, unwitnessed: 0.7 },
   security_killed: { witnessed: 1.3, unwitnessed: 1.3 },
+  assault: { witnessed: 0.6, unwitnessed: 0.15 },
 };
 
 export const ATTENTION_RULES = {

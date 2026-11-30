@@ -90,10 +90,12 @@ export class FreeRoamAudio {
 
   constructor(
     private readonly audio: Pick<GameAudio, "context" | "sfxBus" | "noiseBuffer" | "onUnlock">,
-    events: EventBus<FreeRoamEvents>,
+    events: Pick<EventBus<FreeRoamEvents>, "on">,
     private readonly listener: () => { x: number; z: number },
     /** Response units out on a call (their sirens sound where they are). */
     private readonly units: () => readonly SirenSource[] = () => [],
+    /** The site's alarm drone under a pursuit (a city chase has only the sirens). */
+    private readonly siteAlarm = true,
   ) {
     this.off.push(
       events.on("shot", (e) => this.onShot(e)),
@@ -275,7 +277,7 @@ export class FreeRoamAudio {
     const bus = this.audio.sfxBus;
     if (!ctx || !bus) return;
     const t = ctx.currentTime;
-    if (this.pursued && !this.alarm) {
+    if (this.pursued && !this.alarm && this.siteAlarm) {
       const osc = ctx.createOscillator();
       osc.type = "sawtooth";
       osc.frequency.value = 560;

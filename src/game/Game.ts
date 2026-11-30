@@ -38,6 +38,7 @@ import { FreeRoamVisuals } from "./freeroam/FreeRoamVisuals";
 import { AfterHours } from "./afterhours/AfterHours";
 import { AfterHoursVisuals } from "./afterhours/AfterHoursVisuals";
 import { browserStorage, type CharacterKind, type KeyValueStorage } from "./afterhours/progress";
+import type { ShotRecord } from "./freeroam/types";
 
 export type TimeOfDay = "day" | "dusk" | "night";
 
@@ -292,6 +293,14 @@ export class Game {
     this.agent.controls.synthetic.releaseAll();
     this.vehicleFx?.clear();
     this.gunFx?.clear();
+  }
+
+  /** Put the player on foot at a spot and frame them from behind (a respawn). */
+  teleportPlayer(x: number, z: number, yaw: number): void {
+    this.player.teleport(x, z, yaw);
+    this.player.interpolate(1);
+    this.updateFocus();
+    this.camera.snapBehind(this.focus);
   }
 
   /** The player's character visual (null headless). */
@@ -574,7 +583,7 @@ export class Game {
       this.intent.dirX = moving ? dx / length : 0;
       this.intent.dirZ = moving ? dz / length : 0;
       this.intent.magnitude = Math.min(1, length);
-      const aiming = this.freeRoam.aiming || this.storySidearmDrawn;
+      const aiming = this.freeRoam.aiming || this.storyAiming;
       this.intent.sprint = input.isDown("sprint") && !aiming;
       // Aiming slows the pace to a walk and turns the body to face the crosshair.
       this.intent.walk = (input.walkMode && !this.intent.sprint) || aiming;
@@ -662,7 +671,7 @@ export class Game {
         this.look.x = options.simulate ? this.agent.controls.input.lookX : 0;
         this.look.y = options.simulate ? this.agent.controls.input.lookY : 0;
         this.look.zoom = options.simulate ? this.agent.controls.input.zoom : 0;
-        this.look.aim = (this.freeRoam.aiming || this.storySidearmDrawn) ? 1 : 0;
+        this.look.aim = (this.freeRoam.aiming || this.storyAiming) ? 1 : 0;
         this.camera.update(cameraDt, this.focus, this.look, options.camera);
       }
       const shown = this.afterHours.cinematic || this.layerCinematic || !this.camera.characterOccluded;
@@ -710,7 +719,9 @@ export class Game {
     return out;
   };
   private readonly isResponding = (v: Vehicle): boolean =>
-    this.freeRoam.active && this.freeRoam.traffic.responding(v);
+    this.freeRoam.active
+      ? this.freeRoam.traffic.responding(v)
+      : (this.respondingHook?.(v) ?? false);
 
   /** The Web Audio listener rides with the camera (spatial radio). */
   private updateListener(camera: THREE.PerspectiveCamera): void {
@@ -724,10 +735,42 @@ export class Game {
 
   /** A story layer can equip the shared player rig while its district is active. */
   storySidearmDrawn = false;
+  /** …and raise it: the over-the-shoulder camera, a walking pace and the body turned to the crosshair. */
+  storyAiming = false;
+  /** A layer's melee swing: bump `serial` to play one jab (presentation; timed here on frame time). */
+  readonly storyPunch: { serial: number; side: 0 | 1 } = { serial: 0, side: 0 };
+  private punchSeen = 0;
+  private punchT = 1;
+  /**
+   * A layer's own response units (the city police): whether a vehicle's light bar is on.
+   * Presentation only; consulted when Free Roam is not running.
+   */
+  respondingHook: ((v: Vehicle) => boolean) | null = null;
+
+  /** Draw a vehicle going up: a burst of sparks and wreckage, a thump and a shake felt with distance. */
+  showExplosion(x: number, y: number, z: number, vehicleId: string): void {
+    const vehicle = this.vehicles.vehicles.find((v) => v.id === vehicleId) ?? null;
+    for (let i = 0; i < 3; i++)
+      this.vehicleFx?.impact({ x, y: y + 0.8 + i * 0.4, z, speed: 24, vehicleId, other: "vehicle" }, vehicle);
+    const distance = Math.hypot(x - this.focusPoint.x, z - this.focusPoint.z);
+    this.camera.addShake(Math.max(0, 0.9 - distance / 45));
+    this.audio?.impact(Math.max(6, 34 - distance * 0.4));
+  }
+
+  /** Draw a shot a layer fired (muzzle flash and strike), with a kick of the view for the player's own. */
+  showShot(shot: ShotRecord): void {
+    this.gunFx?.shot(shot);
+    if (this.gunFx && shot.source !== "security") this.camera.addShake(0.05);
+  }
 
   private updateCharacter(dt: number): void {
     const scripted = this.interaction.scripted;
     const vehicle = this.interaction.vehicle;
+    if (this.storyPunch.serial !== this.punchSeen) {
+      this.punchSeen = this.storyPunch.serial;
+      this.punchT = 0;
+    }
+    this.punchT = Math.min(1, this.punchT + dt / 0.34);
     const pose = this.animator.update(dt, {
       speed: scripted ? this.interaction.scriptedSpeed : this.player.speed,
       grounded: scripted || this.player.grounded,
@@ -737,8 +780,10 @@ export class Game {
       seatWeight: this.interaction.seatWeight,
       steer: vehicle ? vehicle.controls.steer : 0,
       carry: this.carrying ? 1 : 0,
-      aim: (this.freeRoam.active && this.freeRoam.aiming) || this.storySidearmDrawn ? 1 : 0,
+      aim: (this.freeRoam.active && this.freeRoam.aiming) || this.storyAiming ? 1 : 0,
       aimPitch: -this.camera.pitch,
+      punch: this.punchT < 1 ? this.punchT : 0,
+      punchSide: this.storyPunch.side,
       style: this.visualOverride?.style ?? this.kind,
     });
     const c = this.visualOverride ?? this.characterVisual;

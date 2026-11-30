@@ -55,7 +55,35 @@ There are two ways into **99.9% SURE**. [Open Pine Gap in a browser](https://geo
 
 [**Try the original three-observation case**](https://geotwn.vercel.app/?chapter=san-fierro). You play Christopher Woodyard, starting at R.A.I.N.'s field HQ (teal) in a compact, original 3D district. CERTAIN has flagged a family vehicle. Visit the three amber markers for a witness statement, an independent record and a sensor audit, borrow the red car if you like, then return to HQ and choose **accept**, **reject** or **abstain**. Your verdict appears on Pine Gap's menu, and you can reopen the case any time. After the first observation, you can optionally record a first impression. The field notebook sets it beside your filed verdict and shows what you had yet to discover. It stays in this browser and does not affect the outcome.
 
-Choose **Daily Bread** from the city case to play Christopher's waterfront assignment. Follow Dawn Bread in the research wagon, interview the driver at Harbor Table, collect the signed receipt and file both findings at the lab. The chapter saves checkpoints in this browser. The radar marks the current objective in gold. The white bar tracks the wagon, the red bar tracks Christopher, and the item icon equips or holsters his optional sidearm. Use WASD or arrows to move, E to interact and Space to brake, or use the on-screen touch controls.
+Choose **Daily Bread** from the city case to play Christopher's waterfront assignment. Follow Dawn Bread in the research wagon, interview the driver at Harbor Table, collect the signed receipt and file both findings at the lab. The chapter saves checkpoints in this browser. The radar marks the current objective in gold.
+
+**The streets are alive, and the city is big.** Daily Bread and the full San Fierro story share a working city about five times the size of the original avenue. Bayview Avenue runs along the docks on the bay and Market Avenue inland, with downtown towers to the north, warehouses to the south and a promenade on the bay. Traffic keeps right, pedestrians walk the sidewalks, and you can take any car. Step in front of one and pull the driver out. A wanted level brings police cruisers with sirens: at low levels officers run in to arrest you, and from three stars they shoot. Lose them or pay for a respray. You can fight with fists or the sidearm, collect health, armour, cash and ammunition, buy supplies at Harbor Outfitters, and jump the stunt ramps. Run Dawn Bread's **Morning Rounds** delivery job against the clock, and hunt twenty hidden receipts. Eight contacts offer **eighteen street jobs**. You can haul frozen stock before it thaws, run down a jamming van and ram sensor masts flat. Tail a flagged cab and photograph the handover, steal a cruiser and lose the police, or get a witness to safety. Repossess a car and wreck a cut-and-shut before it is sold. Jump a ramp, hold a speed and pull off a final stunt under pursuit for a film crew. Run taxi fares, race a rival cab, escort a strike fund truck past contractors who try to ram it, and hold a dock gate against the police. Walk up to a contact's ring and press E. The pause menu has a map of the whole city. Cash persists between visits. A filed case pays its fee and leaves the city open. See [San Fierro streets](docs/CITY_STREETS.md) for every rule. Add `&streets=quiet` to the address for the original empty street.
+
+**Controls:** `WASD` or arrows to walk and drive, `Shift` to run, `E` to enter any car or use things, `Space` to handbrake, `G` to switch weapon, `Z` to punch or fire, `Q` (or right mouse) to aim, `R` to start or stop Morning Rounds, and drag to look. On a phone, use the on-screen pad, action, punch and fire buttons.
+
+| A living waterfront | Taking a car |
+| --- | --- |
+| ![Christopher outside the Vers3 field lab beside Ines; a car passes in the northbound lane, Dawn Bread's vans are parked across the avenue and pedestrians walk both sidewalks](docs/media/screens/san-fierro-streets/traffic.jpg) | ![Christopher climbing into a red runabout he has just stopped in the street, its door open, while the driver runs off](docs/media/screens/san-fierro-streets/carjack.jpg) |
+| ![Three stars: an officer aims from beside his cruiser as the screen edge flashes red and the armour bar drains above health](docs/media/screens/san-fierro-streets/police.jpg) | ![Morning Rounds in Dawn Bread's van: the banner, a 1:08 countdown and a gold beacon over Harbor Table at the end of the avenue](docs/media/screens/san-fierro-streets/morning-rounds.jpg) |
+| **Three stars** | **Morning Rounds** |
+| ![A wrecked car burning at the kerb, black smoke rising and debris across the road after it exploded](docs/media/screens/san-fierro-streets/wreck.jpg) | ![A pedestrian knocked down on the sidewalk while a beat officer runs in to make an arrest](docs/media/screens/san-fierro-streets/arrest.jpg) |
+| **A wreck goes up** | **Witnessed** |
+
+| The wider city | |
+| --- | --- |
+| ![Bayview Avenue by the docks: freight sheds with loading doors, the Seaward Freight sign, a stunt ramp on the median and traffic in both lanes](docs/media/screens/san-fierro-streets/docks.jpg) | ![Downtown north of the plaza: office towers with ribbon windows, the Pacific Trust sign, palms and a parked runabout](docs/media/screens/san-fierro-streets/downtown.jpg) |
+| **Bayview Avenue, by the docks** | **Downtown** |
+| ![The promenade on the bay: a seawall and railing, lamps and benches, the water to one side and the dock warehouses to the other](docs/media/screens/san-fierro-streets/promenade.jpg) | ![The pause menu's map of the whole city: the bay on the west, Bayview, Harbor and Market avenues, the places worth knowing and Christopher's position](docs/media/screens/san-fierro-streets/city-map.jpg) |
+| **The bay promenade** | **The city map** |
+
+| Street jobs | | |
+| --- | --- | --- |
+| ![Rex's offer of Antenna Run on the sidewalk by the docks: the job's brief with Take The Job and Not Now, and 0 of 8 street jobs done](docs/media/screens/san-fierro-streets/job-offer.jpg) | ![Cold Chain: Christopher drives Mora's reefer truck down Harbor Avenue with 1:22 left to reach Cold Store 9 on Market Avenue](docs/media/screens/san-fierro-streets/job-cold-chain.jpg) | ![Static: in Rex's purple runabout, Christopher chases the jamming van, marked by a red arrow, up Bayview Avenue, with the van at 100% on the job card](docs/media/screens/san-fierro-streets/job-static.jpg) |
+| **A contact's offer** | **Cold Chain** | **Static** |
+| ![Convoy: Christopher follows the strike fund truck, marked with a light-blue arrow, up Bayview Avenue while the job card counts two contractor cars after it](docs/media/screens/san-fierro-streets/job-convoy.jpg) | ![Blind Spots starting: a sensor mast with a red base ring and a red light on the Bayview kerb ahead of Christopher's van, with a two-minute clock](docs/media/screens/san-fierro-streets/job-blind-spots.jpg) | ![Hold the Gate: two stars, the amber ring at the Pier 14 gate and a police pickup arriving while the card counts 7 of 45 seconds](docs/media/screens/san-fierro-streets/job-hold-the-gate.jpg) |
+| **Convoy** | **Blind Spots** | **Hold the Gate** |
+
+*Captured in the running browser game (headless Chromium, software WebGL), not in GTA: San Andreas. Software rendering is too slow to drive in real time, so these scenes were placed and advanced with the development-only session handle.*
 
 | Arriving at the case | Collecting evidence |
 | --- | --- |
@@ -383,6 +411,7 @@ The simulation uses stylised vehicle dynamics and simplified collision geometry.
 | Agent contracts, validation, takeover and evaluation | [Agent runtime](docs/AGENT_RUNTIME.md) |
 | Jev configuration, recorded success and failure analysis | [Jev After Hours](docs/JEV_AFTER_HOURS.md) |
 | Seeded scenarios, shared actions, replay and comparison | [Free Roam](docs/FREE_ROAM.md) · [Acceptance review](docs/FREE_ROAM_ACCEPTANCE.md) |
+| San Fierro's traffic, police, wanted level, side jobs and wallet | [San Fierro streets](docs/CITY_STREETS.md) |
 | How startup and frame rate were measured and what changed | [Performance](docs/PERFORMANCE.md) |
 | Reproducible experiments and hypothesis tracking | [Experiments](docs/EXPERIMENTS.md) · [Research backlog](experiments/HYPOTHESES.md) |
 | Prompt assists, capability probes and model comparisons | [Next-model method](docs/NEXT_MODEL.md) |
