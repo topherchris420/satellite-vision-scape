@@ -158,6 +158,8 @@ export class CityStoryLayer implements GameLayer {
     };
     this.life.owned.add(this.wagon);
     this.life.locked.add(this.van);
+    // No street job while Nico's van is on the move or waiting at Harbor Table.
+    this.life.storyBusy = () => ["board", "tail", "interview", "receipt"].includes(this.phase);
     this.life.vehicleShot.push(this.onVanShot);
     this.previousFilter = game.interaction.enterFilter;
     // On a quiet street the wagon is the only way to travel; a live street lends every car.
@@ -401,6 +403,7 @@ export class CityStoryLayer implements GameLayer {
     if (shot >= 0) this.life.vehicleShot.splice(shot, 1);
     this.life.owned.delete(this.wagon);
     this.life.locked.delete(this.van);
+    this.life.storyBusy = () => false;
     if (this.ownsLife) this.life.dispose();
     const list = this.game.interaction.providers;
     const index = list.indexOf(this.offer);

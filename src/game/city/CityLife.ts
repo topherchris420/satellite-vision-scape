@@ -20,6 +20,7 @@ import { CollisionMask } from "../world/colliders";
 import { RAMP_LIPS } from "../world/buildCityWorld";
 import { CityPolice, type Officer, type PoliceWorld } from "./CityPolice";
 import { CityTraffic } from "./CityTraffic";
+import { CityMissions } from "./CityMissions";
 import {
   ALL_RECEIPTS_REWARD,
   CURB,
@@ -141,6 +142,10 @@ export class CityLife implements GameLayer {
   readonly parked: Vehicle[] = [];
   /** Dawn Bread's second van, for Morning Rounds. */
   readonly roundsVan: Vehicle | null = null;
+  /** Street jobs from the city's contacts (live streets only). */
+  readonly missions: CityMissions | null = null;
+  /** A story objective is running that a street job must not interrupt (set by the mission layer). */
+  storyBusy: () => boolean = () => false;
   readonly sidearm = new Sidearm(new RandomStream(642));
   /** Everyone on foot who can be seen, shot or struck. */
   readonly people: Person[] = [];
@@ -287,6 +292,7 @@ export class CityLife implements GameLayer {
     });
     this.removeLayer = game.addLayer(this);
     this.refreshPeople();
+    if (this.ambient) (this as { missions: CityMissions | null }).missions = new CityMissions(this);
   }
 
   private spawnParked(x: number, z: number, yaw: number, i: number): Vehicle {
@@ -346,6 +352,11 @@ export class CityLife implements GameLayer {
   /** The drop the player is driving to on Morning Rounds. */
   get dropPoint(): (typeof DROPS)[number] | null {
     return this.rounds ? DROPS[this.rounds.target] : null;
+  }
+
+  /** Where the street wants the player: the Morning Rounds drop or the current job's destination. */
+  get objective(): Pt | null {
+    return this.dropPoint ?? this.missions?.destination ?? null;
   }
 
   /** Pickups lying in the street now. */
@@ -544,6 +555,23 @@ export class CityLife implements GameLayer {
 
   // --- Crimes, witnesses, damage -------------------------------------------------------
 
+  /** The traffic world for a job's own drivers: every vehicle, every person, the player on foot. */
+  get driverWorld(): DriverWorld {
+    return this.drivers;
+  }
+
+  /**
+   * Somebody called it in: at least `stars`, the police told where the
+   * player is, and the report fresh for a while.
+   */
+  alert(stars: number): void {
+    const p = this.playerPosition();
+    const want = Math.max(0, stars - 0.6);
+    if (this.attention.meter < want) this.attention.add(want - this.attention.meter, "reported", this.elapsed);
+    this.attention.seen(p.x, p.z, this.elapsed);
+    this.heatUntil = Math.max(this.heatUntil, this.elapsed + 12);
+  }
+
   /** A crime at the player's position (missions report theirs here too). */
   report(kind: CrimeKind, witnessed: boolean): void {
     this.crime(kind, witnessed);
@@ -688,6 +716,7 @@ export class CityLife implements GameLayer {
     this.lastShot = -Infinity;
     this.police?.reset();
     if (this.rounds) this.rounds = null;
+    this.missions?.cancel();
   }
 
   // --- Vehicles ------------------------------------------------------------------------
@@ -879,6 +908,7 @@ export class CityLife implements GameLayer {
     else if (this.wantedBefore > 0 && now === 0) this.events.emit("pursuit", { t: this.elapsed, phase: "escaped" });
     this.wantedBefore = now;
     this.jumps(dt);
+    if (this.alive) this.missions?.fixedStep(dt);
     if (this.down && this.elapsed >= this.down.until) this.respawn();
     if (this.rounds) this.stepRounds(dt);
     if (this.banner && this.elapsed > this.banner.until) this.banner = null;
@@ -1119,6 +1149,10 @@ export class CityLife implements GameLayer {
       this.endRounds("You called it a morning.", false);
       return;
     }
+    if (this.missions?.active) {
+      this.tell("Finish the job you're on first.");
+      return;
+    }
     const v = this.game.interaction.driven;
     if (!this.roundsVan || v !== this.roundsVan) {
       if (this.ambient && this.game.interaction.driven) this.tell("Morning Rounds runs from Dawn Bread's van, parked outside the bakery.");
@@ -1202,6 +1236,7 @@ export class CityLife implements GameLayer {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.missions?.dispose();
     this.removeLayer();
     for (const off of this.unsubscribe) off();
     const at = this.game.interaction.providers.indexOf(this.counter);

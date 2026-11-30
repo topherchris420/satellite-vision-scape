@@ -87,6 +87,8 @@ export class CityCampaignLayer implements GameLayer {
     // A live street lends every car; a quiet one has only the wagon.
     if (!life?.ambient) game.interaction.enterFilter = (v) => v === this.wagon;
     life?.owned.add(this.wagon);
+    // No street job in the middle of a timed story task.
+    if (life) life.storyBusy = () => this.modal || this.task?.kind === "road" || this.task?.kind === "triage";
     // Out of action in the middle of a timed task: the checkpoint is lost.
     this.offRespawn =
       life?.events.on("playerRespawned", () => {
@@ -743,6 +745,7 @@ export class CityCampaignLayer implements GameLayer {
     this.offRespawn?.();
     this.clearTraffic();
     this.life?.owned.delete(this.wagon);
+    if (this.life) this.life.storyBusy = () => false;
     const list = this.game.interaction.providers;
     const index = list.indexOf(this.offer);
     if (index >= 0) list.splice(index, 1);

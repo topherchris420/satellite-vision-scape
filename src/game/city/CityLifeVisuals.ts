@@ -3,6 +3,8 @@ import { hashString } from "@/lib/freeroam/rng";
 import { CrowdVisual, type UniformPalette } from "../freeroam/CrowdVisual";
 import type { CityLife } from "./CityLife";
 import { PICKUPS, PLACES, RECEIPTS, RESPRAY, CROSS_ALLEYS, type PickupKind } from "./streets";
+import { CONTACTS, type Strand } from "./CityMissions";
+import type { Person } from "../freeroam/types";
 
 /**
  * What San Fierro's street life looks like: the crowd and the police on
@@ -66,6 +68,13 @@ export class CityLifeVisuals {
   private readonly beaconColumn: THREE.Mesh;
   private readonly beaconRing: THREE.Mesh;
   private readonly roundsSign: THREE.Sprite;
+  /** Street-job contacts: a ring and their initial, while they have work, and the person waiting there. */
+  private readonly contacts: { strand: Strand; group: THREE.Group; person: Person | null }[] = [];
+  /** A job's parts to collect, its photo spot, and an arrow over the car it is about. */
+  private readonly parts: THREE.Mesh[] = [];
+  private readonly photoRing: THREE.Mesh;
+  private readonly targetArrow: THREE.Mesh;
+  private readonly arrowMaterial: THREE.MeshBasicMaterial;
   private readonly farBody: THREE.InstancedMesh;
   private readonly farCab: THREE.InstancedMesh;
   private readonly dummy = new THREE.Object3D();
@@ -210,6 +219,79 @@ export class CityLifeVisuals {
     this.roundsSign = rounds.sprite;
     this.roundsSign.visible = false;
     this.root.add(this.roundsSign);
+    // Contacts: a coloured ring on the sidewalk and a floating disc with their initial.
+    for (const strand of Object.keys(CONTACTS) as Strand[]) {
+      const c = CONTACTS[strand];
+      const group = new THREE.Group();
+      group.position.set(c.x, 0, c.z);
+      const ring = new THREE.Mesh(track(new THREE.RingGeometry(1.25, 1.6, 40).rotateX(-Math.PI / 2)), glow(c.color));
+      ring.position.y = 0.07;
+      const canvas = document.createElement("canvas");
+      canvas.width = canvas.height = 128;
+      const ctx = canvas.getContext("2d")!;
+      ctx.fillStyle = c.color;
+      ctx.beginPath();
+      ctx.arc(64, 64, 58, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.lineWidth = 8;
+      ctx.strokeStyle = "#141414";
+      ctx.stroke();
+      ctx.fillStyle = "#141414";
+      ctx.font = "900 76px sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(c.letter, 64, 70);
+      const map = track(new THREE.CanvasTexture(canvas));
+      map.colorSpace = THREE.SRGBColorSpace;
+      const disc = new THREE.Sprite(track(new THREE.SpriteMaterial({ map, depthWrite: false, fog: false })));
+      disc.scale.set(1.1, 1.1, 1);
+      disc.position.y = 2.9;
+      group.add(ring, disc);
+      group.visible = false;
+      this.root.add(group);
+      // Ines waits at the lab already; the R.A.I.N. spot is her dispatch board.
+      const person: Person | null =
+        strand === "rain"
+          ? null
+          : {
+              id: `contact-${strand}`,
+              kind: "pedestrian",
+              label: c.name,
+              x: c.x,
+              y: 0,
+              z: c.z,
+              vx: 0,
+              vz: 0,
+              // Facing the nearest avenue.
+              yaw: (Math.sign([-72.5, 0, 72.5].reduce((best, ax) => (Math.abs(ax - c.x) < Math.abs(best - c.x) ? ax : best)) - c.x) * Math.PI) / 2,
+              health: 100,
+              maxHealth: 100,
+              active: true,
+              alive: true,
+              down: false,
+              hostile: false,
+              radius: 0.33,
+              height: 1.78,
+              state: "standing",
+              damage: () => undefined,
+            };
+      this.contacts.push({ strand, group, person });
+    }
+    const partGeometry = track(new THREE.OctahedronGeometry(0.42));
+    const partMaterial = glow("#c79bff");
+    for (let i = 0; i < 6; i++) {
+      const m = new THREE.Mesh(partGeometry, partMaterial);
+      m.visible = false;
+      this.root.add(m);
+      this.parts.push(m);
+    }
+    this.photoRing = new THREE.Mesh(track(new THREE.RingGeometry(0.9, 1.15, 32).rotateX(-Math.PI / 2)), glow("#7fe0ff"));
+    this.photoRing.visible = false;
+    this.root.add(this.photoRing);
+    this.arrowMaterial = glow("#ff5a4a");
+    this.targetArrow = new THREE.Mesh(track(new THREE.ConeGeometry(0.55, 1.1, 4).rotateX(Math.PI)), this.arrowMaterial);
+    this.targetArrow.visible = false;
+    this.root.add(this.targetArrow);
     // Far vehicles: a body and a cab per vehicle, in its paint, drawn in two calls for all of them.
     const farMaterial = track(new THREE.MeshLambertMaterial());
     this.farBody = new THREE.InstancedMesh(track(new THREE.BoxGeometry(1.95, 1.05, 4.7)), farMaterial, MAX_FAR);
@@ -265,6 +347,10 @@ export class CityLifeVisuals {
       if (m.instanceColor) m.instanceColor.needsUpdate = true;
     }
     this.crowd.begin(dt);
+    const offering = new Set(life.missions?.free ? life.missions.available().map((m) => m.strand) : []);
+    for (const c of this.contacts)
+      if (c.person && offering.has(c.strand) && Math.hypot(c.person.x - p.x, c.person.z - p.z) < DRAW_RADIUS)
+        this.crowd.add(c.person, dt);
     for (const q of life.people) {
       if (!q.active && q.alive) continue;
       if (Math.abs(q.x - p.x) > DRAW_RADIUS || Math.abs(q.z - p.z) > DRAW_RADIUS) continue;
@@ -285,7 +371,8 @@ export class CityLifeVisuals {
       s.rotation.y = this.time * 1.3 + r.phase;
       s.position.y = 0.75 + Math.sin(this.time * 2 + r.phase) * 0.1;
     }
-    const drop = life.dropPoint;
+    const jobs = life.missions;
+    const drop = life.dropPoint ?? jobs?.beacon ?? null;
     this.beacon.visible = !!drop;
     if (drop) {
       const pulse = 0.5 + 0.5 * Math.sin(this.time * 3);
@@ -298,7 +385,38 @@ export class CityLifeVisuals {
     }
     const van = life.roundsVan;
     const near = van && !life.rounds && Math.hypot(van.physics.x - p.x, van.physics.z - p.z) < 18;
-    this.roundsSign.visible = !!near && life.game.interaction.driven !== van;
+    this.roundsSign.visible = !!near && life.game.interaction.driven !== van && !jobs?.active;
+    // Street jobs: who has work, what to collect, where to point the camera, which car matters.
+    for (const c of this.contacts) {
+      c.group.visible = offering.has(c.strand);
+      const disc = c.group.children[1];
+      // The initial floats overhead until Christopher is close enough to talk.
+      disc.visible = Math.hypot(c.group.position.x - p.x, c.group.position.z - p.z) > 4;
+      if (c.group.visible) disc.position.y = 2.9 + Math.sin(this.time * 2.2) * 0.12;
+    }
+    const stage = jobs?.stage;
+    const active = jobs?.active;
+    let shown = 0;
+    if (stage?.kind === "collect" && active)
+      stage.items.forEach((it, i) => {
+        if (active.collected[i] || shown >= this.parts.length) return;
+        const m = this.parts[shown++];
+        m.visible = true;
+        m.position.set(it.x, 1 + Math.sin(this.time * 2.5 + i) * 0.15, it.z);
+        m.rotation.y = this.time * 1.7 + i;
+      });
+    for (let i = shown; i < this.parts.length; i++) this.parts[i].visible = false;
+    this.photoRing.visible = stage?.kind === "photo";
+    if (stage?.kind === "photo") this.photoRing.position.set(stage.at.x, 0.06, stage.at.z);
+    const target = active?.target;
+    const pointAt = target && (stage?.kind === "chase" || stage?.kind === "tail" || stage?.kind === "race" || stage?.kind === "goto");
+    this.targetArrow.visible = !!pointAt;
+    if (target && pointAt) {
+      const r = target.vehicle.physics.render;
+      this.targetArrow.position.set(r.x, r.y + 3.6 + Math.sin(this.time * 3) * 0.15, r.z);
+      this.targetArrow.rotation.y = this.time * 1.5;
+      this.arrowMaterial.color.set(stage?.kind === "chase" ? "#ff5a4a" : stage?.kind === "race" ? "#9be15d" : "#ffd25e");
+    }
     if (van && this.roundsSign.visible) {
       const r = van.physics.render;
       this.roundsSign.position.set(r.x, r.y + 4 + Math.sin(this.time * 2) * 0.1, r.z);

@@ -20,9 +20,20 @@ export function StreetMap({ mission: m }: { mission: CityStoryLayer }) {
   );
 }
 
-function BlipMark({ kind, flash }: { kind: BlipKind; flash: number }) {
+function BlipMark({ kind, flash, letter, color }: { kind: BlipKind; flash: number; letter?: string; color?: string }) {
   const on = Math.floor(flash * 4) % 2 === 0;
   switch (kind) {
+    case "contact":
+      return (
+        <g>
+          <circle r="4.8" fill={color ?? "#ffcf5a"} stroke="#0b0b0b" strokeWidth="1" />
+          <text y="2.6" textAnchor="middle" fontSize="7" fontWeight="900" fill="#141414">
+            {letter}
+          </text>
+        </g>
+      );
+    case "target":
+      return <path d="M0 -4.4 4 3.4 -4 3.4Z" fill={on ? "#ff5a4a" : "#ffd25e"} stroke="#0b0b0b" strokeWidth="1" />;
     case "police":
       return <rect x="-3" y="-3" width="6" height="6" fill={on ? "#ff3b3b" : "#3b7bff"} stroke="#0b0b0b" strokeWidth="1.2" />;
     case "officer":
@@ -123,7 +134,7 @@ export function CityMap({
   const p = rig ?? game.player.position;
   const yaw = rig?.yaw ?? game.player.yaw;
   const pad = 8;
-  const keep: ReadonlySet<BlipKind> = new Set(["clinic", "precinct", "respray", "rounds", "shop", "police"]);
+  const keep: ReadonlySet<BlipKind> = new Set(["clinic", "precinct", "respray", "rounds", "shop", "police", "contact", "target"]);
   return (
     <svg
       className="city-full-map"
@@ -138,7 +149,7 @@ export function CityMap({
         .filter((b) => keep.has(b.kind))
         .map((b, i) => (
           <g key={i} transform={`translate(${-b.x} ${-b.z}) scale(2.4)`} aria-label={b.label}>
-            <BlipMark kind={b.kind} flash={0} />
+            <BlipMark kind={b.kind} flash={0} letter={b.letter} color={b.color} />
           </g>
         ))}
       {dest && (
@@ -249,7 +260,7 @@ export function CityRadar({
           }
           return (
             <g key={i} transform={`translate(${bx} ${by})`} aria-label={b.label}>
-              <BlipMark kind={b.kind} flash={flash} />
+              <BlipMark kind={b.kind} flash={flash} letter={b.letter} color={b.color} />
             </g>
           );
         })}

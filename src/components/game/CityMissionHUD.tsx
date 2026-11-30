@@ -4,6 +4,7 @@ import { bakeryScore, CLAIMS } from "@/game/campaign/bakery";
 import { CASE_FEE, type CityStoryLayer } from "@/game/campaign/CityStoryLayer";
 import type { CityLife } from "@/game/city/CityLife";
 import { RECEIPTS } from "@/game/city/streets";
+import { MISSIONS } from "@/game/city/CityMissions";
 import { StreetMap, CityInstruments, CityMap } from "./CityInstruments";
 import { storyDestination, streetBlips } from "@/game/city/blips";
 import { GameplayState } from "@/game/core/GameState";
@@ -89,6 +90,61 @@ export function CityBanner({ life }: { life: CityLife }) {
   );
 }
 
+/** A street job on the objective card: its title, what to do now, the clock and how it is going. */
+export function JobCard({ life }: { life: CityLife }) {
+  const jobs = life.missions;
+  const a = jobs?.active;
+  const s = jobs?.stage;
+  if (!jobs || !a || !s) return null;
+  const t = a.timeLeft;
+  return (
+    <div className="city-rounds city-job" aria-label={`Street job: ${a.def.title}`}>
+      <b className={t !== null && t < 15 ? "low" : ""}>
+        {t === null ? `${a.stage + 1}/${a.def.stages.length}` : `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`}
+      </b>
+      <span>
+        {a.def.title} · {a.def.giver.name}
+      </span>
+      <small>
+        {s.text}
+        {jobs.detail && <> · {jobs.detail}</>}
+      </small>
+    </div>
+  );
+}
+
+/** A contact's offer: who, what, and whether to take it (the street waits for the answer). */
+export function JobOffer({ life }: { life: CityLife }) {
+  const offer = life.missions?.dialog;
+  if (!offer) return null;
+  return (
+    <section className="city-panel" role="dialog" aria-label={`Street job: ${offer.title}`}>
+      <div className="city-kicker">Street job · fiction</div>
+      <h2>{offer.title}</h2>
+      <p>
+        <strong>{offer.who}</strong>
+        <br />
+        {offer.text}
+      </p>
+      <div className="city-choices">
+        <button
+          className="city-primary"
+          onClick={() => {
+            life.game.unlockAudio();
+            offer.accept();
+          }}
+        >
+          Take the job
+        </button>
+        <button onClick={() => offer.decline()}>Not now</button>
+      </div>
+      <p className="city-job-progress">
+        {life.missions!.completed} of {MISSIONS.length} street jobs done
+      </p>
+    </section>
+  );
+}
+
 /** Morning Rounds on the objective card: level, drops, the clock and the takings. */
 export function RoundsCard({ life }: { life: CityLife }) {
   const r = life.rounds;
@@ -138,7 +194,8 @@ export function CityMissionHUD({
   const prompt = g.interaction.prompt?.label;
   const life = m.life;
   let objective = objectives[phase];
-  if (life.rounds) objective = "Morning Rounds: deliver the order before the bread goes cold.";
+  if (life.missions?.active) objective = life.missions.stage?.text ?? objective;
+  else if (life.rounds) objective = "Morning Rounds: deliver the order before the bread goes cold.";
   else if (phase === "free" && life.canStartRounds) objective = "Press R to start Morning Rounds.";
   else if (phase === "tail") {
     if (!driving) objective = "Get back in the teal research wagon.";
@@ -182,6 +239,7 @@ export function CityMissionHUD({
             </header>
             <p>{objective}</p>
             <RoundsCard life={life} />
+            <JobCard life={life} />
             {phase === "free" && !life.rounds && (
               <small>
                 Receipts {life.wallet.receipts.length}/{RECEIPTS.length} · best round {life.wallet.roundsBest}/5
@@ -265,6 +323,7 @@ export function CityMissionHUD({
           </div>
         </>
       )}
+      {!paused && !panel && <JobOffer life={life} />}
       {(panel || paused) && (
         <section
           className="city-panel"

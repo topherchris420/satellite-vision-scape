@@ -1,7 +1,7 @@
 import { SafeCityExit } from "./SafeCityExit";
 import { CityPlay } from "./CityPlay";
 import { quietStreets } from "@/lib/chapters";
-import { CityBanner, DrivePad, RoundsCard } from "./CityMissionHUD";
+import { CityBanner, DrivePad, JobCard, JobOffer, RoundsCard } from "./CityMissionHUD";
 import { CityInstruments, CityMap, CityRadar } from "./CityInstruments";
 import { cityClock, streetBlips } from "@/game/city/blips";
 import { CityResearchDesk } from "./CityResearchDesk";
@@ -93,6 +93,7 @@ function CampaignHUD({
             </header>
             <p>{taskName}</p>
             {life && <RoundsCard life={life} />}
+            {life && <JobCard life={life} />}
             <small>
               {Math.round(m.gap)} m{" "}
               {deadline !== null && "· Dispatch in " + Math.ceil(deadline) + " s"}
@@ -153,7 +154,7 @@ function CampaignHUD({
           </section>
           <CityRadar
             game={m.game}
-            dest={life?.dropPoint ?? m.destination}
+            dest={life?.objective ?? m.destination}
             wagon={m.wagon.physics}
             traffic={m.target?.physics}
             blips={streetBlips(life)}
@@ -238,6 +239,7 @@ function CampaignHUD({
           </div>
         </>
       )}
+      {!open && life && <JobOffer life={life} />}
       {open && (
         <section
           className="city-panel city-campaign-panel"
@@ -262,7 +264,7 @@ function CampaignHUD({
               {life?.ambient && (
                 <details className="city-map-panel" open>
                   <summary>City map</summary>
-                  <CityMap game={m.game} dest={life.dropPoint ?? m.destination} blips={streetBlips(life)} />
+                  <CityMap game={m.game} dest={life.objective ?? m.destination} blips={streetBlips(life)} />
                 </details>
               )}
               <SafeCityExit

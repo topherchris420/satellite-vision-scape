@@ -268,7 +268,8 @@ export function CityPlay<T extends Mission>(props: CityPlayProps<T>) {
     // The mission is owned by this mount, including its storage listeners and actors.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  const active = !paused && (!session || !props.modal(session.mission));
+  // A street job's offer pauses the street too.
+  const active = !paused && (!session || (!props.modal(session.mission) && !session.life?.missions?.dialog));
   useLayoutEffect(() => {
     binding?.setEnabled(active);
     if (session) {

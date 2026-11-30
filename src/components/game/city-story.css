@@ -604,3 +604,13 @@
   background: #2a2c27;
   border: 2px solid #11140e;
 }
+
+.city-job b {
+  font-size: 20px;
+  color: #ffb36b;
+}
+.city-job-progress {
+  font: 11px/1.4 monospace;
+  color: #d8cfb5;
+  margin-top: 12px;
+}
