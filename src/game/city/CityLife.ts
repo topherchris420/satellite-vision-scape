@@ -128,6 +128,12 @@ const DOWN_SECONDS = 3.6;
 /** A wreck burns this long before the fuel goes up. */
 const FUSE = 4.5;
 const BLAST = { radius: 7, people: 90, vehicles: 45 } as const;
+/**
+ * Ramming a job's quarry: every solid shove counts, from a 1.5 m/s closing
+ * speed, so a car glued to a van's bumper can wear it down. One knock per
+ * collision (contacts within the cooldown are the same knock).
+ */
+export const RAM = { threshold: 1.5, damage: 4, cooldown: 0.25 } as const;
 const FEE = 100;
 
 export class CityLife implements GameLayer {
@@ -155,6 +161,18 @@ export class CityLife implements GameLayer {
   readonly locked = new Set<Vehicle>();
   /** Locked vehicles that still take ramming damage (a job's quarry). */
   readonly rammable = new Set<Vehicle>();
+  /** When the player last rammed each quarry. */
+  private readonly rammedAt = new Map<Vehicle, number>();
+
+  /** A job's quarry: nobody may take it, but ramming wears it down. */
+  addQuarry(v: Vehicle): void {
+    this.rammable.add(v);
+  }
+
+  forgetQuarry(v: Vehicle): void {
+    this.rammable.delete(v);
+    this.rammedAt.delete(v);
+  }
   /** Told when a bullet strikes a vehicle. */
   readonly vehicleShot: ((v: Vehicle) => void)[] = [];
   wallet: Wallet;
@@ -781,13 +799,21 @@ export class CityLife implements GameLayer {
     const mine = this.game.interaction.vehicle;
     const playerCar = mine && mine.driven ? mine : null;
     const involved = playerCar && (e.vehicleId === playerCar.id || e.otherVehicleId === playerCar.id);
+    if (involved && playerCar && e.other === "vehicle") {
+      const otherId = e.vehicleId === playerCar.id ? e.otherVehicleId : e.vehicleId;
+      const quarry = this.game.vehicles.vehicles.find((v) => v.id === otherId && this.rammable.has(v));
+      if (quarry && e.speed > RAM.threshold && this.elapsed - (this.rammedAt.get(quarry) ?? -Infinity) >= RAM.cooldown) {
+        this.rammedAt.set(quarry, this.elapsed);
+        quarry.damage((e.speed - RAM.threshold) * RAM.damage);
+      }
+    }
     if (involved && playerCar && e.speed > 5) {
       playerCar.damage((e.speed - 5) * 2);
       this.damagePlayer(e.speed - 5, "collision");
       if (e.other === "vehicle") {
         const otherId = e.vehicleId === playerCar.id ? e.otherVehicleId : e.vehicleId;
         const other = this.game.vehicles.vehicles.find((v) => v.id === otherId);
-        if (other && (this.rammable.has(other) || (!this.locked.has(other) && !this.owned.has(other)))) other.damage((e.speed - 4) * 2);
+        if (other && !this.rammable.has(other) && !this.locked.has(other) && !this.owned.has(other)) other.damage((e.speed - 4) * 2);
         const cop = other && this.police?.isCruiser(other);
         this.crime(cop ? "security_shot" : "vehicle_crash", cop || this.witnessedAt(e.x, e.y + 1, e.z));
         this.traffic?.scare(e.x, e.z, 25);
