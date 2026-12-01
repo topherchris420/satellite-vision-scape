@@ -1,6 +1,8 @@
 // Drive a running local build with keyboard or real Chromium touch events.
 // CITY_URL names the running server. CITY_BROWSER can select installed Chrome.
 // CITY_INPUT=desktop or touch runs one profile. CITY_OUT enables screenshots.
+// CITY_ROUNDS_ONLY=1 runs the desktop live round from a seeded, already-filed
+// Daily Bread checkpoint. It does not verify Daily Bread itself.
 // CITY_STREETS=quiet, live or quiet,live (the default) picks the street:
 //   quiet  `?streets=quiet`, the original empty avenue. This driver reads only the HUD and holds a
 //          lane; it does not steer. Desktop and touch.
@@ -32,9 +34,17 @@ const browser = await chromium.launch({
   args: ["--enable-unsafe-swiftshader"],
 });
 if (output) await mkdir(output, { recursive: true });
-const profiles = process.env.CITY_INPUT ? [process.env.CITY_INPUT] : ["desktop", "touch"];
-const streets = (process.env.CITY_STREETS ?? "quiet,live").split(",");
-assert(streets.every((s) => ["quiet", "live"].includes(s)), "CITY_STREETS is quiet, live or both");
+const roundsOnly = process.env.CITY_ROUNDS_ONLY === "1";
+const profiles = roundsOnly
+  ? ["desktop"]
+  : process.env.CITY_INPUT
+    ? [process.env.CITY_INPUT]
+    : ["desktop", "touch"];
+const streets = roundsOnly ? ["live"] : (process.env.CITY_STREETS ?? "quiet,live").split(",");
+assert(
+  streets.every((s) => ["quiet", "live"].includes(s)),
+  "CITY_STREETS is quiet, live or both",
+);
 
 async function play(profile) {
   assert(["desktop", "touch"].includes(profile));
@@ -176,7 +186,8 @@ async function play(profile) {
       const desired = Math.max(0, Math.min(returning ? 8 : 10, error * 0.55));
       // At the spot, hold the handbrake: coasting leaves the wagon creeping at walking pace, and a
       // reading only counts while it is stopped.
-      const settled = (parked || returning) && Math.abs(target - street.z) < 1.5 && street.speed < 1.2;
+      const settled =
+        (parked || returning) && Math.abs(target - street.z) < 1.5 && street.speed < 1.2;
       await hold(
         settled || street.speed > desired + 0.6
           ? "brake"
@@ -398,12 +409,27 @@ async function playLive(profile) {
     ...(video ? { recordVideo: { dir: output } } : {}),
   });
   await context.addInitScript(recordFrames);
+  if (roundsOnly) {
+    const { BAKERY_KEY } = await import("../src/game/campaign/bakery.ts");
+    await context.addInitScript((key) => {
+      if (!localStorage.getItem(key)) {
+        localStorage.setItem(
+          key,
+          JSON.stringify({
+            version: 1,
+            checkpoint: "filed",
+            cargo: "reject",
+            delivery: "accept",
+          }),
+        );
+      }
+    }, BAKERY_KEY);
+  }
   const page = await context.newPage(),
     errors = [];
   page.on("pageerror", (e) => errors.push(String(e)));
   await context.route("**/api/agent/**", (route) => route.abort());
   const button = (name) => page.getByRole("button", { name, exact: false });
-  const phase = () => page.locator(".city-overlay").getAttribute("data-phase");
   const waitPhase = (p, timeout = 60000) =>
     page.locator('.city-overlay[data-phase="' + p + '"]').waitFor({ timeout });
   const funds = (n) => page.getByLabel("Field funds: $" + n).waitFor({ timeout: 30000 });
@@ -414,6 +440,7 @@ async function playLive(profile) {
         type: "jpeg",
         quality: 85,
         animations: "disabled",
+        timeout: 8000,
       });
   };
   const act = async (name) => {
@@ -427,8 +454,23 @@ async function playLive(profile) {
   const key = { forward: "w", back: "s", left: "a", right: "d", handbrake: "Space" };
   const held = new Set();
   // The playthrough's hands and eyes: real key presses, and a read-only view of the street.
+  let previousClock = null;
+  let lastAdvance = 0;
   const io = {
-    view: () => page.evaluate(`(${viewStreet})(window.__citySession)`),
+    async view() {
+      const state = await page.evaluate(`(${viewStreet})(window.__citySession)`);
+      const now = Date.now();
+      if (state.t !== previousClock) {
+        previousClock = state.t;
+        lastAdvance = now;
+      } else {
+        assert(
+          now - lastAdvance < 12000,
+          `San Fierro clock stalled for 12 s (phase: ${state.phase}, player: ${state.player.x.toFixed(1)},${state.player.z.toFixed(1)}, prompt: ${state.prompt ?? "none"})`,
+        );
+      }
+      return state;
+    },
     async hold(keys) {
       for (const [k, code] of Object.entries(key)) {
         if (keys[k] && !held.has(code)) {
@@ -440,8 +482,22 @@ async function playLive(profile) {
         }
       }
     },
-    // One rendered frame: the game advances, at whatever rate this browser manages.
-    step: () => page.evaluate(() => new Promise((done) => requestAnimationFrame(() => done()))),
+    // A paint tick normally advances the simulation. Bound the wait if Chromium stops rendering.
+    async step() {
+      await page.evaluate(
+        () =>
+          new Promise((resolve, reject) => {
+            const frame = requestAnimationFrame(() => {
+              clearTimeout(watchdog);
+              resolve();
+            });
+            const watchdog = setTimeout(() => {
+              cancelAnimationFrame(frame);
+              reject(new Error("No browser animation frame for 12 seconds"));
+            }, 12000);
+          }),
+      );
+    },
   };
   /** Wait until `done(view)`, for at most `seconds` of game time. */
   const until = async (done, seconds, what) => {
@@ -471,11 +527,15 @@ async function playLive(profile) {
       });
     });
   const knocks = [];
-  const collectKnocks = async () => knocks.push(...(await page.evaluate(() => window.__playtestKnocks ?? [])));
+  const collectKnocks = async () =>
+    knocks.push(...(await page.evaluate(() => window.__playtestKnocks?.splice(0) ?? [])));
   const open = async (path) => {
-    if (path) await page.goto(new URL(path, base).href, { waitUntil: "domcontentloaded", timeout: 120000 });
+    if (path)
+      await page.goto(new URL(path, base).href, { waitUntil: "domcontentloaded", timeout: 120000 });
     else await page.reload({ waitUntil: "domcontentloaded", timeout: 120000 });
-    await page.locator('.city-overlay[data-figure="ready"]').waitFor({ state: "attached", timeout: 180000 });
+    await page
+      .locator('.city-overlay[data-figure="ready"]')
+      .waitFor({ state: "attached", timeout: 180000 });
     const live = await page.evaluate(() => !!window.__citySession?.life?.ambient);
     assert(live, "the live street needs the development server, with traffic (no ?streets=quiet)");
     if (await button("Continue mission").isVisible()) await act("Continue mission");
@@ -496,83 +556,111 @@ async function playLive(profile) {
   try {
     await open("/?chapter=san-fierro&mission=bakery");
     console.log(profile, "live: opened the street");
-    await page.getByRole("img", { name: "Wanted level 0 of 6" }).waitFor();
-    await funds(350);
-
-    // A shot on Harbor Avenue: someone phones it in and the police come.
-    await act("Unarmed");
-    await button("Field sidearm").waitFor();
-    assert.equal(await page.getByLabel("Ammunition").textContent(), "48–12");
-    await page.keyboard.press("z");
-    await page.getByRole("img", { name: /^Wanted level [1-6] of 6$/ }).waitFor({ timeout: 30000 });
-    await act("Field sidearm");
-    await button("Unarmed").waitFor();
-    const response = await until((v) => v.stars === 0 && !v.down, 150, "a police response resolved");
-    const arrested = response.player.z > 60;
-    if (arrested) {
-      // Released at Pier 9 Precinct: fined $100, the sidearm's ammunition kept as evidence.
+    let storyKnocks = [];
+    if (roundsOnly) {
+      await waitPhase("filed");
+      console.log(profile, "live: starting from a filed Daily Bread fixture");
+    } else {
       await page.getByRole("img", { name: "Wanted level 0 of 6" }).waitFor();
-      await funds(250);
-      assert.equal(response.ammo, 0, "the sidearm comes back from the precinct empty");
-      await shot("released");
-      for (const p of DAILY_BREAD.precinctToLab) await walkTo(io, p, { arrive: 1 });
-    } else await funds(350);
-    console.log(profile, "live: police response", arrested ? "ended in an arrest and release" : "lost");
-    const cash = arrested ? 250 : 350;
+      await funds(350);
 
-    await use("Speak to Ines");
-    await waitPhase("briefing");
-    await act("Take the assignment");
-    await waitPhase("board");
-    await walkTo(io, DAILY_BREAD.wagonDoor, { until: (v) => v.promptTarget === "RAIN-2" });
-    await page.keyboard.press("e");
-    await waitPhase("tail");
-    await leg("tail", DAILY_BREAD.tail, { cap: tailCap, until: (v) => v.phase !== "tail", seconds: 150 });
-    await waitPhase("interview");
-    await shot("shelter");
-    await page.keyboard.press("e");
-    await page.locator('.city-overlay[data-locomotion="ON_FOOT"]').waitFor({ timeout: 60000 });
-    await use("Speak to the driver");
-    await waitPhase("receipt");
-    await act("Collect signed receipt");
-    await waitPhase("return");
+      // A shot on Harbor Avenue: someone phones it in and the police come.
+      await act("Unarmed");
+      await button("Field sidearm").waitFor();
+      assert.equal(await page.getByLabel("Ammunition").textContent(), "48–12");
+      await page.keyboard.press("z");
+      await page
+        .getByRole("img", { name: /^Wanted level [1-6] of 6$/ })
+        .waitFor({ timeout: 30000 });
+      await act("Field sidearm");
+      await button("Unarmed").waitFor();
+      const response = await until(
+        (v) => v.stars === 0 && !v.down,
+        150,
+        "a police response resolved",
+      );
+      const arrested = response.player.z > 60;
+      if (arrested) {
+        // Released at Pier 9 Precinct: fined $100, the sidearm's ammunition kept as evidence.
+        await page.getByRole("img", { name: "Wanted level 0 of 6" }).waitFor();
+        await funds(250);
+        assert.equal(response.ammo, 0, "the sidearm comes back from the precinct empty");
+        await shot("released");
+        for (const p of DAILY_BREAD.precinctToLab) await walkTo(io, p, { arrive: 1 });
+      } else await funds(350);
+      console.log(
+        profile,
+        "live: police response",
+        arrested ? "ended in an arrest and release" : "lost",
+      );
+      const cash = arrested ? 250 : 350;
 
-    // The return checkpoint and the wallet survive a reload.
-    await open();
-    await waitPhase("return");
-    await funds(cash);
-    await walkTo(io, { x: -10.2, z: 212 }, { until: (v) => v.promptTarget === "RAIN-2" });
-    await page.keyboard.press("e");
-    await page.locator('.city-overlay[data-locomotion="DRIVING"]').waitFor({ timeout: 60000 });
-    await leg("return", DAILY_BREAD.back, { seconds: 150 });
-    await shot("back-at-lab");
-    await page.keyboard.press("e");
-    await use("File findings");
-    await waitPhase("report");
-    await act("reject");
-    await act("accept");
-    await waitPhase("filed");
-    await funds(cash + 250);
-    await open();
-    await waitPhase("filed");
-    await funds(cash + 250);
-    console.log(profile, "live: Daily Bread filed through traffic; fee paid once and kept");
+      await use("Speak to Ines");
+      await waitPhase("briefing");
+      await act("Take the assignment");
+      await waitPhase("board");
+      await walkTo(io, DAILY_BREAD.wagonDoor, { until: (v) => v.promptTarget === "RAIN-2" });
+      await page.keyboard.press("e");
+      await waitPhase("tail");
+      await leg("tail", DAILY_BREAD.tail, {
+        cap: tailCap,
+        until: (v) => v.phase !== "tail",
+        seconds: 150,
+      });
+      await waitPhase("interview");
+      await shot("shelter");
+      await page.keyboard.press("e");
+      await page.locator('.city-overlay[data-locomotion="ON_FOOT"]').waitFor({ timeout: 60000 });
+      await use("Speak to the driver");
+      await waitPhase("receipt");
+      await act("Collect signed receipt");
+      await waitPhase("return");
 
-    // Morning Rounds: timed orders in Dawn Bread's second van, through the traffic.
-    const storyKnocks = knocks.splice(0);
-    assert.deepEqual(
-      storyKnocks.filter((k) => k.speed >= 2),
-      [],
-      "no collision with another car at 2 m/s or more during Daily Bread",
-    );
+      // The return checkpoint and the wallet survive a reload.
+      await open();
+      await waitPhase("return");
+      await funds(cash);
+      await walkTo(io, { x: -10.2, z: 212 }, { until: (v) => v.promptTarget === "RAIN-2" });
+      await page.keyboard.press("e");
+      await page.locator('.city-overlay[data-locomotion="DRIVING"]').waitFor({ timeout: 60000 });
+      await leg("return", DAILY_BREAD.back, { seconds: 150 });
+      await shot("back-at-lab");
+      await page.keyboard.press("e");
+      await use("File findings");
+      await waitPhase("report");
+      await act("reject");
+      await act("accept");
+      await waitPhase("filed");
+      await funds(cash + 250);
+      await open();
+      await waitPhase("filed");
+      await funds(cash + 250);
+      console.log(profile, "live: Daily Bread filed through traffic; fee paid once and kept");
+
+      // Morning Rounds: timed orders in Dawn Bread's second van, through the traffic.
+      storyKnocks = knocks.splice(0);
+      assert.deepEqual(
+        storyKnocks.filter((k) => k.speed >= 2),
+        [],
+        "no collision with another car at 2 m/s or more during Daily Bread",
+      );
+    }
     await act("Keep exploring San Fierro");
     await waitPhase("free");
+    console.log(profile, "live: walking to Dawn Bread’s second van");
+    previousClock = null;
+    const walletBeforeRound = (await io.view()).cash;
     for (const p of DAILY_BREAD.labToRoundsVan.slice(0, -1)) await walkTo(io, p, { arrive: 1 });
-    await walkTo(io, DAILY_BREAD.labToRoundsVan.at(-1), { until: (v) => v.promptTarget === "DAWN-2" });
+    await walkTo(io, DAILY_BREAD.labToRoundsVan.at(-1), {
+      until: (v) => v.promptTarget === "DAWN-2",
+    });
     await page.keyboard.press("e");
     await page.locator('.city-overlay[data-locomotion="DRIVING"]').waitFor({ timeout: 60000 });
     // Out of the kerbside space and into the northbound lane first: the round's clock starts at R.
-    await leg("pull out of the bakery kerb", DAILY_BREAD.roundsPullOut, { seconds: 90, pullOut: true });
+    await leg("pull out of the bakery kerb", DAILY_BREAD.roundsPullOut, {
+      seconds: 90,
+      pullOut: true,
+    });
     await page.keyboard.press("r");
     await page.getByLabel("Morning Rounds").waitFor({ timeout: 30000 });
     const courier = createDriver({ cruise: 13, grip: 4 });
@@ -604,24 +692,27 @@ async function playLive(profile) {
       else break;
     }
     const level = (await io.view()).rounds?.level ?? 0;
-    const complete = level === 2;
-    // The timed delivery itself must work through traffic; the whole level depends on this
-    // driver keeping up with the clock, so it is reported rather than required.
-    assert(delivered >= 1, "at least one order delivered and paid");
+    assert.equal(delivered, 3, "all three level-one orders must be delivered");
+    assert.equal(level, 2, "Morning Rounds must advance to level two");
     await shot("rounds");
     const takings = (await io.view()).cash;
-    assert(takings > cash + 250, "the orders paid");
+    assert(takings > walletBeforeRound, "the orders paid");
     if ((await io.view()).rounds) await page.keyboard.press("r");
-    await page.locator(".city-objective").getByText(/best round/).waitFor({ timeout: 30000 });
+    await page
+      .locator(".city-objective")
+      .getByText(/best round/)
+      .waitFor({ timeout: 30000 });
     await open();
+    await waitPhase("filed");
+    await act("Keep exploring San Fierro");
     await waitPhase("free");
     await funds(takings);
-    await page.getByText(complete ? /best round 1\/5/ : /best round [0-5]\/5/).waitFor({ timeout: 30000 });
+    await page.getByText(/best round 1\/5/).waitFor({ timeout: 30000 });
     console.log(
       profile,
       "live: Morning Rounds:",
       delivered,
-      "of 3 orders delivered" + (complete ? ", level 1 complete" : ", level 1 not completed by this driver"),
+      "of 3 orders delivered, level 1 complete",
       "; takings kept",
       knocks.length ? "; knocks: " + JSON.stringify(knocks) : "",
     );
@@ -631,7 +722,10 @@ async function playLive(profile) {
       const gl = document.createElement("canvas").getContext("webgl2");
       const info = gl?.getExtension("WEBGL_debug_renderer_info");
       const f = window.__playtestFrames ?? [];
-      const gaps = f.slice(1).map((t, i) => t - f[i]).sort((a, b) => a - b);
+      const gaps = f
+        .slice(1)
+        .map((t, i) => t - f[i])
+        .sort((a, b) => a - b);
       const at = (p) => gaps[Math.min(gaps.length - 1, Math.floor(p * gaps.length))] ?? NaN;
       return {
         renderer: info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : "unknown",
@@ -641,7 +735,14 @@ async function playLive(profile) {
     });
     const software = /swiftshader|llvmpipe|software|basic render/i.test(summary.renderer);
     console.log(profile, "live: legs (game s / wall s):");
-    for (const l of legs) console.log("  " + l.name.padEnd(36) + l.game.toFixed(1).padStart(6) + " /" + l.wall.toFixed(0).padStart(5));
+    for (const l of legs)
+      console.log(
+        "  " +
+          l.name.padEnd(36) +
+          l.game.toFixed(1).padStart(6) +
+          " /" +
+          l.wall.toFixed(0).padStart(5),
+      );
     console.log(
       profile,
       "live: renderer",
@@ -654,21 +755,20 @@ async function playLive(profile) {
       "ms · story knocks under 2 m/s:",
       storyKnocks.length,
     );
-    console.log(profile, "live passed: police recovered from, case filed through traffic, timed deliveries paid, all kept across reloads");
-  } catch (e) {
-    await shot("failure");
-    console.error(
+    console.log(
       profile,
-      "live",
-      await phase().catch(() => null),
-      await io.view().catch(() => null),
-      errors,
-      knocks,
+      roundsOnly
+        ? "live passed: Morning Rounds level 1 complete, takings and best round kept after reload"
+        : "live passed: case filed and Morning Rounds level 1 complete through traffic, takings kept after reload",
     );
+  } catch (e) {
+    console.error(profile, "live playtest failed:", e, errors, knocks);
+    await shot("failure").catch(() => {});
     throw e;
   } finally {
     await context.close();
-    if (video && page.video()) await rename(await page.video().path(), join(output, "live-run.webm"));
+    if (video && page.video())
+      await rename(await page.video().path(), join(output, "live-run.webm"));
   }
 }
 

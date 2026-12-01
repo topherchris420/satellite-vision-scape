@@ -200,6 +200,14 @@ no random number.
   Christopher from the development session handle, read-only. Everything else
   it checks on the HUD as a player would, including that the checkpoints and
   the wallet survive reloads. `CITY_STREETS=quiet` or `live` picks one street.
-  Its deadlines are in game time: under software WebGL the game can run at a
-  third of real time.
+  Its driving deadlines are in game time: under software WebGL the game can run
+  at a third of real time. A separate watchdog reports a stalled clock or a
+  missing animation frame instead of waiting indefinitely.
+- The live browser run requires all three Morning Rounds level-one deliveries,
+  advancement to level two, and both the paid wallet and best-round record to
+  survive a reload. For a shorter browser check, start the development server
+  and run `CITY_ROUNDS_ONLY=1 node scripts/playtest-city-story.mjs`. This uses a
+  fresh browser context seeded with a filed Daily Bread record, skips the
+  earlier case, and plays every step of Morning Rounds with browser keyboard
+  events. It does not verify the earlier case.
 
