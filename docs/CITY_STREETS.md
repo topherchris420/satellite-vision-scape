@@ -49,7 +49,8 @@ the report again at the lab. A police chase near the delivery van calls off
 the morning run.
 
 `?streets=quiet` (for example `/?chapter=san-fierro&mission=bakery&streets=quiet`)
-plays the original empty street. The real-time playtest script uses it.
+plays the original empty street. The real-time playtest script plays both the
+quiet street and the live one (see [Playing it through](#playing-it-through)).
 
 ## Street jobs
 
@@ -116,8 +117,11 @@ people it flags. None of it describes a real place, person or operation.
 - `CityTraffic.ts` drives 35 ambient cars with the Free Roam driver around
   the loops. Each loop is laid out three times end to end so a driver never
   reaches the end of its road. Drivers slow for anyone stepping towards the
-  lane and stop short of anyone in it. They pull round anything else that
-  stays stopped, and speed off when shots are fired nearby. Cars more than
+  lane and stop short of anyone in it. They wait a car length behind a car
+  standing in their lane, and once it has stood there for a second and a half
+  they pull round it on the left at walking pace, so a car left in the road
+  does not jam the loop behind it. Moving traffic is left to the Free Roam
+  driver. They speed off when shots are fired nearby. Cars more than
   300 m from the player wait where they are and drive on when the player
   comes back.
 - `CityPolice.ts` handles officers on foot (Free Roam walkers) and the
@@ -136,6 +140,12 @@ people it flags. None of it describes a real place, person or operation.
   (`tests/city-missions.test.ts`). Some of those tests drive at the keys, as a
   player would: Static, Scrap Value and Convoy are won by ramming, and Hold
   the Gate by circling inside the ring while the police ram.
+- A person knocked over gets up after a few seconds and runs off the road.
+  Traffic waits for anyone lying in the lane, so this also keeps the street
+  moving (`tests/city-life.test.ts`).
+- At the door of one of his own cars, E gets in, even beside a contact's
+  ring: the research wagon's driver's door at the lab is 1.7 m from Ines's
+  ring (`tests/city-missions.test.ts`).
 - `CityLifeVisuals.ts` and the HUD only read that state: the instanced
   crowd, pickup and beacon meshes, far-vehicle silhouettes, radar blips,
   the city map and banners. Sirens and gunfire reuse Free Roam's audio
@@ -164,3 +174,32 @@ blips are drawn from that state and never feed back into it.
 Pine Gap's own traffic keeps left. San Fierro's keeps right. The city's
 cars are the site fleet's chassis in city paint, and they remain right-hand
 drive, so the driver's door is on the kerb side.
+
+## Playing it through
+
+`scripts/city-autopilot.mjs` is a driver at the keys for playtests. It sees
+what a player sees through the windscreen (its own car, and the cars and
+people near it) and answers only with W, S, A, D and Space. It follows a path
+on the right, slows for corners, waits a car length behind anything in its
+way, gives way to oncoming and crossing traffic, pulls round a car that stays
+put, and backs out when it is wedged. On foot it walks with the
+camera-relative keys and waits for moving cars before stepping out. It plans
+journeys over the city's street grid, keeping right, turning at junctions and
+going round the block rather than turning in the road. It reads no clock and
+no random number.
+
+- `tests/city-at-the-wheel.test.ts` plays on a live street at the keys:
+  Daily Bread from a shot fired outside the lab (arrested, released at the
+  precinct, fined, walked back), the van tailed through traffic, the wagon
+  driven back round the north plaza and down the east service alley, and the
+  case filed, with no collision with another car; then Morning Rounds level 1
+  through traffic. Both check what the wallet keeps after a reload.
+- `scripts/playtest-city-story.mjs` does the same in a real browser, with
+  keyboard events, on the development server. A player sees the traffic, but
+  the radar does not show it, so the live run reads the cars and people near
+  Christopher from the development session handle, read-only. Everything else
+  it checks on the HUD as a player would, including that the checkpoints and
+  the wallet survive reloads. `CITY_STREETS=quiet` or `live` picks one street.
+  Its deadlines are in game time: under software WebGL the game can run at a
+  third of real time.
+

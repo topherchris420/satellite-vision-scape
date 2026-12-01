@@ -921,6 +921,8 @@ export class CityMissions {
 
   private readonly offer: InteractableProvider = (x, _y, z) => {
     if (!this.free || this.dialog) return null;
+    // At the door of his own car, E gets in: a ring beside the kerb must not take the key.
+    if (this.life.ownedInReach()) return null;
     for (const m of this.available()) {
       const d = Math.hypot(x - m.giver.x, z - m.giver.z);
       if (d > 2.4) continue;

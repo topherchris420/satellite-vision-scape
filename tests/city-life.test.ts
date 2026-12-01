@@ -409,6 +409,54 @@ describe("San Fierro street life", () => {
     }
   });
 
+  test("someone knocked over in the road gets back up and gets out of the way", () => {
+    const c = city();
+    try {
+      // A crosser half way over Harbor Avenue, knocked down the way a car's bumper does it.
+      const ped = c.life.peds!.live.find((p) => p.alive && p.id.startsWith("crosser"))!;
+      ped.place(2.7, 11, Math.PI / 2);
+      ped.knockDown(2.4, 0, 0, { kind: "vehicle", id: "SF-110", driver: "ai", source: "human", x: 2.7, z: 14 });
+      expect(ped.pedState).toBe("down");
+      c.run(6);
+      expect(ped.pedState).not.toBe("down");
+      expect(ped.down).toBe(false);
+      expect(Math.hypot(ped.x - 2.7, ped.z - 11)).toBeGreaterThan(2);
+    } finally {
+      c.dispose();
+    }
+  });
+
+  test("traffic stops short of a car standing in its lane, then pulls round it", () => {
+    for (const z of [70, 150]) {
+      const c = city();
+      try {
+        const wagon = c.mission.wagon;
+        c.game.teleportPlayer(wagon.physics.x - 2.2, wagon.physics.z, 0);
+        c.until(() => c.game.interaction.promptTarget === wagon.id, 10);
+        c.press("KeyE");
+        expect(c.until(() => c.game.interaction.driven === wagon, 8)).toBe(true);
+        // Stopped in the northbound lane with the handbrake on, as for someone on the crossing.
+        wagon.place(-4, z, 0);
+        c.game.input.keyDown("Space");
+        const knocks: number[] = [];
+        c.game.events.on("impact", (e) => {
+          if (e.other === "vehicle" && (e.vehicleId === wagon.id || e.otherVehicleId === wagon.id) && e.speed > 1)
+            knocks.push(e.speed);
+        });
+        const behind = c.life.traffic!.cars.filter((car) => car.vehicle.physics.x < 0 && car.vehicle.physics.x > -8 && car.vehicle.physics.z < z - 4);
+        let passed = 0;
+        c.run(60, () => {
+          for (const car of behind) if (car.vehicle.physics.z > z + 6 && Math.abs(car.vehicle.physics.x) < 9) passed = Math.max(passed, 1);
+        });
+        c.game.input.keyUp("Space");
+        expect(knocks).toEqual([]);
+        expect(passed).toBe(1);
+      } finally {
+        c.dispose();
+      }
+    }
+  });
+
   test("the outfitters' counter sells armour and ammunition for cash", () => {
     const c = city();
     try {

@@ -755,7 +755,8 @@ export class CityLife implements GameLayer {
 
   private ownedReachAt = -1;
   private ownedReach = false;
-  private ownedInReach(): boolean {
+  /** Is Christopher at the door of one of his own cars (standing still)? Then E means that car. */
+  ownedInReach(): boolean {
     if (this.ownedReachAt === this.elapsed) return this.ownedReach;
     this.ownedReachAt = this.elapsed;
     const p = this.game.player.position;

@@ -46,6 +46,8 @@ export interface CityCar {
   blocked: number;
   /** Seconds left pulling round an obstruction. */
   passing: number;
+  /** The stopped vehicle it is pulling round, if it is a vehicle. */
+  around: Vehicle | null;
   /** Seconds left driving away from danger. */
   panic: number;
   /** Stopped for someone standing in the lane. */
@@ -55,6 +57,19 @@ export interface CityCar {
 /** Seconds held up before pulling round. */
 const PASS_AFTER = 3.2;
 
+/** Metres it stays back from a car standing in its lane: room to pull round it. */
+const STANDOFF_STILL = 4;
+/** A car standing in the lane this close ahead, and still this long, is pulled round while rolling. */
+const PASS_STILL_WITHIN = 26;
+const PASS_STILL_AFTER = 1.5;
+
+/** The nearest vehicle ahead in a car's lane: its bumper gap, and whether it stands still. */
+interface Lead {
+  vehicle: Vehicle;
+  gap: number;
+  still: boolean;
+}
+
 /** Traffic farther than this from the player is parked where it is, and drives on when they come back. */
 export const TRAFFIC_ACTIVE_RADIUS = 300;
 
@@ -62,6 +77,8 @@ export class CityTraffic {
   readonly cars: CityCar[] = [];
   /** Metres from the player within which traffic drives (Infinity keeps the whole city moving). */
   activeRadius = TRAFFIC_ACTIVE_RADIUS;
+  /** Seconds each vehicle has stood still, at the AI rate. */
+  private readonly stillTime = new WeakMap<Vehicle, number>();
 
   constructor(
     private readonly vehicles: VehicleManager,
@@ -88,6 +105,7 @@ export class CityTraffic {
           released: false,
           blocked: 0,
           passing: 0,
+          around: null,
           panic: 0,
           waiting: false,
         });
@@ -113,6 +131,7 @@ export class CityTraffic {
       vehicle.physics.wake();
       car.released = false;
       car.blocked = car.passing = car.panic = 0;
+      car.around = null;
     }
   }
 
@@ -165,6 +184,8 @@ export class CityTraffic {
   step(dt: number, stepIndex: number, tickEvery: number, world: DriverWorld, px = 0, pz = 0): void {
     if (stepIndex % tickEvery !== 0) return;
     const tickDt = dt * tickEvery;
+    for (const v of world.vehicles)
+      this.stillTime.set(v, v.physics.speed < 0.4 ? (this.stillTime.get(v) ?? 0) + tickDt : 0);
     for (const car of this.cars) {
       const { vehicle, driver, roads } = car;
       if (car.released) continue;
@@ -193,27 +214,110 @@ export class CityTraffic {
       if (car.waiting) car.blocked = 0;
       else if (speed < 0.6 && driver.obstacleAhead < 9) car.blocked += tickDt;
       else car.blocked = Math.max(0, car.blocked - tickDt * 2);
+      const lead = this.leadAhead(car, world, car.passing > 0 ? car.around : null);
+      // Moving traffic is left to the cruise controller as before. A car standing in the lane is
+      // waited behind a car length back, and once it has stood there a while, pulled round.
+      const stood = lead?.still ? (this.stillTime.get(lead.vehicle) ?? 0) : 0;
+      const settled = lead && stood >= PASS_STILL_AFTER && lead.gap < PASS_STILL_WITHIN ? lead : null;
       if (car.passing > 0) {
         car.passing -= tickDt;
-        if (car.passing <= 0) roads.shift = 0;
-      } else if (car.blocked > PASS_AFTER) {
+        // Keep out in the passing line until the car being passed is behind.
+        if (car.around && this.alongside(car, car.around)) car.passing = Math.max(car.passing, tickDt);
+        if (car.passing <= 0) {
+          roads.shift = 0;
+          car.around = null;
+        }
+      } else if (car.blocked > PASS_AFTER || (settled && !car.waiting)) {
         // Pull round on the left, as a driver going round a double-parked van.
         roads.shift = 3.3;
         car.passing = 5;
         car.blocked = 0;
+        car.around = lead?.vehicle ?? null;
       }
       if (car.panic > 0) car.panic -= tickDt;
       driver.cruise = car.panic > 0 && !car.waiting ? 15 : Math.min(car.cruise, careful);
-      driver.update(tickDt, world);
+      // Coming up on a car standing in the lane, and going round it: slowly enough to swerve.
+      if (settled) driver.cruise = Math.min(driver.cruise, 3 + settled.gap * 0.18);
+      if (car.passing > 0 && car.around && this.alongside(car, car.around)) driver.cruise = Math.min(driver.cruise, 5);
+      // Going round a stopped car, the controller must not stop for it: it is steering past it.
+      driver.update(tickDt, car.passing > 0 && car.around ? this.without(world, car.around) : world);
       driver.dir = 1;
+      const c = vehicle.controls;
       if (car.waiting && speed > careful + 0.6) {
         // Someone is standing in the road: brake properly, not with the cruise controller's comfort.
-        const c = vehicle.controls;
         c.throttle = 0;
         c.reverse = false;
         c.brake = Math.min(1, Math.max(0.3, (speed - careful) * 0.4));
       }
+      const passingLead = car.passing > 0 && lead && lead.vehicle === car.around ? lead : null;
+      const waitFor = passingLead ?? (lead?.still ? lead : null);
+      const need = waitFor ? this.stopShort(car, waitFor, !!passingLead) : 0;
+      if (need > 0) {
+        c.throttle = 0;
+        c.reverse = false;
+        c.brake = Math.max(c.brake, need);
+      }
     }
+  }
+
+  /** The street as a driver going round `skip` sees it. */
+  private without(world: DriverWorld, skip: Vehicle): DriverWorld {
+    return { ...world, vehicles: world.vehicles.filter((v) => v !== skip) };
+  }
+
+  /** Is `other` still ahead of, or beside, this car (not yet passed)? */
+  private alongside(car: CityCar, other: Vehicle): boolean {
+    const ph = car.vehicle.physics,
+      op = other.physics;
+    const along = (op.x - ph.x) * Math.sin(ph.yaw) + (op.z - ph.z) * Math.cos(ph.yaw);
+    return along > -(car.vehicle.spec.collider.halfLength + other.spec.collider.halfLength + 1.5) && along < 30;
+  }
+
+  /**
+   * The nearest vehicle ahead in a car's lane. While pulling round `passing`, that car counts
+   * only while the two would actually touch.
+   */
+  private leadAhead(car: CityCar, world: DriverWorld, passing: Vehicle | null): Lead | null {
+    const v = car.vehicle;
+    const ph = v.physics;
+    const speed = Math.max(0, ph.forwardSpeed);
+    const fx = Math.sin(ph.yaw),
+      fz = Math.cos(ph.yaw);
+    const half = v.spec.collider.halfLength;
+    const reach = Math.max(PASS_STILL_WITHIN, 6 + speed * 2.2) + half * 2;
+    let best: Lead | null = null;
+    for (const other of world.vehicles) {
+      if (other === v) continue;
+      const op = other.physics;
+      const rx = op.x - ph.x,
+        rz = op.z - ph.z;
+      const along = rx * fx + rz * fz;
+      if (along <= 0 || along > reach) continue;
+      const slack = other === passing ? 0.3 : 0.5;
+      if (Math.abs(rx * fz - rz * fx) > v.spec.collider.halfWidth + other.spec.collider.halfWidth + slack) continue;
+      const gap = along - half - other.spec.collider.halfLength;
+      if (best && gap >= best.gap) continue;
+      best = { vehicle: other, gap, still: op.speed < 0.4 };
+    }
+    return best;
+  }
+
+  /**
+   * The cruise controller plans to stop at the bumper of whatever is ahead, brakes late and
+   * gently, and then creeps up to touching, where it cannot steer out. This is the braking (0…1)
+   * that keeps a car a car length back from one standing in its lane, so it can pull round it,
+   * and that stops it short of touching while it does; 0 when the controller's braking will do.
+   */
+  private stopShort(car: CityCar, lead: Lead, passing: boolean): number {
+    const v = car.vehicle;
+    const speed = v.physics.forwardSpeed;
+    if (speed < 0.05) return 0;
+    // Pulling round, only touching counts; otherwise it waits a car length back.
+    const room = lead.gap - (passing ? 0.6 : STANDOFF_STILL);
+    if (room < 0.3) return 1;
+    const decel = (speed * speed) / (2 * room);
+    // Below 1.2 m/s² the controller's comfortable braking is enough.
+    return decel > 1.2 ? Math.min(1, (decel * v.spec.mass) / v.spec.brakeForce + 0.1) : 0;
   }
 
   /**

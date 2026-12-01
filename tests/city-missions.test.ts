@@ -80,6 +80,28 @@ function unlock(c: ReturnType<typeof city>, id: string) {
 }
 
 describe("San Fierro street jobs", () => {
+  test("at Christopher's own car beside a contact's ring, E gets in; on the ring it hears the offer", () => {
+    const c = city();
+    try {
+      // The research wagon waits at the lab kerb, its driver's door 1.7 m from Ines' ring.
+      const wagon = c.mission.wagon;
+      const ines = CONTACTS.rain;
+      c.game.teleportPlayer(wagon.physics.x - 2.2, wagon.physics.z, 0);
+      c.frame();
+      expect(Math.hypot(c.game.player.position.x - ines.x, c.game.player.position.z - ines.z)).toBeLessThan(2.4);
+      expect(c.game.interaction.promptTarget).toBe(wagon.id);
+      c.board(wagon);
+      expect(c.game.interaction.driven).toBe(wagon);
+      expect(c.jobs.dialog).toBeNull();
+      c.getOut();
+      c.game.teleportPlayer(ines.x, ines.z, 0);
+      c.frame();
+      expect(c.game.interaction.prompt?.label).toBe("Ines Calder: False Positive");
+    } finally {
+      c.dispose();
+    }
+  });
+
   test("each contact offers their first job, the next unlocks after it, and none start during the tail", () => {
     const c = city();
     try {

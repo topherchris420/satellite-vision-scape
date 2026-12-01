@@ -158,7 +158,9 @@ export class Pedestrian extends Walker {
         this.vz *= 0.86;
         this.integrate(dt);
         if (this.timer <= 0) {
+          // Up first: a person still "down" may not start to flee.
           this.down = false;
+          this.pedState = "walk";
           this.startFlee(3.5);
         }
         return;
