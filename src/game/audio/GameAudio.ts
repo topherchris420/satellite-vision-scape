@@ -58,7 +58,27 @@ export class GameAudio {
   private skid: { filter: BiquadFilterNode; gain: GainNode } | null = null;
   private wind: { filter: BiquadFilterNode; gain: GainNode } | null = null;
   private muted = false;
-  private readonly volume = 0.55;
+  private volume = 0.55;
+
+  setVolume(value: number): void {
+    this.volume = Math.min(1, Math.max(0, value));
+    if (this.master && this.ctx && !this.muted)
+      this.master.gain.setTargetAtTime(this.volume, this.ctx.currentTime, 0.05);
+  }
+
+  vehicleStrike(speed: number, material: string): void {
+    this.impact(speed * (material === "tyres" ? 0.45 : 1));
+    if (material === "steel" || material === "pole") this.burst("bandpass", 1560, 5, 0.23, 0.34);
+    if (speed > 16) {
+      for (let i = 0; i < 5; i++) this.burst("highpass", 4900 + 360*i, 2, 0.075, 0.14, 0.021*i);
+    }
+  }
+
+  mechanical(scraping: boolean, steam: boolean, fire: boolean): void {
+    if (scraping) this.burst("bandpass", 2250, 3, 0.15, 0.26);
+    if (steam) this.burst("highpass", 6100, 0.6, 0.042, 0.38);
+    if (fire) this.burst("lowpass", 580, 1, 0.17, 0.39);
+  }
 
   get ready(): boolean {
     return this.ctx !== null;

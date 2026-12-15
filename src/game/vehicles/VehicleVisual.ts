@@ -48,10 +48,10 @@ function archAngle(tyreRadius: number): number {
 }
 
 /** Tyre (carcass, tread blocks, sidewall ribs) and rim geometries; axle along X, face +X. */
-function buildWheelGeometries(spec: VehicleSpec, lib: VehicleMaterialLibrary) {
+function buildWheelGeometries(spec: VehicleSpec, lib: VehicleMaterialLibrary, compact = false) {
   const r = spec.tyreRadius;
   const hw = spec.tyreWidth / 2;
-  const tyre = lib.sharedGeometry("wheel-tyre", () => {
+  const tyre = lib.sharedGeometry(compact ? "wheel-tyre-compact" : "wheel-tyre", () => {
     // Rounded all-terrain carcass: bead → bulging sidewall → square shoulder → tread.
     const profile = [
       [r * 0.63, -hw * 0.86],
@@ -67,7 +67,7 @@ function buildWheelGeometries(spec: VehicleSpec, lib: VehicleMaterialLibrary) {
       [r * 0.7, hw * 0.98],
       [r * 0.63, hw * 0.86],
     ].map(([x, y]) => new THREE.Vector2(x, y));
-    const lathe = new THREE.LatheGeometry(profile, 40);
+    const lathe = new THREE.LatheGeometry(profile, compact ? 24 : 40);
     lathe.rotateZ(-Math.PI / 2);
     const batch = new MeshBatcher();
     const scratch: THREE.BufferGeometry[] = [lathe];
@@ -76,10 +76,14 @@ function buildWheelGeometries(spec: VehicleSpec, lib: VehicleMaterialLibrary) {
     // Staggered tread blocks: two centre rows and two shoulder rows that wrap
     // onto the sidewall, as on an all-terrain tyre. Block tops sit exactly on
     // the rolling radius (no sinking into the ground).
-    const centre = new RoundedBoxGeometry(hw * 0.5, 0.03, 0.085, 1, 0.008);
-    const shoulder = new RoundedBoxGeometry(hw * 0.42, 0.034, 0.07, 1, 0.008);
+    const centre = compact
+      ? new THREE.BoxGeometry(hw * 0.5, 0.03, 0.085)
+      : new RoundedBoxGeometry(hw * 0.5, 0.03, 0.085, 1, 0.008);
+    const shoulder = compact
+      ? new THREE.BoxGeometry(hw * 0.42, 0.034, 0.07)
+      : new RoundedBoxGeometry(hw * 0.42, 0.034, 0.07, 1, 0.008);
     scratch.push(centre, shoulder);
-    const blocks = 22;
+    const blocks = compact ? 15 : 22;
     for (let k = 0; k < blocks; k++) {
       const t0 = (k / blocks) * Math.PI * 2;
       const t1 = ((k + 0.5) / blocks) * Math.PI * 2;
@@ -98,7 +102,7 @@ function buildWheelGeometries(spec: VehicleSpec, lib: VehicleMaterialLibrary) {
     placeholder.dispose();
     return merged;
   });
-  const rim = lib.sharedGeometry("wheel-rim", () => {
+  const rim = lib.sharedGeometry(compact ? "wheel-rim-compact" : "wheel-rim", () => {
     const batch = new MeshBatcher();
     const placeholder = new THREE.MeshBasicMaterial();
     const scratch: THREE.BufferGeometry[] = [];
@@ -116,7 +120,7 @@ function buildWheelGeometries(spec: VehicleSpec, lib: VehicleMaterialLibrary) {
       [r * 0.22, hw * 0.5],
       [0.0, hw * 0.52],
     ].map(([x, y]) => new THREE.Vector2(x, y));
-    const lathe = new THREE.LatheGeometry(disc, 36);
+    const lathe = new THREE.LatheGeometry(disc, compact ? 20 : 36);
     lathe.rotateZ(-Math.PI / 2);
     scratch.push(lathe);
     batch.addMatrix(lathe, placeholder, new THREE.Matrix4());
@@ -164,8 +168,9 @@ export class VehicleVisual {
   /** Point the headlight spot hangs from (body frame). */
   readonly headlightAnchor = new THREE.Object3D();
   readonly headlightTarget = new THREE.Object3D();
-  private readonly wheels: WheelRig[] = [];
-  private readonly doors: [THREE.Group, THREE.Group] = [new THREE.Group(), new THREE.Group()];
+  readonly wheels: WheelRig[] = [];
+  readonly doors: [THREE.Group, THREE.Group] = [new THREE.Group(), new THREE.Group()];
+  readonly panels = { nose: new THREE.Group(), tail: new THREE.Group(), hood: new THREE.Group() };
   private readonly steeringWheel = new THREE.Group();
   private readonly paint: THREE.MeshStandardMaterial;
   private readonly canvas: THREE.MeshStandardMaterial;
@@ -189,6 +194,7 @@ export class VehicleVisual {
     private readonly spec: VehicleSpec,
     readonly variant: VehicleVariant,
     private readonly lib: VehicleMaterialLibrary,
+    private readonly deformable = false,
   ) {
     this.paint = lib.paint(variant);
     this.canvas = lib.canvas(variant);
@@ -197,7 +203,9 @@ export class VehicleVisual {
     this.taillamp = lib.taillamp();
     this.brakelamp = lib.taillamp();
     const digits = variant.callsign.replace(/\D/g, "").padStart(2, "0");
-    this.plate = lib.plate(`ARMY ${digits}·${((variant.paint.charCodeAt(2) * 37) % 900) + 100}`);
+    this.plate = lib.plate(
+      `${deformable ? "V3" : "ARMY"} ${digits}·${((variant.paint.charCodeAt(2) * 37) % 900) + 100}`,
+    );
     this.headGlow = lib.glow("#fff1d2");
     this.tailGlow = lib.glow("#ff2a14");
     this.brakeGlow = lib.glow("#ff2a14");
@@ -213,7 +221,7 @@ export class VehicleVisual {
     this.root.add(this.headlightAnchor, this.headlightTarget);
     for (const g of this.scratch) g.dispose();
     this.scratch.length = 0;
-    this.shareGeometry();
+    if (!deformable) this.shareGeometry();
     this.setLights(false, false);
   }
 
@@ -252,7 +260,9 @@ export class VehicleVisual {
 
   private box(w: number, h: number, d: number, radius = 0, seg = 2): THREE.BufferGeometry {
     return this.tmp(
-      radius > 0 ? new RoundedBoxGeometry(w, h, d, seg, radius) : new THREE.BoxGeometry(w, h, d),
+      radius > 0
+        ? new RoundedBoxGeometry(w, h, d, this.deformable ? 1 : seg, radius)
+        : new THREE.BoxGeometry(w, h, d),
     );
   }
 
@@ -397,10 +407,15 @@ export class VehicleVisual {
 
     // Engine bay block and crowned bonnet with a V8 scoop.
     b.add(this.box(1.24, 0.52, 1.36), lib.interior, [0, 0.84, 1.61]);
-    b.add(this.box(1.62, 0.08, 1.38, 0.035, 3), paint, [0, 1.14, 1.61], [0.018, 0, 0]);
-    b.add(this.box(1.3, 0.04, 1.3, 0.02, 2), paint, [0, 1.18, 1.62], [0.018, 0, 0]);
-    b.add(this.box(0.62, 0.07, 0.46, 0.03, 3), paint, [0, 1.22, 1.38], [0.03, 0, 0]);
-    b.add(this.box(0.5, 0.04, 0.03), lib.trim, [0, 1.225, 1.62]);
+    const hood = this.deformable ? new MeshBatcher() : b;
+    hood.add(this.box(1.62, 0.08, 1.38, 0.035, 3), paint, [0, 1.14, 1.61], [0.018, 0, 0]);
+    hood.add(this.box(1.3, 0.04, 1.3, 0.02, 2), paint, [0, 1.18, 1.62], [0.018, 0, 0]);
+    hood.add(this.box(0.62, 0.07, 0.46, 0.03, 3), paint, [0, 1.22, 1.38], [0.03, 0, 0]);
+    hood.add(this.box(0.5, 0.04, 0.03), lib.trim, [0, 1.225, 1.62]);
+    if (this.deformable) {
+      this.root.add(this.panels.hood);
+      this.owned.push(...hood.build(this.panels.hood));
+    }
     // Windscreen washer jets and wiper arms.
     for (const side of [1, -1]) {
       b.add(this.box(0.03, 0.02, 0.03), lib.trim, [side * 0.25, 1.215, 1.0]);
@@ -418,11 +433,12 @@ export class VehicleVisual {
     for (let k = 0; k < 5; k++)
       b.add(this.box(0.96, 0.028, 0.03, 0.01), lib.metal, [0, 0.78 + k * 0.058, 2.335]);
     b.add(this.box(0.24, 0.05, 0.02, 0.01), lib.chrome, [0, 1.02, 2.34]);
-    b.add(this.box(1.98, 0.18, 0.18, 0.04), lib.trim, [0, 0.6, 2.36]);
+    const nose = this.deformable ? new MeshBatcher() : b;
+    nose.add(this.box(1.98, 0.18, 0.18, 0.04), lib.trim, [0, 0.6, 2.36]);
 
     // Tubular bull bar: centre hoop, wing hoops, uprights and driving lamps.
     const bar = 0.032;
-    b.addMatrix(
+    nose.addMatrix(
       this.tube(
         [
           [-0.46, 0.62, 2.48],
@@ -438,7 +454,7 @@ export class VehicleVisual {
       IDENTITY,
     );
     for (const side of [1, -1]) {
-      b.addMatrix(
+      nose.addMatrix(
         this.tube(
           [
             [side * 0.46, 1.0, 2.5],
@@ -451,10 +467,10 @@ export class VehicleVisual {
         lib.trim,
         IDENTITY,
       );
-      b.add(this.box(0.14, 0.12, 0.14, 0.02), lib.trim, [side * 0.46, 0.6, 2.45]);
-      b.add(this.box(0.1, 0.06, 0.12), lib.metal, [side * 0.55, 0.5, 2.43]);
+      nose.add(this.box(0.14, 0.12, 0.14, 0.02), lib.trim, [side * 0.46, 0.6, 2.45]);
+      nose.add(this.box(0.1, 0.06, 0.12), lib.metal, [side * 0.55, 0.5, 2.43]);
     }
-    b.addMatrix(
+    nose.addMatrix(
       this.tube(
         [
           [-0.46, 0.96, 2.5],
@@ -465,7 +481,7 @@ export class VehicleVisual {
       lib.trim,
       IDENTITY,
     );
-    b.addMatrix(
+    nose.addMatrix(
       this.tube(
         [
           [-0.46, 0.76, 2.5],
@@ -476,18 +492,22 @@ export class VehicleVisual {
       lib.trim,
       IDENTITY,
     );
-    b.add(this.box(0.92, 0.2, 0.01), lib.trim, [0, 0.66, 2.51]);
+    nose.add(this.box(0.92, 0.2, 0.01), lib.trim, [0, 0.66, 2.51]);
     // Front number plate on the bull bar's lower pan.
-    b.add(this.box(0.44, 0.11, 0.008), this.plate, [0, 0.67, 2.52]);
+    nose.add(this.box(0.44, 0.11, 0.008), this.plate, [0, 0.67, 2.52]);
     // Recovery points.
     for (const side of [1, -1])
-      b.add(
+      nose.add(
         this.tmp(new THREE.TorusGeometry(0.035, 0.012, 6, 12)),
         lib.metal,
         [side * 0.62, 0.52, 2.47],
         [Math.PI / 2, 0, 0],
       );
 
+    if (this.deformable) {
+      this.root.add(this.panels.nose);
+      this.owned.push(...nose.build(this.panels.nose));
+    }
     // Cab: floor, dash, console, seats, bulkhead, pillars, roof, windscreen.
     b.add(this.box(1.84, 0.06, 1.58), lib.interior, [0, 0.54, 0.14]);
     b.add(this.box(1.8, 0.24, 0.3, 0.06, 3), lib.interior, [0, 1.15, 0.78]);
@@ -715,10 +735,15 @@ export class VehicleVisual {
     b.add(this.box(1.24, 0.52, 1.62), lib.interior, [0, 0.84, -1.47]);
     b.add(this.box(1.9, 0.58, 0.06, 0.025), paint, [0, 0.835, -2.28]);
     b.add(this.box(0.18, 0.04, 0.03, 0.01), lib.trim, [0, 1.0, -2.32]);
-    b.add(this.box(1.98, 0.17, 0.16, 0.04), lib.trim, [0, 0.6, -2.35]);
-    b.add(this.box(0.1, 0.08, 0.24), lib.metal, [0, 0.55, -2.48]);
-    b.add(this.tmp(new THREE.SphereGeometry(0.04, 10, 8)), lib.metal, [0, 0.62, -2.58]);
-    b.add(this.box(0.44, 0.11, 0.008), this.plate, [-0.5, 0.6, -2.435], [0, Math.PI, 0]);
+    const tail = this.deformable ? new MeshBatcher() : b;
+    tail.add(this.box(1.98, 0.17, 0.16, 0.04), lib.trim, [0, 0.6, -2.35]);
+    tail.add(this.box(0.1, 0.08, 0.24), lib.metal, [0, 0.55, -2.48]);
+    tail.add(this.tmp(new THREE.SphereGeometry(0.04, 10, 8)), lib.metal, [0, 0.62, -2.58]);
+    tail.add(this.box(0.44, 0.11, 0.008), this.plate, [-0.5, 0.6, -2.435], [0, Math.PI, 0]);
+    if (this.deformable) {
+      this.root.add(this.panels.tail);
+      this.owned.push(...tail.build(this.panels.tail));
+    }
     for (const side of [1, -1]) {
       b.add(this.box(0.12, 0.34, 0.24, 0.02), this.canvas, [side * 0.57, 1.0, -2.44]);
       b.add(this.box(0.13, 0.04, 0.26, 0.01), lib.trim, [side * 0.57, 1.12, -2.44]);
@@ -731,18 +756,21 @@ export class VehicleVisual {
       b.add(this.box(1.98, 0.08, 1.72, 0.015), lib.metal, [0, 1.16, -1.5]);
       for (const side of [1, -1]) {
         b.add(this.box(0.04, 0.3, 1.7, 0.01), paint, [side * 0.97, 1.35, -1.5]);
-        for (const z of [-0.72, -1.5, -2.28]) b.add(this.box(0.06, 0.34, 0.05), lib.trim, [side * 0.975, 1.36, z]);
+        for (const z of [-0.72, -1.5, -2.28])
+          b.add(this.box(0.06, 0.34, 0.05), lib.trim, [side * 0.975, 1.36, z]);
       }
       b.add(this.box(1.96, 0.3, 0.04, 0.01), paint, [0, 1.35, -2.34]);
       b.add(this.box(1.96, 0.95, 0.05), lib.trim, [0, 1.66, -0.68]);
-      for (const x of [-0.6, -0.2, 0.2, 0.6]) b.add(this.box(0.03, 0.9, 0.03), lib.metal, [x, 1.66, -0.72]);
+      for (const x of [-0.6, -0.2, 0.2, 0.6])
+        b.add(this.box(0.03, 0.9, 0.03), lib.metal, [x, 1.66, -0.72]);
       b.add(this.box(0.62, 0.5, 0.56, 0.03, 2), lib.interior, [0.48, 1.45, -1.05]);
       b.add(this.box(0.55, 0.42, 0.5, 0.03, 2), lib.interior, [-0.5, 1.41, -1.15], [0, 0.12, 0]);
       b.add(this.box(1.5, 0.48, 0.8, 0.16, 4), this.canvas, [0, 1.44, -1.86]);
       for (const z of [-1.62, -2.1]) b.add(this.box(1.54, 0.02, 0.04), lib.seal, [0, 1.69, z]);
     } else if (this.variant.rear === "open") {
       // An open tub: a capping rail, a bench and a folded soft top over the tailgate.
-      for (const side of [1, -1]) b.add(this.box(0.08, 0.05, 1.68, 0.02), lib.trim, [side * 0.95, 1.15, -1.45]);
+      for (const side of [1, -1])
+        b.add(this.box(0.08, 0.05, 1.68, 0.02), lib.trim, [side * 0.95, 1.15, -1.45]);
       b.add(this.box(1.6, 0.12, 0.45, 0.04, 3), lib.upholstery, [0, 1.12, -1.25]);
       b.add(this.box(1.6, 0.42, 0.1, 0.04, 3), lib.upholstery, [0, 1.34, -1.48], [-0.1, 0, 0]);
       b.add(this.cylinder(0.13, 0.13, 1.7, 12), this.canvas, [0, 1.22, -2.12], [0, 0, Math.PI / 2]);
@@ -786,7 +814,7 @@ export class VehicleVisual {
     this.owned.push(...b.build(this.root));
 
     // Spare wheel on the tailgate, reusing the shared wheel meshes.
-    const { tyre, rim, holes } = buildWheelGeometries(s, lib);
+    const { tyre, rim, holes } = buildWheelGeometries(s, lib, this.deformable);
     const spare = new THREE.Group();
     spare.position.set(0, 1.08, -2.47);
     spare.rotation.y = Math.PI / 2; // rim face (+X) turned to face rearward (-Z)
@@ -909,7 +937,8 @@ export class VehicleVisual {
         );
         b.addMatrix(this.sideExtrusion(glass, -0.006, 0.012, 0), lib.glass, new THREE.Matrix4());
       }
-      if (this.stripe) b.add(this.box(0.01, 0.09, L - 0.04), this.stripe, [sign * (half + 0.006), 1.0, -L / 2]);
+      if (this.stripe)
+        b.add(this.box(0.01, 0.09, L - 0.04), this.stripe, [sign * (half + 0.006), 1.0, -L / 2]);
       // Handle, keyhole, rubbing strip, window seal and inner trim card.
       b.add(this.box(0.03, 0.04, 0.17, 0.012), lib.trim, [sign * (half + 0.014), 1.0, -L + 0.2]);
       b.add(this.box(0.02, 0.05, 0.02, 0.008), lib.chrome, [sign * (half + 0.012), 1.0, -L + 0.33]);
@@ -919,7 +948,8 @@ export class VehicleVisual {
         BELT_Y + 0.03,
         -L / 2 - 0.03,
       ]);
-      if (this.variant.roof !== "open") b.add(this.box(0.02, 0.5, 0.02), lib.seal, [0, 1.46, -0.03]);
+      if (this.variant.roof !== "open")
+        b.add(this.box(0.02, 0.5, 0.02), lib.seal, [0, 1.46, -0.03]);
       b.add(this.box(0.03, 0.48, L - 0.1, 0.012), lib.interior, [
         -sign * (half + 0.014),
         0.86,
@@ -955,7 +985,7 @@ export class VehicleVisual {
 
   private buildWheels(): void {
     const s = this.spec;
-    const { tyre, rim, holes } = buildWheelGeometries(s, this.lib);
+    const { tyre, rim, holes } = buildWheelGeometries(s, this.lib, this.deformable);
     const positions: [number, number][] = [
       [s.track / 2, s.frontAxle],
       [-s.track / 2, s.frontAxle],

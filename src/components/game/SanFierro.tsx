@@ -1,3 +1,4 @@
+import { PROVING_HREF } from "@/lib/chapters";
 import { useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 import { Canvas, useFrame } from "@react-three/fiber";
 import * as THREE from "three";
@@ -223,6 +224,7 @@ export function SanFierro() {
         <h1 className="text-lg font-bold">The CERTAIN case</h1>
         <a href={CITY_CAMPAIGN_HREF} className="pointer-events-auto mr-2 mt-1 inline-block rounded bg-amber-200 px-3 py-2 text-xs font-bold text-black">Play Christopher&apos;s San Fierro story</a>
         <a href={DAILY_BREAD_HREF} className="pointer-events-auto mt-1 inline-block rounded bg-teal-300 px-3 py-2 text-xs font-bold text-black">Play Daily Bread</a>
+        <a href={PROVING_HREF} className="pointer-events-auto mr-2 mt-1 inline-block rounded bg-white px-3 py-2 text-xs font-bold text-black">Proving Ground · Bayview →</a>
         <p className="text-xs text-white/80" role="status">{message}</p>
         <p className="mt-2 text-xs text-amber-200">Evidence {campaign.collected.length}/3 · {campaign.verdict ? "Case closed" : ready ? "Return to HQ (teal)" : "Visit amber markers"}</p>
         {!storageOK && <p className="text-xs text-red-200">Browser storage unavailable; progress is temporary.</p>}

@@ -33,3 +33,8 @@ dist-ssr
 
 # After Hours browser verification screenshots
 .verify-shots
+
+# Native authoring and UE plugin build caches
+native/CoastRoad/.godot/
+native/CoastPursuit/Binaries/
+native/CoastPursuit/Intermediate/

@@ -28,6 +28,7 @@ export interface VehicleDeps {
   events: EventBus<GameEvents>;
   /** Null for headless simulation (tests); visuals are then skipped. */
   materials: VehicleMaterialLibrary | null;
+  deformable?: boolean;
 }
 
 /**
@@ -69,7 +70,7 @@ export class Vehicle {
       this,
       variant.callsign,
     );
-    this.visual = deps.materials ? new VehicleVisual(spec, variant, deps.materials) : null;
+    this.visual = deps.materials ? new VehicleVisual(spec, variant, deps.materials, deps.deformable) : null;
     this.frame = this.visual ? this.visual.root : new THREE.Object3D();
     this.frame.rotation.order = "YXZ";
     this.collider = createBox({
@@ -143,6 +144,10 @@ export class Vehicle {
 
   private syncCollider(): void {
     const box = this.physics.footprint(this.footprintBox);
+    if (this.deps.deformable) {
+      this.collider.hx = box.hx;
+      this.collider.hz = box.hz;
+    }
     setBoxPose(this.collider, box.x, box.z, this.physics.yaw);
     this.collider.y0 = this.physics.y + this.spec.collider.clearance;
     this.collider.y1 = this.physics.y + this.spec.collider.height;
