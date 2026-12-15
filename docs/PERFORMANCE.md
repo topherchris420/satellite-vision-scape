@@ -61,3 +61,7 @@ The speedup was checked against the original from identical cameras, on Low and 
 - **Pressing Race stalls for about a second** (1.0–1.05 s, then a few of 100–400 ms), because the scenario builds and its programs compile on first use. The simulation clock uses clamped steps, so this does not cost race time.
 - **The 1–2 s main-thread stalls during loading** come from terrain generation: `proceduralTerrainHeight` and `hash` in `src/lib/terrain.ts`, `buildGroundGeometry` in `Terrain.tsx`, `getTerrainGrid` in `mesh-grid.ts`, and WebGL context creation at about 1.3 s. Moving terrain to a worker is the obvious next step and has not been done.
 - **The first download is about 11 MB served locally**, of which JavaScript and CSS are 2.6 MB before compression.
+
+## San Fierro Proving Ground
+
+The separate Bayview district has [its own frame budget, raw samples and reproduction steps](PROVING_GROUND.md#frame-budget-and-evidence). Those figures were measured in Chromium under SwiftShader and should be kept separate from the laptop measurements above.

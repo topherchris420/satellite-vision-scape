@@ -1,3 +1,4 @@
+import { PROVING_HREF } from "@/lib/chapters";
 import { useState, type ReactNode } from "react";
 import { ChevronDown, Compass, Flag, Footprints, MoonStar } from "lucide-react";
 import { createRaceTarget } from "@/game/freeroam/RaceTracker";
@@ -136,6 +137,9 @@ export function Landing({
       </div>
 
 
+      <a href={PROVING_HREF} className="mt-3 flex items-center justify-between rounded-xl border border-amber-300/30 bg-amber-300/10 px-4 py-3 text-xs text-amber-100 hover:bg-amber-300/20">
+        <strong>Proving Ground</strong> San Fierro · Coastal drive, crash tests &amp; pursuit →
+      </a>
       <details className="group mt-4" open={openMore}>
         <summary className="flex cursor-pointer list-none items-center gap-1.5 text-[10px] font-bold uppercase tracking-[.16em] text-white/55 transition hover:text-white [&::-webkit-details-marker]:hidden">
           <ChevronDown size={12} className="transition group-open:rotate-180" /> More ways to play: all challenges, let Jev

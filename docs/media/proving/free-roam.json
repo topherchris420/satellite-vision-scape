@@ -1,0 +1,563 @@
+{
+  "meta": {
+    "scenario": "free-roam",
+    "version": "156.0.8078.79",
+    "viewport": {
+      "width": 960,
+      "height": 540
+    },
+    "renderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+    "buffer": [
+      800,
+      450
+    ],
+    "fps": 7.314291381533272,
+    "p50": 133.3000000000029,
+    "p95": 166.70000000000073,
+    "p99": 183.40000000000146,
+    "physics50": 0.39999999990686774,
+    "physics95": 0.8000000000465661
+  },
+  "frames": [
+    {
+      "now": 18119.5,
+      "cost": 1,
+      "steps": 12,
+      "calls": 159,
+      "triangles": 94484,
+      "geometries": 157,
+      "textures": 14
+    },
+    {
+      "now": 18269.5,
+      "cost": 2.300000000046566,
+      "steps": 12,
+      "calls": 159,
+      "triangles": 94484,
+      "geometries": 157,
+      "textures": 14
+    },
+    {
+      "now": 18402.9,
+      "cost": 0.39999999990686774,
+      "steps": 12,
+      "calls": 159,
+      "triangles": 94484,
+      "geometries": 157,
+      "textures": 14
+    },
+    {
+      "now": 18502.9,
+      "cost": 0.4000000001396984,
+      "steps": 12,
+      "calls": 159,
+      "triangles": 94484,
+      "geometries": 157,
+      "textures": 14
+    },
+    {
+      "now": 18652.8,
+      "cost": 0.39999999990686774,
+      "steps": 12,
+      "calls": 159,
+      "triangles": 94484,
+      "geometries": 157,
+      "textures": 14
+    },
+    {
+      "now": 18786.2,
+      "cost": 0.5999999998603016,
+      "steps": 12,
+      "calls": 159,
+      "triangles": 94484,
+      "geometries": 157,
+      "textures": 14
+    },
+    {
+      "now": 18902.8,
+      "cost": 0.30000000004656613,
+      "steps": 12,
+      "calls": 159,
+      "triangles": 94484,
+      "geometries": 157,
+      "textures": 14
+    },
+    {
+      "now": 19019.5,
+      "cost": 0.30000000004656613,
+      "steps": 12,
+      "calls": 158,
+      "triangles": 94084,
+      "geometries": 157,
+      "textures": 14
+    },
+    {
+      "now": 19169.5,
+      "cost": 0.39999999990686774,
+      "steps": 12,
+      "calls": 158,
+      "triangles": 94084,
+      "geometries": 157,
+      "textures": 14
+    },
+    {
+      "now": 19302.8,
+      "cost": 0.39999999990686774,
+      "steps": 12,
+      "calls": 157,
+      "triangles": 94072,
+      "geometries": 157,
+      "textures": 14
+    },
+    {
+      "now": 19419.4,
+      "cost": 0.5,
+      "steps": 12,
+      "calls": 156,
+      "triangles": 93960,
+      "geometries": 157,
+      "textures": 14
+    },
+    {
+      "now": 19586.1,
+      "cost": 0.6999999999534339,
+      "steps": 12,
+      "calls": 156,
+      "triangles": 93960,
+      "geometries": 157,
+      "textures": 14
+    },
+    {
+      "now": 19719.4,
+      "cost": 0.39999999990686774,
+      "steps": 12,
+      "calls": 156,
+      "triangles": 93960,
+      "geometries": 157,
+      "textures": 14
+    },
+    {
+      "now": 19869.5,
+      "cost": 0.4000000001396984,
+      "steps": 12,
+      "calls": 156,
+      "triangles": 93960,
+      "geometries": 157,
+      "textures": 14
+    },
+    {
+      "now": 19986.1,
+      "cost": 0.5,
+      "steps": 12,
+      "calls": 157,
+      "triangles": 95020,
+      "geometries": 157,
+      "textures": 14
+    },
+    {
+      "now": 20119.4,
+      "cost": 0.39999999990686774,
+      "steps": 12,
+      "calls": 156,
+      "triangles": 95008,
+      "geometries": 157,
+      "textures": 14
+    },
+    {
+      "now": 20286.1,
+      "cost": 0.30000000004656613,
+      "steps": 12,
+      "calls": 155,
+      "triangles": 95048,
+      "geometries": 157,
+      "textures": 14
+    },
+    {
+      "now": 20419.4,
+      "cost": 0.5,
+      "steps": 12,
+      "calls": 156,
+      "triangles": 94176,
+      "geometries": 157,
+      "textures": 14
+    },
+    {
+      "now": 20569.4,
+      "cost": 0.39999999990686774,
+      "steps": 12,
+      "calls": 156,
+      "triangles": 92488,
+      "geometries": 157,
+      "textures": 14
+    },
+    {
+      "now": 20702.8,
+      "cost": 0.39999999990686774,
+      "steps": 12,
+      "calls": 156,
+      "triangles": 92488,
+      "geometries": 157,
+      "textures": 14
+    },
+    {
+      "now": 20819.4,
+      "cost": 0.4000000001396984,
+      "steps": 12,
+      "calls": 154,
+      "triangles": 91308,
+      "geometries": 157,
+      "textures": 14
+    },
+    {
+      "now": 20969.4,
+      "cost": 0.39999999990686774,
+      "steps": 12,
+      "calls": 153,
+      "triangles": 89508,
+      "geometries": 157,
+      "textures": 14
+    },
+    {
+      "now": 21102.7,
+      "cost": 0.30000000004656613,
+      "steps": 12,
+      "calls": 153,
+      "triangles": 89508,
+      "geometries": 157,
+      "textures": 14
+    },
+    {
+      "now": 21252.8,
+      "cost": 0.4000000001396984,
+      "steps": 12,
+      "calls": 153,
+      "triangles": 89508,
+      "geometries": 157,
+      "textures": 14
+    },
+    {
+      "now": 21369.4,
+      "cost": 0.30000000004656613,
+      "steps": 12,
+      "calls": 153,
+      "triangles": 89508,
+      "geometries": 157,
+      "textures": 14
+    },
+    {
+      "now": 21486,
+      "cost": 0.2999999998137355,
+      "steps": 12,
+      "calls": 154,
+      "triangles": 89510,
+      "geometries": 158,
+      "textures": 15
+    },
+    {
+      "now": 21619.4,
+      "cost": 0.4000000001396984,
+      "steps": 12,
+      "calls": 154,
+      "triangles": 89510,
+      "geometries": 158,
+      "textures": 15
+    },
+    {
+      "now": 21752.7,
+      "cost": 0.30000000004656613,
+      "steps": 12,
+      "calls": 154,
+      "triangles": 89510,
+      "geometries": 158,
+      "textures": 15
+    },
+    {
+      "now": 21886,
+      "cost": 0.5,
+      "steps": 12,
+      "calls": 154,
+      "triangles": 89510,
+      "geometries": 158,
+      "textures": 15
+    },
+    {
+      "now": 22002.7,
+      "cost": 0.4000000001396984,
+      "steps": 12,
+      "calls": 154,
+      "triangles": 89510,
+      "geometries": 158,
+      "textures": 15
+    },
+    {
+      "now": 22119.4,
+      "cost": 0.2999999998137355,
+      "steps": 12,
+      "calls": 154,
+      "triangles": 89510,
+      "geometries": 158,
+      "textures": 15
+    },
+    {
+      "now": 22252.7,
+      "cost": 1.5,
+      "steps": 12,
+      "calls": 154,
+      "triangles": 89510,
+      "geometries": 158,
+      "textures": 15
+    },
+    {
+      "now": 22369.3,
+      "cost": 0.4000000001396984,
+      "steps": 12,
+      "calls": 156,
+      "triangles": 90246,
+      "geometries": 158,
+      "textures": 15
+    },
+    {
+      "now": 22519.3,
+      "cost": 0.30000000004656613,
+      "steps": 12,
+      "calls": 157,
+      "triangles": 90638,
+      "geometries": 158,
+      "textures": 15
+    },
+    {
+      "now": 22686,
+      "cost": 0.2999999998137355,
+      "steps": 12,
+      "calls": 156,
+      "triangles": 90606,
+      "geometries": 158,
+      "textures": 15
+    },
+    {
+      "now": 22869.4,
+      "cost": 0.39999999990686774,
+      "steps": 12,
+      "calls": 156,
+      "triangles": 90606,
+      "geometries": 158,
+      "textures": 15
+    },
+    {
+      "now": 23002.7,
+      "cost": 0.30000000004656613,
+      "steps": 12,
+      "calls": 155,
+      "triangles": 89358,
+      "geometries": 158,
+      "textures": 15
+    },
+    {
+      "now": 23119.3,
+      "cost": 0.39999999990686774,
+      "steps": 12,
+      "calls": 155,
+      "triangles": 89358,
+      "geometries": 158,
+      "textures": 15
+    },
+    {
+      "now": 23285.9,
+      "cost": 0.39999999990686774,
+      "steps": 12,
+      "calls": 156,
+      "triangles": 89422,
+      "geometries": 158,
+      "textures": 15
+    },
+    {
+      "now": 23419.3,
+      "cost": 0.30000000004656613,
+      "steps": 12,
+      "calls": 157,
+      "triangles": 89486,
+      "geometries": 158,
+      "textures": 15
+    },
+    {
+      "now": 23569.3,
+      "cost": 0.6000000000931323,
+      "steps": 12,
+      "calls": 158,
+      "triangles": 89550,
+      "geometries": 158,
+      "textures": 15
+    },
+    {
+      "now": 23719.3,
+      "cost": 0.4000000001396984,
+      "steps": 12,
+      "calls": 161,
+      "triangles": 89680,
+      "geometries": 160,
+      "textures": 16
+    },
+    {
+      "now": 23885.9,
+      "cost": 0.5,
+      "steps": 12,
+      "calls": 161,
+      "triangles": 89680,
+      "geometries": 160,
+      "textures": 16
+    },
+    {
+      "now": 24019.3,
+      "cost": 0.30000000004656613,
+      "steps": 12,
+      "calls": 161,
+      "triangles": 89680,
+      "geometries": 160,
+      "textures": 16
+    },
+    {
+      "now": 24152.6,
+      "cost": 0.4000000001396984,
+      "steps": 12,
+      "calls": 160,
+      "triangles": 89536,
+      "geometries": 160,
+      "textures": 16
+    },
+    {
+      "now": 24285.9,
+      "cost": 0.20000000018626451,
+      "steps": 12,
+      "calls": 160,
+      "triangles": 89536,
+      "geometries": 160,
+      "textures": 16
+    },
+    {
+      "now": 24419.3,
+      "cost": 0.30000000004656613,
+      "steps": 12,
+      "calls": 158,
+      "triangles": 89294,
+      "geometries": 160,
+      "textures": 16
+    },
+    {
+      "now": 24552.6,
+      "cost": 0.6000000000931323,
+      "steps": 12,
+      "calls": 159,
+      "triangles": 90764,
+      "geometries": 160,
+      "textures": 16
+    },
+    {
+      "now": 24669.3,
+      "cost": 0.30000000004656613,
+      "steps": 12,
+      "calls": 159,
+      "triangles": 90764,
+      "geometries": 160,
+      "textures": 16
+    },
+    {
+      "now": 24786,
+      "cost": 0.39999999990686774,
+      "steps": 12,
+      "calls": 159,
+      "triangles": 94602,
+      "geometries": 160,
+      "textures": 16
+    },
+    {
+      "now": 24919.3,
+      "cost": 0.30000000004656613,
+      "steps": 12,
+      "calls": 159,
+      "triangles": 94602,
+      "geometries": 160,
+      "textures": 16
+    },
+    {
+      "now": 25035.9,
+      "cost": 0.30000000004656613,
+      "steps": 12,
+      "calls": 160,
+      "triangles": 94626,
+      "geometries": 160,
+      "textures": 16
+    },
+    {
+      "now": 25169.2,
+      "cost": 0.6000000000931323,
+      "steps": 12,
+      "calls": 160,
+      "triangles": 94626,
+      "geometries": 160,
+      "textures": 16
+    },
+    {
+      "now": 25319.2,
+      "cost": 0.19999999995343387,
+      "steps": 12,
+      "calls": 161,
+      "triangles": 95166,
+      "geometries": 160,
+      "textures": 16
+    },
+    {
+      "now": 25452.5,
+      "cost": 0.19999999995343387,
+      "steps": 12,
+      "calls": 162,
+      "triangles": 95268,
+      "geometries": 161,
+      "textures": 16
+    },
+    {
+      "now": 25619.2,
+      "cost": 0.5,
+      "steps": 12,
+      "calls": 162,
+      "triangles": 95268,
+      "geometries": 161,
+      "textures": 16
+    },
+    {
+      "now": 25785.9,
+      "cost": 0.30000000004656613,
+      "steps": 12,
+      "calls": 163,
+      "triangles": 95332,
+      "geometries": 162,
+      "textures": 16
+    },
+    {
+      "now": 25919.2,
+      "cost": 0.8000000000465661,
+      "steps": 12,
+      "calls": 163,
+      "triangles": 95332,
+      "geometries": 162,
+      "textures": 16
+    },
+    {
+      "now": 26052.6,
+      "cost": 0.2999999998137355,
+      "steps": 12,
+      "calls": 163,
+      "triangles": 94396,
+      "geometries": 163,
+      "textures": 16
+    },
+    {
+      "now": 26185.9,
+      "cost": 0.19999999995343387,
+      "steps": 12,
+      "calls": 161,
+      "triangles": 93562,
+      "geometries": 164,
+      "textures": 16
+    }
+  ]
+}

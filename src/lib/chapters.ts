@@ -16,3 +16,5 @@ export const CITY_BRIEFING_HREF = "/?briefing=san-fierro";
 /** `?streets=quiet` plays San Fierro's original empty street (scripted playtests, slow devices). */
 export const quietStreets = () =>
   typeof window !== "undefined" && new URLSearchParams(window.location.search).get("streets") === "quiet";
+
+export const PROVING_HREF = "/?chapter=san-fierro&mode=proving-ground";

@@ -55,6 +55,13 @@ const MAX_CONTACTS = 8;
  * include rotational inertia, so glancing hits spin the vehicle.
  */
 export class VehiclePhysics {
+  /** Optional proving-ground response. Legacy recordings never install this. */
+  dynamics?: {
+    grip: number[];
+    sag: number[];
+    contact: (contact: Contact, closing: number, other: VehiclePhysics | null) => number;
+    landing: (speed: number) => void;
+  };
   // Planar state.
   x = 0;
   z = 0;
@@ -188,7 +195,7 @@ export class VehiclePhysics {
       const wx = this.x + lx * c + lz * s;
       const wz = this.z - lx * s + lz * c;
       this.ground.sample(wx, wz, this.sample);
-      this.groundHeights[i] = this.sample.height;
+      this.groundHeights[i] = this.sample.height - (this.dynamics?.sag[i] ?? 0);
       this.wheelSurface[i] = this.sample.kind;
     }
     const [fl, fr, rl, rr] = this.groundHeights;
@@ -210,7 +217,9 @@ export class VehiclePhysics {
     const m = spec.mass;
 
     this.sampleGround();
-    const groundVy = (this.groundY - this.prevGroundY) / dt;
+    const rawVy = (this.groundY - this.prevGroundY) / dt;
+    const groundVy = this.dynamics ? clamp(rawVy, -3, 12) : rawVy;
+    const landingSpeed = groundVy - this.vy;
     const groundPitchRate = (this.groundPitch - this.prevGroundPitch) / dt;
     const groundRollRate = (this.groundRoll - this.prevGroundRoll) / dt;
     this.prevGroundY = this.groundY;
@@ -242,6 +251,8 @@ export class VehiclePhysics {
         vehicleId: this.id,
       });
     }
+    if (wasContact < 0.05 && this.contact >= 0.05 && landingSpeed > 4)
+      this.dynamics?.landing(landingSpeed);
     const c = this.contact;
 
     // --- Local frame ------------------------------------------------------
@@ -268,12 +279,12 @@ export class VehiclePhysics {
     const nFront = Math.max(0.15 * m * g, (m * g * b) / L - transfer);
     const nRear = Math.max(0.15 * m * g, (m * g * a) / L + transfer);
     const muFront =
-      (SURFACE_PROPERTIES[this.wheelSurface[0]].grip +
-        SURFACE_PROPERTIES[this.wheelSurface[1]].grip) /
+      (SURFACE_PROPERTIES[this.wheelSurface[0]].grip * (this.dynamics?.grip[0] ?? 1) +
+        SURFACE_PROPERTIES[this.wheelSurface[1]].grip * (this.dynamics?.grip[1] ?? 1)) /
       2;
     const muRear =
-      (SURFACE_PROPERTIES[this.wheelSurface[2]].grip +
-        SURFACE_PROPERTIES[this.wheelSurface[3]].grip) /
+      (SURFACE_PROPERTIES[this.wheelSurface[2]].grip * (this.dynamics?.grip[2] ?? 1) +
+        SURFACE_PROPERTIES[this.wheelSurface[3]].grip * (this.dynamics?.grip[3] ?? 1)) /
       2;
     const rolling =
       (SURFACE_PROPERTIES[this.wheelSurface[0]].rolling +
@@ -478,9 +489,14 @@ export class VehiclePhysics {
       if (n === 0) return;
       for (let i = 0; i < n; i++) {
         const k = this.contacts[i];
+        if (this.dynamics) {
+          // Breakaway scenery must release before positional correction.
+          this.applyContactImpulse(k);
+          if (!k.collider?.enabled) continue;
+        }
         this.x += k.nx * k.depth;
         this.z += k.nz * k.depth;
-        this.applyContactImpulse(k);
+        if (!this.dynamics) this.applyContactImpulse(k);
       }
     }
   }
@@ -488,6 +504,18 @@ export class VehiclePhysics {
   private applyContactImpulse(k: Contact): void {
     const m = this.spec.mass;
     const I = this.spec.yawInertia;
+    if (this.dynamics) {
+      // Aligned boxes can return the midpoint of an entire wall. Restrict the
+      // contact to the incident patch, including narrow offset barriers.
+      const c = Math.cos(this.yaw),
+        s = Math.sin(this.yaw);
+      const x = k.px - this.x,
+        z = k.pz - this.z;
+      const localX = clamp(x * c - z * s, -this.box.hx, this.box.hx);
+      const localZ = clamp(x * s + z * c, -this.box.hz, this.box.hz);
+      k.px = this.x + c * localX + s * localZ;
+      k.pz = this.z - s * localX + c * localZ;
+    }
     const rx = k.px - this.x;
     const rz = k.pz - this.z;
     // Velocity of the contact point: v + ω × r with ω about +Y.
@@ -511,7 +539,8 @@ export class VehiclePhysics {
     const arm = rz * k.nx - rx * k.nz;
     const otherArm = orz * k.nx - orx * k.nz;
     const denom = 1 / m + (arm * arm) / I + invOther + otherArm * otherArm * invOtherI;
-    const j = (-(1 + RESTITUTION) * vn) / denom;
+    const response = this.dynamics?.contact(k, -vn, other) ?? 1 + RESTITUTION;
+    const j = (-response * vn) / denom;
     this.vx += (j * k.nx) / m;
     this.vz += (j * k.nz) / m;
     this.yawRate += (j * arm) / I;
@@ -521,7 +550,11 @@ export class VehiclePhysics {
     const tz = k.nx;
     const vt = vpx * tx + vpz * tz;
     const tArm = rz * tx - rx * tz;
-    const tDenom = 1 / m + (tArm * tArm) / I;
+    const otherTArm = orz * tx - orx * tz;
+    const tDenom =
+      1 / m +
+      (tArm * tArm) / I +
+      (this.dynamics ? invOther + otherTArm * otherTArm * invOtherI : 0);
     const jt = clamp(-vt / tDenom, -CONTACT_FRICTION * j, CONTACT_FRICTION * j);
     this.vx += (jt * tx) / m;
     this.vz += (jt * tz) / m;
@@ -531,6 +564,11 @@ export class VehiclePhysics {
       other.vx -= j * k.nx * invOther;
       other.vz -= j * k.nz * invOther;
       other.yawRate -= j * otherArm * invOtherI;
+      if (this.dynamics) {
+        other.vx -= jt * tx * invOther;
+        other.vz -= jt * tz * invOther;
+        other.yawRate -= jt * otherTArm * invOtherI;
+      }
       other.wake();
     }
     if (-vn > 1.2) {

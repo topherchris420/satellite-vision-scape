@@ -1,0 +1,9 @@
+{
+  "FileVersion": 3,
+  "Version": 1,
+  "VersionName": "1.0",
+  "FriendlyName": "Coast Pursuit",
+  "Description": "Target selection for San Fierro pursuit drivers",
+  "Category": "Gameplay",
+  "Modules": [{ "Name": "CoastPursuit", "Type": "Runtime", "LoadingPhase": "Default" }]
+}

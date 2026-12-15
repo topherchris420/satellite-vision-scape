@@ -3,6 +3,8 @@ import { SanFierro } from "@/components/game/SanFierro";
 import { createFileRoute, useLocation } from "@tanstack/react-router";
 import { SiteScene } from "@/components/site/SiteScene";
 
+const ProvingGround = lazy(() => import("@/components/game/ProvingGround"));
+
 const BakeryCity = lazy(() => import("@/components/game/BakeryCity").then(m => ({ default: m.BakeryCity })));
 
 const CityCampaign = lazy(() => import("@/components/game/CityCampaign").then(m => ({ default: m.CityCampaign })));
@@ -35,6 +37,8 @@ function Index() {
   const sanFierro = params.get("chapter") === "san-fierro";
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
+  if (sanFierro && mounted && params.get("mode") === "proving-ground")
+    return <Suspense fallback={<main>Opening the Bayview proving ground…</main>}><ProvingGround /></Suspense>;
   if (sanFierro && mounted && params.get("mission") === "bakery")
     return <Suspense fallback={<main>Opening the waterfront...</main>}><BakeryCity /></Suspense>;
   if (sanFierro && mounted && params.get("story") === "full")
