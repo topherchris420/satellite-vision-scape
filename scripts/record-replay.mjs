@@ -60,8 +60,11 @@ if (times.length === 0 || TO - times[times.length - 1] > 1e-6) times.push(TO);
 const frameCount = times.length;
 
 const browser = await chromium.launch({
-  // As in capture-readme-shots.mjs: CHROMIUM_PATH=/opt/pw-browsers/chromium
-  // stands in when the local Playwright's own browser is not downloaded.
+  // CHROMIUM_PATH overrides the browser, as in capture-readme-shots.mjs, but a
+  // trace replays exactly only in the Chromium it was recorded in: V8's
+  // Math.sin, atan2, exp and the like differ in the last bit between versions.
+  // The committed traces were recorded in Playwright 1.56.1's own build
+  // (`npx playwright install chromium`); a newer browser drifts and the HUD says so.
   ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {}),
   args: [
     "--use-gl=angle",
