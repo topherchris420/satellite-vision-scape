@@ -60,6 +60,9 @@ if (times.length === 0 || TO - times[times.length - 1] > 1e-6) times.push(TO);
 const frameCount = times.length;
 
 const browser = await chromium.launch({
+  // As in capture-readme-shots.mjs: CHROMIUM_PATH=/opt/pw-browsers/chromium
+  // stands in when the local Playwright's own browser is not downloaded.
+  ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {}),
   args: [
     "--use-gl=angle",
     "--use-angle=swiftshader",

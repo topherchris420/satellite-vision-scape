@@ -46,6 +46,9 @@ const log = (m) => console.log(`[${((Date.now() - t0) / 1000).toFixed(0).padStar
 const errors = [];
 
 const browser = await chromium.launch({
+  // As in capture-readme-shots.mjs: CHROMIUM_PATH=/opt/pw-browsers/chromium
+  // stands in when the local Playwright's own browser is not downloaded.
+  ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {}),
   args: [
     "--use-gl=angle",
     "--use-angle=swiftshader",

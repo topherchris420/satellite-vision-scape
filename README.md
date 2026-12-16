@@ -49,6 +49,8 @@ There are two ways into **99.9% SURE**. [Open Pine Gap in a browser](https://geo
 
 Choose **Proving Ground** on the landing card or at Bayview in the city menu. Drive the 3.87 km headland circuit, evade two patrols or take the test wagon straight to a crash exercise. Try **Crash tests → Crash Wall**, hold W, press I to inspect the frame, then R to recover. [Controls, physics and measurements](docs/PROVING_GROUND.md) · [Crash recording](docs/media/proving/crash.mp4?raw=true)
 
+<a href="docs/media/proving/crash.mp4?raw=true"><img src="docs/media/proving/crash.gif" alt="Proving Ground crash test: the test wagon drives along the headland bridge into the Crash Wall, catches fire, and the inspection view shows its deformed frame" width="100%" /></a>
+
 **Browser edition.** [**Play Christopher’s San Fierro story**](https://geotwn.vercel.app/?chapter=san-fierro&story=full). Take on five connected missions and eight Vers3Dynamics research assignments, then carry your decisions into Pine Gap. The full story needs writable browser storage for its checkpoints. See the [campaign guide](docs/CAMPAIGN_BRIDGE.md) for the handoff.
 
 ![Browser gameplay: Christopher frames a tai chi class beside its community noticeboard, with the framing meter and field radar still visible](docs/media/screens/san-fierro-courtyard.jpg)

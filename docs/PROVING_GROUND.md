@@ -56,7 +56,7 @@ The body contact shape is a yawed box with vertical bounds and shortening front 
 
 ## Validation
 
-The tested code revision is `1d3f9a3` on base `2c560fb`. The preview uses the production Node build. Screens and footage come from the running browser game. [Play the 10.5-second crash capture](media/proving/crash.mp4?raw=true). It samples the WebGL canvas once per 12 simulation ticks, then plays the 105 frames at 10 FPS. Audio and the separate DOM instruments are omitted from the clip. Browser screenshots include both the scene and HUD.
+The tested code revision is `1d3f9a3` on base `2c560fb`. The preview uses the production Node build. Screens and footage come from the running browser game. [Play the 10.5-second crash capture](media/proving/crash.mp4?raw=true). The README shows the same clip as a 640 px, 8 FPS GIF ([`crash.gif`](media/proving/crash.gif)). It samples the WebGL canvas once per 12 simulation ticks, then plays the 105 frames at 10 FPS. Audio and the separate DOM instruments are omitted from the clip. Browser screenshots include both the scene and HUD.
 
 | Approach | Inspection | Recovery |
 | --- | --- | --- |
@@ -98,6 +98,8 @@ node scripts/check-proving-ground.mjs
 node scripts/check-proving-ground.mjs --touch
 node scripts/check-proving-ground.mjs --record
 ffmpeg -framerate 10 -i .verify-shots/proving/frame%03d.jpg -c:v libx264 -crf 18 -pix_fmt yuv420p -movflags +faststart crash.mp4
+ffmpeg -i crash.mp4 -vf "fps=8,scale=640:-1:flags=lanczos,palettegen=max_colors=96:stats_mode=diff" palette.png
+ffmpeg -i crash.mp4 -i palette.png -lavfi "fps=8,scale=640:-1:flags=lanczos[x];[x][1:v]paletteuse=dither=bayer:bayer_scale=5:diff_mode=rectangle" crash.gif
 ```
 
 ## Frame budget and evidence
