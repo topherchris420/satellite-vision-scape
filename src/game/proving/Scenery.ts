@@ -1,5 +1,6 @@
 import * as T from "three";
 import { SECTIONS, point, RAMPS, rampY, type Course, type Obstacle } from "./Course";
+import { courseRibbonTile, ribbonGeometry } from "./Ribbon";
 
 function canvasMap(w: number, h: number, paint: (g: CanvasRenderingContext2D) => void) {
   const canvas = document.createElement("canvas");
@@ -189,49 +190,24 @@ export class Scenery {
       stamp(tree, tint, x, y + h * 0.53, z, h * 0.4, h * 0.68, h * 0.4, i);
       stamp(tree, tint, x, y + h * 0.78, z, h * 0.3, h * 0.56, h * 0.3, i + 0.52);
     }
-    const ribbon = (verts: Row[], uv: number[], material: T.Material) => {
-      const g = new T.BufferGeometry();
-      g.setAttribute("position", new T.Float32BufferAttribute(verts.flat(), 3));
-      g.setAttribute("uv", new T.Float32BufferAttribute(uv, 2));
-      const idx: number[] = [];
-      for (let i = 2; i < verts.length; i += 2) idx.push(i - 2, i - 1, i, i, i - 1, i + 1);
-      g.setIndex(idx);
-      g.computeVertexNormals();
+    const addRibbon = (g: T.BufferGeometry, material: T.Material) => {
       const mesh = new T.Mesh(g, material);
       mesh.receiveShadow = true;
       root.add(mesh);
     };
+    const ribbon = (verts: Row[], uv: number[], material: T.Material) =>
+      addRibbon(ribbonGeometry(verts, uv), material);
     const bank = new T.MeshLambertMaterial({
       color: "#948466",
       flatShading: true,
       side: T.DoubleSide,
     });
-    for (const [lo, hi, material] of [
-      [-4.35, 4.35, pavement],
-      [-8, -4.35, bank],
-      [4.35, 8, bank],
-      [-25, -8, bank],
-      [8, 25, bank],
-    ] as const) {
-      for (let start = 0; start < SECTIONS.length; start += 32) {
-        const verts: Row[] = [],
-          uv: number[] = [];
-        for (let i = start; i <= Math.min(SECTIONS.length, start + 32); i++) {
-          const prev = SECTIONS[(i + SECTIONS.length - 1) % SECTIONS.length],
-            r = SECTIONS[i % SECTIONS.length];
-          const sin = (prev.sin + r.sin) / 2,
-            cos = (prev.cos + r.cos) / 2;
-          for (const x of [lo, hi]) {
-            verts.push([
-              r.x + cos * x,
-              r.y - 0.75 * Math.max(0, Math.abs(x) - 8) - (material === bank ? 0.018 : 0),
-              r.z - sin * x,
-            ]);
-            uv.push((x - lo) / 8.7, i * 0.65);
-          }
-        }
-        ribbon(verts, uv, material);
-      }
+    // Keep the original 32-segment culling granularity along the route.
+    // Only the four same-material static bank strips share a draw call.
+    for (let start = 0; start < SECTIONS.length; start += 32) {
+      const tile = courseRibbonTile(start);
+      addRibbon(tile.road, pavement);
+      for (const g of tile.banks) addRibbon(g, bank);
     }
     SECTIONS.forEach((r, i) => {
       const paint = (x: number, color: string, width: number, length = 6.08) => {

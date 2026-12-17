@@ -437,9 +437,11 @@ export class Runtime {
     if (this.menu && !this.snap) return;
     const run = this.run,
       a = run.player;
+    const measure = this.canvas.hasAttribute("data-measure");
     const start = performance.now();
     const alpha = this.menu ? 1 : run.advance(dt);
-    const cost = performance.now() - start;
+    const physicsEnd = performance.now();
+    const cost = physicsEnd - start;
     this.clock += this.menu ? dt : run.elapsed;
     if (this.notice && this.clock > this.noteTime) this.notice = "";
     let count = 0;
@@ -483,7 +485,9 @@ export class Runtime {
         );
     }
     this.stains.count = count;
-    this.stains.instanceMatrix.needsUpdate = true;
+    // Zero instances cannot display stale matrices. Do not upload an empty
+    // stain pool on every normal driving frame.
+    if (count > 0) this.stains.instanceMatrix.needsUpdate = true;
     this.fx.update(
       run.elapsed,
       run.cars.map((c) => c.car),
@@ -508,20 +512,30 @@ export class Runtime {
         }),
       );
     }
+    const presentationEnd = measure ? performance.now() : 0;
     this.view(dt);
     this.world.update(run.broken, this.eye, this.clock);
     if (!this.menu) this.sound();
+    const worldEnd = measure ? performance.now() : 0;
     this.renderer.render(this.scene, this.camera);
+    const renderEnd = measure ? performance.now() : 0;
     if (now > this.nextHUD) {
       this.refresh();
       this.nextHUD = now + (this.menu ? 180 : 80);
     }
-    if (this.canvas.hasAttribute("data-measure"))
+    if (measure) {
+      const hudEnd = performance.now();
       this.canvas.dispatchEvent(
         new CustomEvent("coast-frame", {
           detail: {
             now,
             cost,
+            presentationMs: presentationEnd - physicsEnd,
+            viewSceneryAudioMs: worldEnd - presentationEnd,
+            // CPU submission/backpressure, NOT a GPU timer.
+            renderSubmitMs: renderEnd - worldEnd,
+            hudRequestMs: hudEnd - renderEnd,
+            frameCpuMs: hudEnd - start,
             steps: Math.round(run.elapsed * 120),
             calls: this.renderer.info.render.calls,
             triangles: this.renderer.info.render.triangles,
@@ -530,6 +544,7 @@ export class Runtime {
           },
         }),
       );
+    }
   };
   dispose() {
     cancelAnimationFrame(this.frame);
