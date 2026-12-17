@@ -32,17 +32,28 @@ export function warp(geometry: T.BufferGeometry, body: Structure) {
       }
     }
   }
+  // Read node displacements once per refresh, not eight times per vertex.
+  // Float64 preserves the original JS arithmetic and the accumulation order.
+  const dx = new Float64Array(nodes.length),
+    dy = new Float64Array(nodes.length),
+    dz = new Float64Array(nodes.length);
   return () => {
+    for (let i = 0; i < nodes.length; i++) {
+      const n = nodes[i];
+      dx[i] = n.x - n.ox;
+      dy[i] = n.y - n.oy;
+      dz[i] = n.z - n.oz;
+    }
     for (let i = 0; i < pos.count; i++) {
       let x = base[i * 3],
         y = base[i * 3 + 1],
         z = base[i * 3 + 2];
       for (let j = i * 8; j < i * 8 + 8; j++) {
-        const n = nodes[indices[j]],
+        const index = indices[j],
           w = weights[j];
-        x += w * (n.x - n.ox);
-        y += w * (n.y - n.oy);
-        z += w * (n.z - n.oz);
+        x += w * dx[index];
+        y += w * dy[index];
+        z += w * dz[index];
       }
       pos.setXYZ(i, x, y, z);
     }
