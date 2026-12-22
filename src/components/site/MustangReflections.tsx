@@ -74,7 +74,8 @@ export function MustangReflections({ game, enabled }: { game: Game | null; enabl
       if (!(car instanceof MustangVisual) || !car.root.visible) continue;
       state.toCar.copy(car.root.position).sub(camera.position);
       const d = state.toCar.length();
-      if (d > REACH) continue;
+      // A little further to let go than to take hold, so a probe isn't remade at the edge.
+      if (d > (state.probes.has(car) ? REACH + 10 : REACH)) continue;
       near.add(car);
       let probe = state.probes.get(car);
       if (!probe) {

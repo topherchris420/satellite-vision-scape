@@ -40,7 +40,7 @@ export const PAINTS: Record<string, Paint> = {
   red: {
     name: "Red metallic (not a period colour)",
     base: [0.42, 0.012, 0.016],
-    flake: 0.45,
+    flake: 0.35,
     flakeRoughness: 0.28,
   },
 };

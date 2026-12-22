@@ -311,7 +311,7 @@ fn evalBsdf(s: Surface, wo: vec3f, wi: vec3f) -> Lobe {
   if (s.kind == 1.0) {
     // Metallic flakes: tiny mirrors, each tilted its own way, tinted by the pigment.
     let flakeA = max(s.rough * s.rough, 0.02);
-    let fl = specLobe(s.flakeN, wo, wi, flakeA, mix(s.base, vec3f(1.0), 0.25));
+    let fl = specLobe(s.flakeN, wo, wi, flakeA, mix(s.base, vec3f(1.0), 0.06));
     f += fl.f * s.flake * below;
     pdf += odds.y * fl.pdf;
     f += s.base * (1.0 - s.flake) * nl / PI * below;
@@ -732,8 +732,12 @@ fn trace(@builtin(global_invocation_id) id: vec3u) {
   let prev = select(vec4f(0.0), accum[pix], U.size.z > 0u);
   accum[pix] = prev + vec4f(radiance, 1.0);
   if (U.size.z == 0u) {
-    gbuf[pix * 2u] = vec4f(gNormal, gDepth);
-    gbuf[pix * 2u + 1u] = vec4f(gAlbedo, 1.0);
+    // The filter weighs neighbours by these; one bad value would spoil a whole patch.
+    if (any(gNormal != gNormal) || dot(gNormal, gNormal) < 0.25) { gNormal = -dir; }
+    if (!(gDepth >= 0.0)) { gDepth = 1e4; }
+    if (any(gAlbedo != gAlbedo)) { gAlbedo = vec3f(0.5); }
+    gbuf[pix * 2u] = vec4f(normalize(gNormal), min(gDepth, 1e6));
+    gbuf[pix * 2u + 1u] = vec4f(clamp(gAlbedo, vec3f(0.03), vec3f(1.0)), 1.0);
   }
 }
 `;
@@ -793,11 +797,12 @@ fn atrous(@builtin(global_invocation_id) id: vec3u) {
       let lq = log(1.0 + dot(q, vec3f(0.2126, 0.7152, 0.0722)));
       let wc = exp(-abs(lc - lq) / sigmaC);
       let w = h * wn * wz * wc;
+      if (!(w > 0.0)) { continue; }
       sum += q * w;
       wsum += w;
     }
   }
-  dst[i] = vec4f(sum / max(wsum, 1e-8), 1.0);
+  dst[i] = vec4f(select(c, sum / wsum, wsum > 1e-8), 1.0);
 }
 `;
 
@@ -823,11 +828,14 @@ fn down(@builtin(global_invocation_id) id: vec3u) {
       let px = min(id.x * 4u + x, U.size.x - 1u);
       let py = min(id.y * 4u + y, U.size.y - 1u);
       let i = py * U.size.x + px;
-      sum += src[i].rgb * gbuf[i * 2u + 1u].rgb;
-      n += 1.0;
+      let v = src[i].rgb * gbuf[i * 2u + 1u].rgb;
+      if (all(v == v) && all(abs(v) < vec3f(1e18))) {
+        sum += v;
+        n += 1.0;
+      }
     }
   }
-  small[id.y * s.x + id.x] = vec4f(sum / n, 1.0);
+  small[id.y * s.x + id.x] = vec4f(sum / max(n, 1.0), 1.0);
 }
 
 fn glareWeight(k: i32) -> f32 {
@@ -927,7 +935,8 @@ fn encodeSrgb(c: vec3f) -> vec3f {
   let y1 = min(y0 + 1u, sh - 1u);
   let g = mix(mix(glare[y0 * sw + x0].rgb, glare[y0 * sw + x1].rgb, fract(fx)),
               mix(glare[y1 * sw + x0].rgb, glare[y1 * sw + x1].rgb, fract(fx)), fract(fy));
-  c = mix(c, g, U.view.y);
+  if (any(c != c)) { c = vec3f(0.0); }
+  if (all(g == g)) { c = mix(c, g, U.view.y); }
   c *= U.view.x;
   let headroom = U.view.z;
   var out: vec3f;
