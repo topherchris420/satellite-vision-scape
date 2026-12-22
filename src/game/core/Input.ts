@@ -26,6 +26,8 @@ export type Action =
   | "tuneUp"
   | "tuneDown"
   | "cinematic"
+  // See through the character's own eyes, on foot and at the wheel
+  | "firstPerson"
   | "cancel"
   | "retry"
   | "alteredSignal"
@@ -63,6 +65,7 @@ export const KEY_BINDINGS: Record<Action, readonly string[]> = {
   tuneUp: ["BracketRight"],
   tuneDown: ["BracketLeft"],
   cinematic: ["KeyV"],
+  firstPerson: ["KeyB"],
   cancel: ["KeyX"],
   retry: ["KeyY"],
   alteredSignal: ["KeyO"],

@@ -10,6 +10,8 @@ import type { CharacterPose } from "./CharacterAnimator";
 export interface PlayerVisual {
   readonly root: THREE.Object3D;
   visible: boolean;
+  /** Hides the head alone for a view from inside it; a figure without it is hidden whole. */
+  headVisible?: boolean;
   /** Idle style the animator should use for this figure (default: the game's own). */
   readonly style?: "soldier" | "technician";
   applyPose(pose: CharacterPose): void;

@@ -19,6 +19,9 @@ export interface CameraFocus {
   sprinting: boolean;
   /** Collider owner to ignore (the vehicle being driven). */
   exclude: unknown;
+  /** Where the character's eyes are, and the attitude of the vehicle they ride in. */
+  eye: THREE.Vector3;
+  frame: THREE.Quaternion;
 }
 
 export function createCameraFocus(): CameraFocus {
@@ -32,6 +35,8 @@ export function createCameraFocus(): CameraFocus {
     mode: "foot",
     sprinting: false,
     exclude: null,
+    eye: new THREE.Vector3(),
+    frame: new THREE.Quaternion(),
   };
 }
 
@@ -63,6 +68,15 @@ export class ThirdPersonCamera {
   pitch: number = CAMERA.onFoot.defaultPitch;
   /** True while the camera is so close the character would clip the lens. */
   characterOccluded = false;
+  /** Look through the character's eyes instead of from behind them. */
+  firstPerson = false;
+  /** 0 behind the character … 1 inside their head. */
+  private insideT = 0;
+  private lastHeading: number | null = null;
+  private walked = 0;
+  private readonly eyePosition = new THREE.Vector3();
+  private readonly eyeQuaternion = new THREE.Quaternion();
+  private readonly level = new THREE.Quaternion();
 
   private readonly pivot = new THREE.Vector3();
   private pivotReady = false;
@@ -98,13 +112,15 @@ export class ThirdPersonCamera {
   ) {}
 
   /** Face the camera behind the focus and drop any smoothing history. */
-  snapBehind(focus: CameraFocus): void {
+  snapBehind(focus: Pick<CameraFocus, "heading" | "mode">): void {
     this.yaw = focus.heading;
     this.pitch =
       focus.mode === "vehicle" ? CAMERA.vehicle.defaultPitch : CAMERA.onFoot.defaultPitch;
     this.blendProgress = focus.mode === "vehicle" ? 1 : 0;
     this.pivotReady = false;
     this.idleLook = 0;
+    this.insideT = this.firstPerson ? 1 : 0;
+    this.lastHeading = null;
   }
 
   /** Glide from the camera's current pose into the gameplay framing. */
@@ -115,6 +131,11 @@ export class ThirdPersonCamera {
       fov: camera.fov,
       t: 0,
     };
+  }
+
+  /** True once the view is inside the character's head, which must then not be drawn. */
+  get inHead(): boolean {
+    return this.insideT > 0.55;
   }
 
   addShake(amount: number): void {
@@ -251,7 +272,21 @@ export class ThirdPersonCamera {
       this.yaw = dampAngle(this.yaw, focus.heading, v.autoCenterRate, dt);
       this.pitch = damp(this.pitch, p.defaultPitch, v.autoCenterRate * 0.6, dt);
     }
-    this.pitch = clamp(this.pitch, p.minPitch, p.maxPitch);
+    // At the wheel the driver's head turns with the car.
+    const riding = this.firstPerson && focus.mode === "vehicle";
+    if (riding && this.lastHeading !== null) {
+      const turn = focus.heading - this.lastHeading;
+      this.yaw += Math.atan2(Math.sin(turn), Math.cos(turn));
+    }
+    this.lastHeading = riding ? focus.heading : null;
+    const step = dt / CAMERA.firstPerson.blendTime;
+    this.insideT = clamp(this.insideT + (this.firstPerson && aimTarget === 0 ? step : -step), 0, 1);
+    const inside = smoothstep(0, 1, this.insideT);
+    this.pitch = clamp(
+      this.pitch,
+      lerp(p.minPitch, CAMERA.firstPerson.minPitch, inside),
+      lerp(p.maxPitch, CAMERA.firstPerson.maxPitch, inside),
+    );
     this.zoom = clamp(this.zoom + look.zoom * CAMERA.zoomStep, CAMERA.minZoom, CAMERA.maxZoom);
 
     // --- Pivot follow ------------------------------------------------------------
@@ -325,8 +360,40 @@ export class ThirdPersonCamera {
     this.euler.set(-this.pitch, this.yaw + Math.PI, 0);
     this.targetQuaternion.setFromEuler(this.euler);
     this.fov = damp(this.fov, lerp(p.fov, CAMERA.aim.fov, this.aimBlend), 6, dt);
+    if (inside > 0) this.lookFromEyes(dt, focus, inside);
 
     this.present(dt, camera);
+  }
+
+  /** Move the view from behind the character into their head by `inside`. */
+  private lookFromEyes(dt: number, focus: CameraFocus, inside: number): void {
+    const c = CAMERA.firstPerson;
+    const eye = this.eyePosition.copy(focus.eye);
+    const q = this.eyeQuaternion.copy(this.targetQuaternion);
+    let fov: number = c.fov;
+    if (focus.mode === "foot") {
+      this.walked += focus.speed * dt;
+      const swing = Math.sin(this.walked * c.stride * Math.PI * 2);
+      const effort = Math.min(1, focus.speed / 3);
+      eye.y += Math.abs(swing) * c.bob * effort;
+      eye.x -= Math.cos(this.yaw) * swing * c.bob * 0.4 * effort;
+      eye.z += Math.sin(this.yaw) * swing * c.bob * 0.4 * effort;
+      if (focus.sprinting) fov = c.sprintFov;
+    } else {
+      // Pitch and roll with the car, but not the yaw, which the look angle already has.
+      this.level.setFromAxisAngle(this.up, -focus.heading).premultiply(focus.frame);
+      q.premultiply(this.level);
+      fov = Math.min(c.maxFov, c.fov + focus.speed * 0.16);
+    }
+    if (this.shakeAmplitude > 1e-3) {
+      const a = this.shakeAmplitude * 0.35;
+      eye.x += Math.sin(this.shakeTime * 43.1) * a;
+      eye.y += Math.sin(this.shakeTime * 57.7 + 1.3) * a * 0.7;
+      eye.z += Math.sin(this.shakeTime * 38.3 + 2.1) * a;
+    }
+    this.targetPosition.lerp(eye, inside);
+    this.targetQuaternion.slerp(q, inside);
+    this.fov = lerp(this.fov, fov, inside);
   }
 
   get inIntro(): boolean {

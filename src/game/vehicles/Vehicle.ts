@@ -15,10 +15,11 @@ import type { GroundQuery } from "../world/GroundQuery";
 import { createControls, VehiclePhysics } from "./VehiclePhysics";
 import type { VehicleMaterialLibrary } from "./VehicleMaterials";
 import type { VehicleSpec, VehicleVariant } from "./VehicleSpec";
-import { VehicleVisual } from "./VehicleVisual";
+import { VehicleVisual, type VehicleModel } from "./VehicleVisual";
 
-/** Door index: 0 = left (+X, passenger), 1 = right (−X, driver; RHD). */
+/** Door index: 0 = left (+X), 1 = right (−X). */
 export type DoorSide = 0 | 1;
+/** Driver's side of the right-hand-drive fleet; `Vehicle.driverDoor` is the one to ask. */
 export const DRIVER_DOOR: DoorSide = 1;
 export const PASSENGER_DOOR: DoorSide = 0;
 
@@ -39,7 +40,7 @@ export interface VehicleDeps {
  */
 export class Vehicle {
   readonly physics: VehiclePhysics;
-  readonly visual: VehicleVisual | null;
+  readonly visual: VehicleModel | null;
   readonly collider: Collider;
   readonly controls = createControls();
   /** Transform used for seat and door anchors (the visual root when present). */
@@ -62,15 +63,8 @@ export class Vehicle {
     readonly variant: VehicleVariant,
     private readonly deps: VehicleDeps,
   ) {
-    this.physics = new VehiclePhysics(
-      spec,
-      deps.ground,
-      deps.collision,
-      deps.events,
-      this,
-      variant.callsign,
-    );
-    this.visual = deps.materials ? new VehicleVisual(spec, variant, deps.materials, deps.deformable) : null;
+    this.physics = this.createPhysics(deps);
+    this.visual = this.createVisual(deps);
     this.frame = this.visual ? this.visual.root : new THREE.Object3D();
     this.frame.rotation.order = "YXZ";
     this.collider = createBox({
@@ -81,10 +75,43 @@ export class Vehicle {
       rot: 0,
       y0: 0,
       y1: spec.collider.height,
-      layer: CollisionLayer.Vehicle,
+      layer: this.layer,
       owner: this,
     });
     deps.collision.addDynamic(this.collider);
+  }
+
+  /** Collision layer of the body. */
+  protected get layer(): number {
+    return CollisionLayer.Vehicle;
+  }
+
+  /** True when the footprint can change size while the game runs. */
+  protected get shapeshifting(): boolean {
+    return this.deps.deformable ?? false;
+  }
+
+  /** Called from the constructor, before a subclass has fields of its own. */
+  protected createPhysics(deps: VehicleDeps): VehiclePhysics {
+    return new VehiclePhysics(
+      this.spec,
+      deps.ground,
+      deps.collision,
+      deps.events,
+      this,
+      this.variant.callsign,
+    );
+  }
+
+  protected createVisual(deps: VehicleDeps): VehicleModel | null {
+    return deps.materials
+      ? new VehicleVisual(this.spec, this.variant, deps.materials, deps.deformable)
+      : null;
+  }
+
+  /** The side the driver gets in on. */
+  get driverDoor(): DoorSide {
+    return this.spec.driverSide ?? DRIVER_DOOR;
   }
 
   get id(): string {
@@ -144,7 +171,7 @@ export class Vehicle {
 
   private syncCollider(): void {
     const box = this.physics.footprint(this.footprintBox);
-    if (this.deps.deformable) {
+    if (this.shapeshifting) {
       this.collider.hx = box.hx;
       this.collider.hz = box.hz;
     }
@@ -192,6 +219,26 @@ export class Vehicle {
     out.x = dx * c - dz * s;
     out.z = dx * s + dz * c;
     return out;
+  }
+
+  /** Whether it stands in the world at all; an absent vehicle is neither drawn nor hit. */
+  setPresent(present: boolean): void {
+    if (present) this.deps.collision.addDynamic(this.collider);
+    else this.deps.collision.removeDynamic(this.collider);
+    if (this.visual) this.visual.root.visible = present;
+  }
+
+  /**
+   * Not one of the site's own vehicles: the After Hours story and the agents, whose
+   * runs are recorded against that fleet, do not count it among their choices.
+   */
+  get guest(): boolean {
+    return false;
+  }
+
+  /** True once it has been knocked out of its factory shape. */
+  get bent(): boolean {
+    return false;
   }
 
   dispose(): void {

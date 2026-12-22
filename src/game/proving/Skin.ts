@@ -1,4 +1,5 @@
 import * as T from "three";
+import type { VehicleVisual } from "../vehicles/VehicleVisual";
 import type { Car, Fragment } from "./Simulation";
 import { wheels, type Part, type Structure } from "./Structure";
 
@@ -91,7 +92,7 @@ export class Skin {
     readonly car: Car,
     private readonly parent: T.Scene,
   ) {
-    const v = car.car.visual!;
+    const v = (car.car.visual as VehicleVisual);
     const [fl, fr, rl, rr] = v.wheels;
     this.parts = {
       ...v.panels,
@@ -160,7 +161,7 @@ export class Skin {
   }
   update(inspect: boolean, time: number) {
     const car = this.car,
-      v = car.car.visual!,
+      v = (car.car.visual as VehicleVisual),
       r = car.p.render;
     const g = car.run.course.heightAt(r.x, r.z);
     this.shadow.position.set(r.x, g + 0.049, r.z);

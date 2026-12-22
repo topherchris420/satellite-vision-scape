@@ -89,10 +89,14 @@ export interface VehicleSpec {
     lateralRoll: number;
     maxTilt: number;
   };
+  /** Side the driver sits on: 0 left (+X), 1 right (−X). Right unless it says otherwise. */
+  driverSide?: 0 | 1;
   seats: {
     driver: readonly [number, number, number];
     passenger: readonly [number, number, number];
   };
+  /** Where the driver looks from (body frame); worked out from the seat when left out. */
+  eye?: readonly [number, number, number];
   doors: {
     /** Z of the front (hinge) edge and the door length. */
     hingeZ: number;

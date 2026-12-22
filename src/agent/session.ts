@@ -355,6 +355,7 @@ export class AgentSession implements AgentEnvironment, MotorWorld {
     const g = this.game;
     if (frame.onFoot && !g.movementLocked) {
       for (const v of g.vehicles.vehicles) {
+        if (v.guest) continue;
         const id = slug(v.id);
         out.push({ intent: "navigate_to", target: id });
         if (frame.promptTarget === v.id) out.push({ intent: "enter_vehicle", target: id });
@@ -427,7 +428,7 @@ export class AgentSession implements AgentEnvironment, MotorWorld {
     }));
     // Vehicles are on the minimap; walking to one is always possible.
     for (const v of this.game.vehicles.vehicles) {
-      if (v === this.game.interaction.driven) continue;
+      if (v.guest || v === this.game.interaction.driven) continue;
       list.push({
         id: slug(v.id),
         label: v.label,
@@ -445,6 +446,7 @@ export class AgentSession implements AgentEnvironment, MotorWorld {
     const g = this.game;
     const out: NearbyEntity[] = [];
     for (const v of g.vehicles.vehicles) {
+      if (v.guest && v !== g.interaction.vehicle) continue;
       const d = Math.hypot(v.physics.x - frame.x, v.physics.z - frame.z);
       if (d > NEARBY_RANGE && v !== g.interaction.vehicle) continue;
       out.push({

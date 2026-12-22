@@ -3,7 +3,9 @@ import type { EventBus } from "../core/EventBus";
 import type { GameEvents } from "../core/events";
 import type { CollisionWorld } from "../world/CollisionWorld";
 import type { GroundQuery } from "../world/GroundQuery";
-import { Vehicle } from "./Vehicle";
+import { Vehicle, type VehicleDeps } from "./Vehicle";
+import { Mustang } from "./mustang/Mustang";
+import type { MustangVariant } from "./mustang/spec";
 import { VehicleMaterialLibrary } from "./VehicleMaterials";
 import type { VehicleSpec, VehicleVariant } from "./VehicleSpec";
 
@@ -56,16 +58,37 @@ export class VehicleManager {
   }
 
   spawn(spec: VehicleSpec, variant: VehicleVariant, x: number, z: number, yaw: number): Vehicle {
-    const vehicle = new Vehicle(spec, variant, {
+    return this.add(new Vehicle(spec, variant, this.vehicleDeps()), x, z, yaw);
+  }
+
+  /** The soft-bodied car: the same interface, its own physics and looks. */
+  spawnMustang(variant: MustangVariant, x: number, z: number, yaw: number): Vehicle {
+    return this.add(new Mustang(variant, this.vehicleDeps()), x, z, yaw);
+  }
+
+  private vehicleDeps(): VehicleDeps {
+    return {
       ground: this.deps.ground,
       collision: this.deps.collision,
       events: this.deps.events,
       materials: this.materials,
-    });
+    };
+  }
+
+  private add(vehicle: Vehicle, x: number, z: number, yaw: number): Vehicle {
     vehicle.place(x, z, yaw);
     if (vehicle.visual) this.root.add(vehicle.visual.root);
     this.vehicles.push(vehicle);
     return vehicle;
+  }
+
+  /** Take a vehicle off the site without throwing it away, or bring it back. */
+  setPresent(vehicle: Vehicle, present: boolean): void {
+    const i = this.vehicles.indexOf(vehicle);
+    if (i >= 0 === present) return;
+    if (present) this.vehicles.push(vehicle);
+    else this.vehicles.splice(i, 1);
+    vehicle.setPresent(present);
   }
 
   fixedStep(dt: number): void {

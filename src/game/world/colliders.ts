@@ -21,6 +21,11 @@ export const CollisionLayer = {
   Gate: 1 << 4,
   /** People on foot (Free Roam): they block each other and the player, not vehicles or the camera. */
   Person: 1 << 5,
+  /**
+   * Vehicles made of nodes and beams. Rigid vehicles do not look for these: the
+   * soft body finds the contact and works out both sides of it.
+   */
+  SoftVehicle: 1 << 6,
 } as const;
 
 export const CollisionMask = {
@@ -30,7 +35,8 @@ export const CollisionMask = {
     CollisionLayer.Fence |
     CollisionLayer.Vehicle |
     CollisionLayer.Gate |
-    CollisionLayer.Person,
+    CollisionLayer.Person |
+    CollisionLayer.SoftVehicle,
   Vehicle:
     CollisionLayer.Structure |
     CollisionLayer.Prop |
@@ -38,7 +44,7 @@ export const CollisionMask = {
     CollisionLayer.Vehicle |
     CollisionLayer.Gate,
   /** Thin props and see-through fences never pull the camera in. */
-  Camera: CollisionLayer.Structure | CollisionLayer.Vehicle,
+  Camera: CollisionLayer.Structure | CollisionLayer.Vehicle | CollisionLayer.SoftVehicle,
 } as const;
 
 export type ColliderShape = "box" | "circle" | "sphere";

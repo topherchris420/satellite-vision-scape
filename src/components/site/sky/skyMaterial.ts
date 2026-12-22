@@ -179,7 +179,12 @@ void main() {
   if ( d.y >= 0.0 ) {
     col = mix( haze, skyLut( d ), smoothstep( 0.0, 0.045, d.y ) );
   } else {
-    col = mix( haze, uGround, smoothstep( -0.02, -0.35, d.y ) * 0.55 );
+    #ifdef SKY_ENV
+      // What lights the site from below is the red plain itself, a few metres away.
+      col = mix( haze, uGround, smoothstep( 0.0, -0.09, d.y ) );
+    #else
+      col = mix( haze, uGround, smoothstep( -0.02, -0.35, d.y ) * 0.55 );
+    #endif
   }
 
   float mu = dot( d, pgSunDir );

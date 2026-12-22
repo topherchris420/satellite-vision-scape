@@ -100,7 +100,7 @@ export class VehiclePhysics {
   /** Wheel positions in the body frame: FL, FR, RL, RR. */
   readonly wheelLocal: readonly (readonly [number, number])[];
 
-  private readonly prev = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0 };
+  protected readonly prev = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0 };
   private readonly groundHeights = [0, 0, 0, 0];
   private groundY = 0;
   private groundPitch = 0;
@@ -137,6 +137,11 @@ export class VehiclePhysics {
 
   get speed(): number {
     return Math.hypot(this.vx, this.vz);
+  }
+
+  /** Real engine speed as a fraction of the redline, for a vehicle that simulates one. */
+  get rpmFraction(): number | null {
+    return null;
   }
 
   /** Place at rest on the ground, fully settled. */
@@ -177,7 +182,7 @@ export class VehiclePhysics {
     return out;
   }
 
-  private storePrevious(): void {
+  protected storePrevious(): void {
     this.prev.x = this.x;
     this.prev.y = this.y;
     this.prev.z = this.z;

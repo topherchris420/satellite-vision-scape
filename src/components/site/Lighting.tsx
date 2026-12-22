@@ -5,6 +5,7 @@ import { WIND } from "@/lib/wind";
 import { installAtmosphereShaders, atmosphereUniforms } from "./sky/shaderChunks";
 import { getSkyState, type SkyState, type TimeOfDay } from "./sky/presets";
 import { SkyDome, SkyEnvironment } from "./sky/Sky";
+import { GlobalIllumination } from "./sky/GlobalIllumination";
 import { SiteLights } from "./sky/SiteLights";
 import type { QualityTier } from "./SiteScene";
 
@@ -279,6 +280,7 @@ export function Lighting({
       <SkyDome state={state} low={low} />
       <SkyEnvironment state={state} intensity={preset.envIntensity * (1 - HEMI_SHARE)} />
       <hemisphereLight args={[hemi.sky, hemi.ground, 1]} />
+      <GlobalIllumination state={state} enabled={!low && !portable} />
       <CloudDrift />
       <SunCascades state={state} tier={tier} focus={shadowFocus} portable={portable} />
       <SiteLights level={preset.siteLights} tier={tier} portable={portable} />

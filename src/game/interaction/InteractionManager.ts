@@ -192,7 +192,7 @@ export class InteractionManager {
 
   private seat(vehicle: Vehicle, side: DoorSide): Waypoint {
     const [x, y, z] =
-      side === DRIVER_DOOR ? vehicle.spec.seats.driver : vehicle.spec.seats.passenger;
+      side === vehicle.driverDoor ? vehicle.spec.seats.driver : vehicle.spec.seats.passenger;
     return { x, y: y - CHARACTER_PELVIS_HEIGHT, z };
   }
 
@@ -411,9 +411,9 @@ export class InteractionManager {
       if (this.phaseTime >= INTERACTION.doorOpenTime) {
         // Start the climb exactly where the character stands (true ground).
         this.climbPath = [this.bodyPoint(v, this.standWorld), this.seat(v, this.door)];
-        if (this.door !== DRIVER_DOOR) this.climbPath.push(this.seat(v, DRIVER_DOOR));
+        if (this.door !== v.driverDoor) this.climbPath.push(this.seat(v, v.driverDoor));
         this.climbDuration =
-          INTERACTION.climbTime + (this.door !== DRIVER_DOOR ? SEAT_SLIDE_TIME : 0);
+          INTERACTION.climbTime + (this.door !== v.driverDoor ? SEAT_SLIDE_TIME : 0);
         this.setPhase("climb");
       }
       return;
@@ -466,7 +466,7 @@ export class InteractionManager {
         return;
       case "seated":
         if (!v) return;
-        this.toWorld(v, this.seat(v, DRIVER_DOOR), this.scriptedPosition);
+        this.toWorld(v, this.seat(v, v.driverDoor), this.scriptedPosition);
         this.scriptedQuaternion.copy(v.frame.quaternion);
         this.seatWeight = 1;
         this.scriptedSpeed = 0;
@@ -526,7 +526,7 @@ export class InteractionManager {
    * opening without crossing an obstacle.
    */
   findExit(vehicle: Vehicle): { side: DoorSide; point: Waypoint } | null {
-    for (const side of [DRIVER_DOOR, (1 - DRIVER_DOOR) as DoorSide]) {
+    for (const side of [vehicle.driverDoor, (1 - vehicle.driverDoor) as DoorSide]) {
       for (const extra of EXIT_STAND_EXTRA) {
         for (const z of EXIT_STAND_Z) {
           const point = this.doorStand(vehicle, side, extra, z);
@@ -597,9 +597,9 @@ export class InteractionManager {
       this.world.y = this.deps.ground.heightAt(this.world.x, this.world.z);
       // Authored door → seat(s); exiting plays it backwards.
       this.climbPath = [this.bodyPoint(v, this.world), this.seat(v, exit.side)];
-      if (exit.side !== DRIVER_DOOR) this.climbPath.push(this.seat(v, DRIVER_DOOR));
+      if (exit.side !== v.driverDoor) this.climbPath.push(this.seat(v, v.driverDoor));
       this.climbDuration =
-        INTERACTION.climbTime + (exit.side !== DRIVER_DOOR ? SEAT_SLIDE_TIME : 0);
+        INTERACTION.climbTime + (exit.side !== v.driverDoor ? SEAT_SLIDE_TIME : 0);
       this.exitYaw = wrapAngle(v.physics.yaw + (exit.side === 0 ? Math.PI / 2 : -Math.PI / 2));
       v.driven = false;
       v.setDoor(exit.side, true);

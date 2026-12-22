@@ -989,6 +989,15 @@ export class CharacterVisual {
     this.root.visible = v;
   }
 
+  /** Hide the head alone, for a view from inside it. */
+  get headVisible(): boolean {
+    return this.head.visible;
+  }
+
+  set headVisible(v: boolean) {
+    this.head.visible = v;
+  }
+
   get visible(): boolean {
     return this.root.visible;
   }

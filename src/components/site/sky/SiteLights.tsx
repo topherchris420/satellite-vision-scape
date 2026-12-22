@@ -99,6 +99,21 @@ function fixtures() {
   return fixtureCache;
 }
 
+/** Every fixture for the light solver: x, y, z, range, then intensity RGB (candela). */
+export function siteLamps(): Float32Array {
+  return Float32Array.from(
+    fixtures().flatMap(({ light, range, color, intensity }) => [
+      light.x,
+      light.y,
+      light.z,
+      range,
+      color.r * intensity,
+      color.g * intensity,
+      color.b * intensity,
+    ]),
+  );
+}
+
 const REAL_LIGHTS: Record<QualityTier, number> = { low: 0, medium: 8, high: 16, ultra: 26 };
 
 const GLOW_VERTEX = /* glsl */ `

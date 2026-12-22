@@ -506,17 +506,7 @@ export class FreeRoam {
     const at = clinic ? { x: clinic.x + 2, z: clinic.z } : spec.playerSpawn;
     this.host.interaction.reset();
     this.host.player.teleport(at.x, at.z, spec.playerSpawn.yaw);
-    this.host.camera.snapBehind({
-      x: at.x,
-      y: this.host.ground.heightAt(at.x, at.z),
-      z: at.z,
-      heading: spec.playerSpawn.yaw,
-      speed: 0,
-      forwardSpeed: 0,
-      mode: "foot",
-      sprinting: false,
-      exclude: null,
-    });
+    this.host.camera.snapBehind({ heading: spec.playerSpawn.yaw, mode: "foot" });
     this.health = PLAYER_HEALTH;
     this.alive = true;
     this.respawnAt = -1;

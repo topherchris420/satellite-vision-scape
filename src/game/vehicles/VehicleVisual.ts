@@ -163,7 +163,19 @@ function buildWheelGeometries(spec: VehicleSpec, lib: VehicleMaterialLibrary, co
   return { tyre, rim, holes };
 }
 
-export class VehicleVisual {
+/** What the rest of the game needs from anything that draws a vehicle. */
+export interface VehicleModel {
+  readonly root: THREE.Group;
+  /** Where the headlight spot hangs and what it is aimed at (body frame). */
+  readonly headlightAnchor: THREE.Object3D;
+  readonly headlightTarget: THREE.Object3D;
+  update(physics: VehiclePhysics, doorOpen: readonly [number, number]): void;
+  setLights(headlights: boolean, braking: boolean): void;
+  setWrecked(wrecked: boolean): void;
+  dispose(): void;
+}
+
+export class VehicleVisual implements VehicleModel {
   readonly root = new THREE.Group();
   /** Point the headlight spot hangs from (body frame). */
   readonly headlightAnchor = new THREE.Object3D();

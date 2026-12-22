@@ -101,6 +101,24 @@ export const CAMERA = {
     autoCenterRate: 2.1,
     autoCenterMinSpeed: 2.2,
   },
+  /** Seeing through the character's own eyes. */
+  firstPerson: {
+    /** Eye height above the ground and distance ahead of the spine on foot (m). */
+    eyeHeight: 1.66,
+    eyeForward: 0.12,
+    /** Height of the eyes over the hips when seated. */
+    seatedHeight: 0.74,
+    fov: 68,
+    sprintFov: 72,
+    maxFov: 78,
+    minPitch: -1.25,
+    maxPitch: 1.3,
+    /** Seconds between the two views. */
+    blendTime: 0.45,
+    /** Head movement: rise per step (m) and steps per metre walked. */
+    bob: 0.022,
+    stride: 0.62,
+  },
   shake: { impactScale: 0.035, maxAmplitude: 0.35, decay: 5.5 },
   /**
    * Over-the-shoulder framing while aiming. The weapon model (Weapons.ts)

@@ -29,6 +29,7 @@ export const PRESENTATION_ACTIONS: ReadonlySet<Action> = new Set<Action>([
   "volumeDown",
   "alteredSignal",
   "cinematic",
+  "firstPerson",
 ]);
 
 /**

@@ -23,7 +23,7 @@ import type { CollisionWorld } from "./world/CollisionWorld";
 import { SURFACE_PROPERTIES, type GroundQuery } from "./world/GroundQuery";
 import type { GateSensorTarget } from "./world/BarrierGate";
 import { WorldManager } from "./world/WorldManager";
-import { PLAYER_SPAWN, VEHICLE_SPAWNS } from "./world/spawns";
+import { MUSTANG_SPAWNS, PLAYER_SPAWN, VEHICLE_SPAWNS } from "./world/spawns";
 import { DustSystem } from "./effects/DustSystem";
 import { GameAudio } from "./audio/GameAudio";
 import { FreeRoamAudio, type SirenSource } from "./audio/FreeRoamAudio";
@@ -90,6 +90,9 @@ export interface FrameOptions {
 // Suspended dust reads paler than the red ground it rises from.
 const DUST_TINT: Record<TimeOfDay, string> = { day: "#dcc4a6", dusk: "#d8b08c", night: "#7a8092" };
 const Y_AXIS = new THREE.Vector3(0, 1, 0);
+
+/** How far the player has to be before a wrecked guest car is put right (m). */
+const GUEST_RETURN_DISTANCE = 140;
 
 /**
  * The playable world. Owns every gameplay system and advances them in a
@@ -160,6 +163,9 @@ export class Game {
   private layerCinematic = false;
 
   private readonly vehicleSpawns: typeof VEHICLE_SPAWNS;
+  /** Cars that only free exploration has (see `syncGuests`). */
+  private readonly guests: { vehicle: Vehicle; home: { x: number; z: number; yaw: number } }[] = [];
+  private guestsHere = true;
 
   constructor(options: GameOptions) {
     this.root.name = "game";
@@ -213,6 +219,12 @@ export class Game {
       // Parked in gear with the handbrake on, so a shunted vehicle is held.
       this.vehicleController.applyParked(vehicle.controls);
     }
+    if (!options.district)
+      for (const { variant, ...home } of MUSTANG_SPAWNS) {
+        const vehicle = this.vehicles.spawnMustang(variant, home.x, home.z, home.yaw);
+        this.vehicleController.applyParked(vehicle.controls);
+        this.guests.push({ vehicle, home });
+      }
     this.player.teleport(spawnPoint.x, spawnPoint.z, spawnPoint.yaw);
     this.player.interpolate(1);
     this.updateFocus();
@@ -276,6 +288,8 @@ export class Game {
     this.interaction.reset();
     this.vehicleController.reset();
     this.world.reset();
+    this.showGuests(false);
+    this.camera.firstPerson = false;
     this.vehicles.vehicles.forEach((v, i) => {
       const home = this.vehicleSpawns[i];
       if (!home) return;
@@ -293,6 +307,43 @@ export class Game {
     this.agent.controls.synthetic.releaseAll();
     this.vehicleFx?.clear();
     this.gunFx?.clear();
+  }
+
+  /** Bring the guest cars back to their bays, as new, or take them off the site. */
+  private showGuests(here: boolean): void {
+    if (here === this.guestsHere) return;
+    this.guestsHere = here;
+    for (const { vehicle, home } of this.guests) {
+      if (here) this.parkGuest(vehicle, home);
+      this.vehicles.setPresent(vehicle, here);
+    }
+  }
+
+  private parkGuest(vehicle: Vehicle, home: { x: number; z: number; yaw: number }): void {
+    vehicle.resetState();
+    vehicle.place(home.x, home.z, home.yaw);
+    this.vehicleController.applyParked(vehicle.controls);
+  }
+
+  /**
+   * The Mustangs are here for exploring. Free Roam's runs are recorded, replayed and
+   * hashed vehicle by vehicle, so they leave before one starts and return after it.
+   * One that was bent and left behind is back in its bay, repaired, once the player
+   * is well away from both.
+   */
+  private syncGuests(): void {
+    if (this.guests.length === 0) return;
+    this.showGuests(!this.freeRoam.active);
+    if (!this.guestsHere) return;
+    const p = this.focusPoint;
+    for (const { vehicle: v, home } of this.guests) {
+      if (v.driven || v === this.interaction.vehicle || !v.bent) continue;
+      const away = Math.min(
+        Math.hypot(v.physics.x - p.x, v.physics.z - p.z),
+        Math.hypot(home.x - p.x, home.z - p.z),
+      );
+      if (away > GUEST_RETURN_DISTANCE) this.parkGuest(v, home);
+    }
   }
 
   /** Put the player on foot at a spot and frame them from behind (a respawn). */
@@ -525,6 +576,7 @@ export class Game {
     this.agent.beforeFrame(dt, options.simulate);
     this.roam.beforeFrame(dt, options.simulate);
     if (options.simulate) {
+      this.syncGuests();
       this.freeRoam.beginFrame(dt);
       this.handleFrameInput(dt);
       this.accumulator += dt;
@@ -552,6 +604,9 @@ export class Game {
     if (input.wasPressed("mute") && this.audio) {
       this.hud.update({ muted: this.audio.toggleMute() });
     }
+    // Free Roam aims and records through the camera, so it keeps the one behind the player.
+    if (this.freeRoam.active) this.camera.firstPerson = false;
+    else if (input.wasPressed("firstPerson")) this.camera.firstPerson = !this.camera.firstPerson;
     const dead = this.freeRoam.active && !this.freeRoam.alive;
     const locked = this.movementLocks.size > 0 || dead;
     this.interaction.update(dt, input, locked);
@@ -674,9 +729,16 @@ export class Game {
         this.look.aim = (this.freeRoam.aiming || this.storyAiming) ? 1 : 0;
         this.camera.update(cameraDt, this.focus, this.look, options.camera);
       }
-      const shown = this.afterHours.cinematic || this.layerCinematic || !this.camera.characterOccluded;
+      const cinematic = this.afterHours.cinematic || this.layerCinematic || !!options.establishing;
+      // Inside the character's head only the hands on the wheel are in view.
+      const inHead = !cinematic && this.camera.inHead;
+      const figure: PlayerVisual | null = this.visualOverride ?? this.characterVisual;
+      const headless = figure !== null && "headVisible" in figure;
+      const inside = inHead && (this.focus.mode === "foot" || !headless);
+      const shown = cinematic || (!this.camera.characterOccluded && !inside);
       if (this.characterVisual) this.characterVisual.visible = shown && !this.visualOverride;
       if (this.visualOverride) this.visualOverride.visible = shown;
+      if (figure && headless) figure.headVisible = !inHead;
       this.updateListener(options.camera);
     }
     this.freeRoamAudio?.frame(dt);
@@ -814,6 +876,10 @@ export class Game {
       f.mode = "vehicle";
       f.sprinting = false;
       f.exclude = v;
+      const [sx, sy, sz] = v.spec.seats.driver;
+      const [ex, ey, ez] = v.spec.eye ?? [sx, sy + CAMERA.firstPerson.seatedHeight, sz + 0.06];
+      v.bodyToWorld(ex, ey, ez, f.eye);
+      f.frame.copy(v.frame.quaternion);
     } else {
       const src = this.interaction.scripted
         ? this.interaction.scriptedPosition
@@ -827,6 +893,12 @@ export class Game {
       f.mode = "foot";
       f.sprinting = this.player.locomotion === Locomotion.Sprint;
       f.exclude = null;
+      const ahead = CAMERA.firstPerson.eyeForward;
+      f.eye.set(
+        f.x + Math.sin(this.camera.yaw) * ahead,
+        f.y + CAMERA.firstPerson.eyeHeight,
+        f.z + Math.cos(this.camera.yaw) * ahead,
+      );
     }
     this.focusPoint.set(f.x, f.y, f.z);
     this.focusHeading = f.heading;
@@ -868,6 +940,8 @@ export class Game {
 
   /** Engine speed estimate 0..1 from the simulated gearbox. */
   private engineRpm(v: Vehicle): number {
+    const simulated = v.physics.rpmFraction;
+    if (simulated !== null) return clamp(simulated, 0, 1);
     const shifts = v.spec.engine.shiftSpeeds;
     const speed = Math.abs(v.physics.forwardSpeed);
     const gear = Math.max(1, Math.abs(v.physics.gear));

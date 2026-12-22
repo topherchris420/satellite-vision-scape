@@ -65,6 +65,7 @@ const DESKTOP_CONTROLS: { title: string; rows: [string, string][] }[] = [
     rows: [
       ["Esc", "Pause · release mouse"],
       ["Wheel", "Camera distance"],
+      ["B", "First-person view"],
       ["M", "Mute"],
       ["N", "Day / dusk / night"],
       ["1 – 4", "Play · Explore · Tour · Plan"],
