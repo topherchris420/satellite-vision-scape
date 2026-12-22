@@ -12,6 +12,10 @@ They are fiction. They stand for nothing about the real site.
 
 The bodywork is not a downloaded model. `src/game/vehicles/mustang/body.ts` describes the car as a solid and extracts its surface when the game starts, with doors, wheels, steering wheel and instrument needles as separate parts. The needles show the simulated engine speed and road speed.
 
+## Seeing it properly
+
+`/mustang` path traces the same car on its own, with a physical sky, bounced light and high dynamic range output; in the game, the Mustang nearest the camera reflects its real surroundings on High and Ultra. See [The Mustang studio](MUSTANG_STUDIO.md).
+
 ## The soft body
 
 There is no rigid car underneath. The body is a lattice of point masses joined by beams (`softbody/lattice.ts`, `mustang/SoftCar.ts`), solved 1,200 times a second. Beams are springs until they yield, then keep their new length, and past a limit they break. Tyres, suspension, engine and gearbox push on that lattice, and what the car hits is met by its nodes. A dent is what is left afterwards: the panels, lamps, doors, wheel positions, handling and engine all follow from it. The skin is carried by the nodes, creases where the metal has flowed, and shows primer and bare steel where it is worst.

@@ -183,6 +183,18 @@ export class MustangVisual implements VehicleModel {
     for (const d of this.dents) d.apply(shift, damage);
   }
 
+  /**
+   * What the paint, chrome and glass reflect: a captured picture of the car's
+   * surroundings, or null for the scene's sky.
+   */
+  setEnvironment(env: THREE.Texture | null, intensity = 1): void {
+    for (const m of this.materials) {
+      if (!(m instanceof THREE.MeshStandardMaterial)) continue;
+      m.envMap = env;
+      m.envMapIntensity = intensity;
+    }
+  }
+
   setLights(headlights: boolean, braking: boolean): void {
     if (headlights === this.headlights && braking === this.braking) return;
     this.headlights = headlights;

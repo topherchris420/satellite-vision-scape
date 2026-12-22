@@ -1,0 +1,51 @@
+name: Mustang studio render
+
+# Builds the site, opens /mustang in headless Chromium and lets Photon path trace the car
+# in every lighting preset. With no GPU on the runner, WebGPU runs on SwiftShader (a
+# software Vulkan), so the frame times in the log describe this machine's CPU, not a
+# graphics card. The pictures are uploaded as an artifact.
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "src/lib/photon/**"
+      - "src/components/mustang/**"
+      - "src/routes/mustang.tsx"
+      - "src/game/vehicles/mustang/**"
+      - "scripts/capture-mustang-studio.mjs"
+      - ".github/workflows/mustang-render.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  render:
+    # Playwright 1.56 installs Chromium on 24.04, not on the newer image ubuntu-latest points to.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: bun install --frozen-lockfile
+      - run: bunx playwright install --with-deps chromium
+      - name: Build and serve the site
+        run: |
+          NITRO_PRESET=node-server bunx vite build
+          PORT=3000 HOST=127.0.0.1 nohup node .output/server/index.mjs > server.log 2>&1 &
+          for i in $(seq 1 60); do curl -sf http://127.0.0.1:3000/mustang > /dev/null && break; sleep 2; done
+      - name: Path trace the Mustang
+        run: node scripts/capture-mustang-studio.mjs --url http://127.0.0.1:3000/mustang --out mustang-studio --w 640 --h 360 --spp 16
+      - name: Frame times
+        if: always()
+        run: cat mustang-studio/timings.json || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mustang-studio
+          path: mustang-studio
