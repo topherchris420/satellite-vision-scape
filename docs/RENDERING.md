@@ -2,6 +2,16 @@
 
 How Pine Gap is lit, and which parts run on which tier. Everything here is presentation: none of it reaches the simulation, so a recorded run is the same run however it is drawn.
 
+|                                           | Phone | Low | Medium | High, Ultra |
+| ----------------------------------------- | ----- | --- | ------ | ----------- |
+| Red ground lighting everything from below | yes   | yes | yes    | yes         |
+| Daylight exposure and grade               | no    | yes | yes    | yes         |
+| HDR output, on an HDR display             | no    | yes | yes    | yes         |
+| Bounced light from the probes             | no    | no  | yes    | yes         |
+| Volumetric clouds                         | no    | no  | no     | yes         |
+
+Phones draw straight to the canvas with no post-processing, as they did before.
+
 ## Global illumination
 
 Shade at Pine Gap is not grey. The red ground lights the underside of a radome, a white dome lights the ground beside it, and a corridor between two sheds is darker than the open plain. The site's own light now does that.
@@ -11,7 +21,7 @@ Shade at Pine Gap is not grey. The red ground lights the underside of a radome, 
 - **Shading.** The probes are one half-float 3D texture. A surface multiplies its ordinary ambient light by the ratio between its own probe and an unobstructed plain's (`sky/shaderChunks.ts`), so in the open nothing changes and the sky's fine detail is kept. The programs always contain the lookup, at zero strength until a solution arrives, so nothing recompiles.
 - **No clock, no random number.** The same scene and light always give the same volume. `tests/gi-solver.test.ts` holds it to cases with known answers.
 
-The current time of day is solved first and the other two after it, so changing the light later is immediate. Until the first arrives (a few seconds) the ambient light is the open plain's, as it was before.
+The current time of day is solved first and the other two after it, so changing the light later is immediate. Until the first arrives (a few seconds) the ambient light is the open plain's.
 
 **Limits.** Bounced light is static: doors and vehicles neither block nor add to it, though they receive it. Detail finer than a probe cell is left to the ambient occlusion pass.
 

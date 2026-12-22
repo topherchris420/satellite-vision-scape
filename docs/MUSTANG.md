@@ -4,6 +4,10 @@ Choose **Walk the site** and two Fox-body Mustang convertibles are parked about 
 
 They are fiction. They stand for nothing about the real site.
 
+| In the lot | From the driver's eyes |
+| --- | --- |
+| ![Two white Fox-body Mustang convertibles in the car park, one being driven, with the instrumentation dish and a radome behind](media/screens/mustang/lot.jpg) | ![Looking over a red steering wheel, both gloved hands on the rim, at the car park and a parked 4x4](media/screens/mustang/drivers-eye.jpg) |
+
 ## The car
 
 The bodywork is not a downloaded model. `src/game/vehicles/mustang/body.ts` describes the car as a solid and extracts its surface when the game starts, with doors, wheels, steering wheel and instrument needles as separate parts. The needles show the simulated engine speed and road speed.
