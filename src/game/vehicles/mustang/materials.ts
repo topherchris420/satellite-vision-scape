@@ -258,7 +258,7 @@ totalEmissiveRadiance = vColor.rgb * muLit * ( 0.75 + 0.5 * abs( sin( vRest.x * 
   });
 }
 
-/** Windshield glass: a green tint, strong at grazing angles, crazed once it is hit. */
+/** Windshield glass: a green tint, a full-strength reflection, crazed once it is hit. */
 export function glassMaterial(): THREE.MeshPhysicalMaterial {
   const m = new THREE.MeshPhysicalMaterial({
     color: "#0f1a17",
@@ -269,6 +269,7 @@ export function glassMaterial(): THREE.MeshPhysicalMaterial {
     depthWrite: false,
     side: THREE.DoubleSide,
     specularIntensity: 1,
+    premultipliedAlpha: true,
   });
   return patched(m, "mustang-glass", (shader) => {
     shader.fragmentShader = shader.fragmentShader
@@ -290,7 +291,12 @@ for ( int j = -1; j <= 1; j ++ ) for ( int i = -1; i <= 1; i ++ ) {
 float muCrack = ( 1.0 - smoothstep( 0.0, 0.035 + fwidth( muB - muA ), muB - muA ) ) * smoothstep( 0.1, 0.24, vWear );
 outgoingLight = mix( outgoingLight, outgoingLight + vec3( 0.35 ) * ( reflectedLight.directDiffuse + reflectedLight.indirectDiffuse + 0.35 ), muCrack );
 diffuseColor.a = max( mix( diffuseColor.a, 0.9, muEdge ), max( muCrack * 0.75, smoothstep( 0.1, 0.4, vWear ) * 0.22 ) );
-#include <opaque_fragment>`,
-      );
+#include <opaque_fragment>
+// Glass reflects at full strength however clear it is: only the light from the
+// glass itself is weighted by its opacity, and the blend adds the reflection on top.
+vec3 muSpec = reflectedLight.directSpecular + reflectedLight.indirectSpecular;
+gl_FragColor = vec4( max( outgoingLight - muSpec, 0.0 ) * diffuseColor.a + muSpec, diffuseColor.a );`,
+      )
+      .replace("#include <premultiplied_alpha_fragment>", "");
   });
 }

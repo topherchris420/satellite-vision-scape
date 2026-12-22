@@ -436,6 +436,7 @@ The simulation uses stylised vehicle dynamics and simplified collision geometry.
 | How startup and frame rate were measured and what changed | [Performance](docs/PERFORMANCE.md) |
 | Global illumination, volumetric clouds and HDR output | [Light, sky and HDR](docs/RENDERING.md) |
 | The soft-bodied Mustangs and denting 4x4s | [The Mustangs](docs/MUSTANG.md) |
+| The Mustang path traced in the browser, at `/mustang` | [The Mustang studio](docs/MUSTANG_STUDIO.md) |
 | Reproducible experiments and hypothesis tracking | [Experiments](docs/EXPERIMENTS.md) · [Research backlog](experiments/HYPOTHESES.md) |
 | Prompt assists, capability probes and model comparisons | [Next-model method](docs/NEXT_MODEL.md) |
 | Proposed mathematical extension; not yet tested | [Research proposal](docs/MATH_RESEARCH.md) |
