@@ -12,7 +12,7 @@
 
 /** Must match the Float32Array layout written by `Photon.writeUniforms`. */
 export const UNIFORMS = /* wgsl */ `
-struct Rect { corner: vec4f, u: vec4f, v: vec4f, radiance: vec4f }
+struct Rect { corner: vec4f, u: vec4f, v: vec4f, radiance: vec4f } // radiance.w 1: unseen by the camera
 struct Uniforms {
   camPos: vec4f,      // w: tan(fov/2)
   camFwd: vec4f,      // w: aspect
@@ -575,6 +575,7 @@ fn trace(@builtin(global_invocation_id) id: vec3u) {
     // Area lights.
     var lamp = -1;
     for (var i = 0u; i < U.rectCount.x; i++) {
+      if (bounce == 0u && U.rects[i].radiance.w > 0.5) { continue; }
       let tr = hitRect(i, org, dir);
       if (tr < t) { t = tr; lamp = i32(i); onGround = false; dome = -1; }
     }
@@ -636,7 +637,9 @@ fn trace(@builtin(global_invocation_id) id: vec3u) {
       gAlbedo = max(mix(gAlbedo, vec3f(0.6), s.metal), vec3f(0.03));
     }
 
-    if (any(s.emission > vec3f(0.0))) {
+    // Lamp lenses are seen glowing; the light they throw comes from the lamp
+    // rectangles in front of them, which are sampled directly.
+    if (bounce == 0u && any(s.emission > vec3f(0.0))) {
       radiance += throughput * s.emission;
     }
 
@@ -708,8 +711,9 @@ fn trace(@builtin(global_invocation_id) id: vec3u) {
     let wi = sampleBsdf(s, wo);
     if (dot(wi, ng) <= 0.0) { break; }
     let b = evalBsdf(s, wo, wi);
-    if (b.pdf <= 0.0) { break; }
+    if (b.pdf <= 1e-12) { break; }
     throughput *= b.f / b.pdf;
+    if (any(throughput > vec3f(1e6))) { break; }
     bsdfPdf = b.pdf;
     specular = false;
     org = pos;
@@ -723,7 +727,8 @@ fn trace(@builtin(global_invocation_id) id: vec3u) {
     }
   }
 
-  if (any(radiance != radiance)) { radiance = vec3f(0.0); }
+  // A sample that went wrong (not a number, or infinite) would spread through the filter.
+  if (any(radiance != radiance) || any(abs(radiance) > vec3f(1e18))) { radiance = vec3f(0.0); }
   let prev = select(vec4f(0.0), accum[pix], U.size.z > 0u);
   accum[pix] = prev + vec4f(radiance, 1.0);
   if (U.size.z == 0u) {
@@ -763,7 +768,8 @@ fn atrous(@builtin(global_invocation_id) id: vec3u) {
   let stepSize = i32(P.x);
   let first = stepSize == 1;
   let i = id.y * W + id.x;
-  let c = lightAt(i, first);
+  var c = lightAt(i, first);
+  if (any(c != c) || any(abs(c) > vec3f(1e18))) { c = vec3f(0.0); }
   let g = gbuf[i * 2u];
   let samples = max(accum[i].w, 1.0);
   let sigmaC = 0.9 * U.view.w / sqrt(samples);
@@ -778,7 +784,8 @@ fn atrous(@builtin(global_invocation_id) id: vec3u) {
       let y = i32(id.y) + dy * stepSize;
       if (x < 0 || y < 0 || x >= i32(W) || y >= i32(H)) { continue; }
       let j = u32(y) * W + u32(x);
-      let q = lightAt(j, first);
+      var q = lightAt(j, first);
+      if (any(q != q) || any(abs(q) > vec3f(1e18))) { continue; }
       let gq = gbuf[j * 2u];
       let h = kernel[abs(dx)] * kernel[abs(dy)];
       let wn = pow(max(0.0, dot(g.xyz, gq.xyz)), 64.0);

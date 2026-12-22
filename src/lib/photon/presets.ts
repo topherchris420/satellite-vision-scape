@@ -7,6 +7,8 @@ export interface RectLight {
   v: Rgb;
   /** Radiance of the diffuser, cd/m²-like units. */
   radiance: Rgb;
+  /** Not seen by the camera itself, only by what it lights: a lamp's light, where the lens is drawn. */
+  hidden?: boolean;
 }
 
 export interface LightingPreset {
@@ -64,11 +66,27 @@ export const LIGHTING: LightingPreset[] = [
     id: "dusk",
     domes: SITE_DOMES,
     label: "Dusk, lamps on",
-    sun: { elevation: -1.2, azimuth: 150 },
-    ev100: 6.2,
+    sun: { elevation: -3.2, azimuth: 150 },
+    ev100: 5.0,
     ground: { kind: 0, albedo: RED_EARTH, roughness: 0.92 },
     lampsLit: true,
-    rects: [],
+    // The headlamps' light: a rectangle over each lens, about 200,000 cd/m², facing forward.
+    rects: [
+      {
+        corner: [2.205, 0.61, -0.6],
+        u: [0, 0.085, 0],
+        v: [0, 0, 0.2],
+        radiance: [210_000, 190_000, 150_000],
+        hidden: true,
+      },
+      {
+        corner: [2.205, 0.61, 0.4],
+        u: [0, 0.085, 0],
+        v: [0, 0, 0.2],
+        radiance: [210_000, 190_000, 150_000],
+        hidden: true,
+      },
+    ],
   },
   {
     id: "studio",

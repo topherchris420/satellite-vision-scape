@@ -27,10 +27,10 @@ Every frame adds one or more **samples** to every pixel: a ray from a thin lens,
   - **Wheels:** clear-coated cast aluminium.
   - **Glass:** a thin sheet of index 1.52 with its green tint. Reflection and transmission follow the Fresnel equations, including light bouncing inside the sheet, and the windshield's shadow is tinted rather than black.
   - **Rubber, vinyl, leather, carpet:** dielectrics with their own roughness. What their surface does not reflect is diffused, so they never reflect more light than arrives.
-  - **Lamps:** a mirror bowl behind clear glass; lit at dusk at about 200,000 cd/m².
+  - **Lamps:** a mirror bowl behind clear glass. At dusk the lenses glow at about 200,000 cd/m², and a rectangle over each headlamp, sampled directly like the softboxes, throws their light on the ground ahead.
 - **Microfacets.** All glossy reflection is GGX with Smith shadowing, sampled from the distribution of visible normals (Heitz 2018), so rough metal loses no energy at grazing angles to bad samples.
 - **Noise.** While the picture is young, an edge-avoiding à-trous wavelet filter (Dammertz et al. 2010) smooths the light, not the textures, stopping at edges in depth, normal and brightness. It fades out as samples accumulate, so the settled picture is the unfiltered one.
-- **Glare.** A quarter-size copy of the light is spread by a lens-like point spread (a wide core and a long faint tail) and mixed back in at 3.5%.
+- **Glare.** A quarter-size copy of the light is spread by a lens-like point spread (a wide core and a long faint tail) and mixed back in at 1.5%.
 - **Display.** Exposure in EV100, then the AgX tone curve. On an HDR display, the canvas is floating point with extended range: below white it is the same picture, and highlights (sun on chrome, headlamps) carry on up to four times white.
 
 ## Speed

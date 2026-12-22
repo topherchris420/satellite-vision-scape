@@ -80,7 +80,7 @@ export class Photon {
   maxSamples: number;
   bounces = 6;
   denoise = 1;
-  bloom = 0.035;
+  bloom = 0.015;
   lampsLit = false;
 
   static async create(canvas: HTMLCanvasElement, options: PhotonOptions = {}): Promise<Photon> {
@@ -399,7 +399,7 @@ export class Photon {
         f.fill(0, o, o + 16);
         continue;
       }
-      f.set([...r.corner, 0, ...r.u, 0, ...r.v, 0, ...r.radiance, 0], o);
+      f.set([...r.corner, 0, ...r.u, 0, ...r.v, 0, ...r.radiance, r.hidden ? 1 : 0], o);
     }
     u.set([this.skySize[0], this.skySize[1], 0, 0], 108);
     const domes = L.domes ?? [];
