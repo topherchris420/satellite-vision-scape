@@ -92,8 +92,8 @@ void mainImage( const in vec4 inputColor, const in vec2 uv, out vec4 outputColor
   float sat = mix( uDarkSaturation, uSaturation, smoothstep( 0.015, 0.25, l ) );
   c = max( l + sat * ( c - l ), 0.0 );
   // What tone mapping is about to squeeze under white, for a display that can go over it:
-  // from diffuse white up, reaching the peak where the curve itself runs out.
-  float gain = exp2( log2( uPeak ) * clamp( log2( max( l, 1.0 ) ) / 4.0, 0.0, 1.0 ) );
+  // from just over a white wall in full sun, reaching the peak where the curve itself runs out.
+  float gain = exp2( log2( uPeak ) * clamp( ( log2( max( l, 2.0 ) ) - 1.0 ) / 3.0, 0.0, 1.0 ) );
   c = pgAgx( c );
   float L = dot( c, PG_LUMA );
   c += uShadowTint * ( 1.0 - smoothstep( 0.0, 0.45, L ) ) + uHighlightTint * smoothstep( 0.35, 1.0, L );

@@ -655,8 +655,8 @@ export class VehicleVisual implements VehicleModel {
     // Windscreen rubber surround.
     b.add(this.box(1.86, 0.05, 0.05, 0.02), lib.seal, [0, 1.93, 0.735]);
     b.add(this.box(1.86, 0.05, 0.12, 0.02), lib.seal, [0, 1.15, 0.99]);
-    const column = this.cylinder(0.03, 0.035, 0.42, 8);
-    b.add(column, lib.seal, [s.seats.driver[0], 1.18, 0.6], [0.45 + Math.PI / 2, 0, 0]);
+    const column = this.cylinder(0.03, 0.035, 0.575, 8);
+    b.add(column, lib.seal, [s.seats.driver[0], 1.214, 0.53], [0.45 + Math.PI / 2, 0, 0]);
     // Rear-view mirror.
     b.add(this.box(0.24, 0.07, 0.02, 0.01), lib.seal, [0, 1.84, 0.68]);
 

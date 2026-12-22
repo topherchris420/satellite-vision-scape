@@ -5,6 +5,7 @@ import { GameplayState } from "../src/game/core/GameState";
 import { EventBus } from "../src/game/core/EventBus";
 import type { GameEvents } from "../src/game/core/events";
 import { CharacterAnimator } from "../src/game/player/CharacterAnimator";
+import { HOLLOW } from "../src/game/player/hand";
 import { CollisionWorld } from "../src/game/world/CollisionWorld";
 import { CollisionLayer, createBox } from "../src/game/world/colliders";
 import { GroundQuery } from "../src/game/world/GroundQuery";
@@ -271,7 +272,6 @@ describe("the 4x4s' soft bodywork", () => {
 
 test("a seated driver's hands reach the steering wheel", () => {
   const upper = 0.285;
-  const fore = 0.315;
   for (const spec of [UTILITY_4X4, MUSTANG_SPEC])
     for (const turn of [-2, -0.4, 0, 0.4, 2]) {
       const pose = new CharacterAnimator().update(1 / 60, {
@@ -282,7 +282,7 @@ test("a seated driver's hands reach the steering wheel", () => {
         const [arm, out, elbow] =
           side === 1 ? [pose.lArm, pose.lArmOut, pose.lElbow] : [pose.rArm, pose.rArmOut, pose.rElbow];
         // Forward through the joints, as CharacterVisual hangs them.
-        const hand = new THREE.Vector3(0, -fore, 0)
+        const hand = new THREE.Vector3(-HOLLOW.x * side, -HOLLOW.y, 0)
           .applyEuler(new THREE.Euler(-elbow, 0, 0))
           .add(new THREE.Vector3(0, -upper, 0))
           .applyEuler(new THREE.Euler(-arm, 0, out))
@@ -290,8 +290,9 @@ test("a seated driver's hands reach the steering wheel", () => {
           .applyEuler(new THREE.Euler(pose.spinePitch, pose.spineYaw, 0))
           .add(new THREE.Vector3(0, spec.seats.driver[1] + 0.08, spec.seats.driver[2]));
         const { wheel } = spec.cockpit;
-        const hub = new THREE.Vector3(0, wheel.y, wheel.z);
-        expect(Math.abs(hand.distanceTo(hub) - wheel.radius)).toBeLessThan(0.06);
+        // In the plane of the wheel: how far the closed hand's hollow is from the rim's centre line.
+        const at = hand.sub(new THREE.Vector3(0, wheel.y, wheel.z)).applyEuler(new THREE.Euler(-wheel.tilt, 0, 0));
+        expect(Math.hypot(Math.hypot(at.x, at.y) - wheel.radius, at.z)).toBeLessThan(0.02);
       }
     }
 });

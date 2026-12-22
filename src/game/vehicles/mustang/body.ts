@@ -9,7 +9,7 @@ import { clamp, computeNormals, lathe, lerp, normalize, type MeshData, type Vec3
 
 export const WHEEL = { radius: 0.327, width: 0.222, frontX: 1.3, rearX: -1.253, track: 0.722 };
 export const DRIVER_EYE: Vec3 = [-0.44, 1.135, -0.36];
-export const STEERING = { hub: [0.155, 0.85, -0.36] as Vec3, tilt: 0.42 };
+export const STEERING = { hub: [0, 0.85, -0.36] as Vec3, tilt: 0.42 };
 /** Rev counter and speedometer: face centre, sweep start and radius. */
 export const DIALS = { x: 0.2585, y: 0.873, tach: -0.45, speed: -0.3, radius: 0.052, tilt: -0.15 };
 
@@ -719,7 +719,7 @@ export function buildCarMesh(cell = 0.045): CarMesh {
     put(block([0.004, -0.004, s * 0.132], [0.026, 0.012, 0.052], 0.01), "trim", 4, wheelMap);
     put(block([-0.105, -0.004, s * 0.082], [0.062, 0.01, 0.018], 0.009, 0, s * 0.45), "trim", 4, wheelMap);
   });
-  put(tube([[hub[0] + 0.01, hub[1] - 0.005, hub[2]], [hub[0] + 0.24, hub[1] - 0.11, hub[2]]], 0.034, 10), "trim"); // prettier-ignore
+  put(tube([[hub[0] + 0.01, hub[1] - 0.005, hub[2]], [0.395, 0.74, hub[2]]], 0.034, 10), "trim"); // prettier-ignore
   both((s) => put(tube([[hub[0] + 0.07, hub[1] - 0.03, hub[2]], [hub[0] + 0.05, hub[1] + 0.0, hub[2] + s * 0.16]], 0.006, 6), "dark")); // prettier-ignore
 
   // ── Wheels: 225/55 on five-spoke alloys ───────────────────────────────────

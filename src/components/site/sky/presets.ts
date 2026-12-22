@@ -94,9 +94,10 @@ export const SKY_PRESETS: Record<TimeOfDay, SkyPreset> = {
     night: 0,
     siteLights: 0,
     grade: {
-      exposure: 1.05,
+      // Bright enough that a white dome in full sun is nearly white.
+      exposure: 1.8,
       balance: [1, 1, 1],
-      contrast: 1.06,
+      contrast: 1.14,
       saturation: 1.06,
       shadowTint: [-0.003, 0.0, 0.006],
       highlightTint: [0.012, 0.006, -0.008],

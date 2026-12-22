@@ -351,7 +351,7 @@ export class CloudPanorama {
       this.tile = (this.tile + 1) % TILES;
       if (this.filled < TILES) this.filled++;
     }
-    if (this.filled >= TILES) this.ready = Math.min(1, this.ready + dt * 1.5);
+    if (this.filled >= TILES) this.ready = Math.min(1, this.ready + Math.max(dt, 1 / 60) * 1.5);
   }
 
   dispose(): void {

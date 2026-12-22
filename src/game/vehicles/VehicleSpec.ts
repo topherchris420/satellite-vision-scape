@@ -174,7 +174,7 @@ export const UTILITY_4X4: VehicleSpec = {
     passenger: [0.42, 1.0, -0.16],
   },
   cockpit: {
-    wheel: { y: 1.3, z: 0.42, tilt: 0.45, radius: 0.19 },
+    wheel: { y: 1.35, z: 0.27, tilt: 0.45, radius: 0.19 },
     recline: 0.16,
     hip: 1.38,
     knee: 0.72,

@@ -1,3 +1,4 @@
+import { handParts } from "./hand";
 import { createSidearmParts } from "./sidearmVisual";
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
@@ -644,24 +645,23 @@ export class CharacterVisual {
       eb.add(
         lathe(
           [
-            [0.036, -0.215],
-            [0.034, -0.245],
-            [0.031, -0.255],
+            [0.0375, -0.196],
+            [0.041, -0.198],
+            [0.0415, -0.206],
+            [0.0395, -0.21],
+            [0.0375, -0.232],
+            [0.031, -0.25],
+            [0.026, -0.262],
           ],
-          12,
+          18,
         ),
         m.gloves,
         [0, 0, 0],
       );
-      // Palm, curled fingers and thumb.
-      eb.add(rbox(0.04, 0.085, 0.075, 0.016), m.gloves, [0, -0.29, 0.008]);
-      eb.add(rbox(0.036, 0.06, 0.07, 0.016), m.gloves, [-0.008 * sign, -0.345, 0.02], [0.35, 0, 0]);
-      eb.add(
-        rbox(0.022, 0.055, 0.024, 0.01),
-        m.gloves,
-        [-0.012 * sign, -0.29, 0.05],
-        [0.5, 0, 0.3 * sign],
-      );
+      for (const g of handParts(sign)) eb.add(t(g), m.gloves, [0, 0, 0]);
+      // Wrist strap, and a padded guard over the knuckles.
+      eb.add(rbox(0.012, 0.02, 0.05, 0.005), m.dark, [0.034 * sign, -0.222, 0]);
+      eb.add(rbox(0.01, 0.024, 0.072, 0.004), m.dark, [0.0215 * sign, -0.313, 0.002]);
     }
 
     // Legs: thigh with cargo pocket, knee pad, calf, tan boots with soles.
@@ -891,15 +891,7 @@ export class CharacterVisual {
       elbow.position.y = -0.285;
       shoulder.add(elbow);
       this.part(elbow, capsule(0.046, 0.15), m.hoodie, 0, -0.11, 0);
-      const hand = this.part(
-        elbow,
-        this.geometry(new THREE.SphereGeometry(0.046, 10, 8)),
-        m.skin,
-        0,
-        -0.262,
-        0.005,
-      );
-      hand.scale.set(0.85, 1.15, 0.7);
+      for (const g of handParts(sign)) this.part(elbow, this.geometry(g), m.skin, 0, 0, 0);
     }
 
     // Legs: relaxed trousers and trainers.

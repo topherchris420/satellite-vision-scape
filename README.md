@@ -39,6 +39,7 @@ Everything runs in the browser, needs no account or key, and works on desktop an
 | **Race Jev** | Beat the recorded time of an AI agent on the same course, with the same physics. |
 | **After Hours** | Work a night shift, follow a radio signal and see how a midnight concert ends. |
 | **Free Roam** | Sixteen seeded scenarios that you, a scripted baseline or a live model can play, then replay and compare. |
+| **Walk the site** | No objective. Go on foot, or take a 4x4 or one of [two Mustangs](docs/MUSTANG.md) from the lots. |
 | **Explore, Tour and Plan** | Survey the reconstruction from above: antennas from a public 2016 survey, terrain and buildings approximate. |
 
 Pine Gap rewards a careful look. Take your time with the instruments. Discoveries you choose to follow are saved in this browser, and you can return to the survey whenever you like.
@@ -237,6 +238,7 @@ These are Pine Gap's controls. San Fierro's are in [Chapter I](#chapter-i--san-f
 | Jump / handbrake | `Space` | `Space` |
 | Interact / enter / exit | `E` | `E` |
 | Headlights | — | `L` |
+| First-person view (not in Free Roam) | `B` | `B` |
 
 **General:** `Esc` pauses and releases the mouse; `M` mutes; the mouse wheel adjusts camera distance. `1`–`4` select Play, Explore, Tour and Plan. **Press `H` to reclaim control while an agent is playing.**
 
@@ -432,6 +434,8 @@ The simulation uses stylised vehicle dynamics and simplified collision geometry.
 | Seeded scenarios, shared actions, replay and comparison | [Free Roam](docs/FREE_ROAM.md) · [Acceptance review](docs/FREE_ROAM_ACCEPTANCE.md) |
 | San Fierro's traffic, police, wanted level, side jobs and wallet | [San Fierro streets](docs/CITY_STREETS.md) |
 | How startup and frame rate were measured and what changed | [Performance](docs/PERFORMANCE.md) |
+| Global illumination, volumetric clouds and HDR output | [Light, sky and HDR](docs/RENDERING.md) |
+| The soft-bodied Mustangs and denting 4x4s | [The Mustangs](docs/MUSTANG.md) |
 | Reproducible experiments and hypothesis tracking | [Experiments](docs/EXPERIMENTS.md) · [Research backlog](experiments/HYPOTHESES.md) |
 | Prompt assists, capability probes and model comparisons | [Next-model method](docs/NEXT_MODEL.md) |
 | Proposed mathematical extension; not yet tested | [Research proposal](docs/MATH_RESEARCH.md) |

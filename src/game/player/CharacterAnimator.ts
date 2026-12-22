@@ -1,4 +1,5 @@
 import { clamp, damp, lerp, smoothstep, TAU } from "../core/math";
+import { HOLLOW } from "./hand";
 import type { Cockpit } from "../vehicles/VehicleSpec";
 
 /**
@@ -387,8 +388,8 @@ export class CharacterAnimator {
     p.lHip = p.rHip = c.hip;
     p.lKnee = p.rKnee = c.knee;
     p.lAnkle = p.rAnkle = -c.ankle;
-    // Past about a quarter turn the hands let the rim slide, as a driver's do.
-    const turn = Math.tanh(seat.turn);
+    // Past about an eighth of a turn the hands let the rim slide, as a driver's do.
+    const turn = 0.8 * Math.tanh(seat.turn / 0.8);
     this.reach(p, seat, 1, 0.22 - turn);
     this.reach(p, seat, -1, 0.22 + turn);
   }
@@ -396,12 +397,12 @@ export class CharacterAnimator {
   /** Bends one arm so the hand closes on the rim, `lift` radians above the level of the hub. */
   private reach(p: CharacterPose, seat: SeatedAt, side: 1 | -1, lift: number): void {
     const { wheel, recline } = seat.cockpit;
-    // The palm closes on the inside of the rim.
-    const grip = wheel.radius - 0.03;
+    // Palm outside the rim, which runs through the hollow of the closed hand.
+    const grip = wheel.radius + HOLLOW.x;
     const up = grip * Math.sin(lift);
     const x = side * (grip * Math.cos(lift) - ARM.x);
     const y = wheel.y - seat.pelvis[1] - ARM.spine + up * Math.cos(wheel.tilt);
-    const z = wheel.z + 0.03 - seat.pelvis[2] + up * Math.sin(wheel.tilt);
+    const z = wheel.z - seat.pelvis[2] + up * Math.sin(wheel.tilt);
     // Into the leaning spine's frame, from the shoulder.
     const cos = Math.cos(recline);
     const sin = Math.sin(recline);
