@@ -1,4 +1,5 @@
 import { GI_COEFFICIENTS as C, GI_LAYERS, GI_SPACING, heightLayer, layerHeight } from "./grid";
+import { irradiance } from "./read";
 import { GI_PRIMITIVE_STRIDE as S, type GiLight, type GiScene } from "./scene";
 import { GiTracer } from "./trace";
 
@@ -42,13 +43,13 @@ export function sphereDirections(count: number): Float32Array {
   return out;
 }
 
-/** Diffuse irradiance on a surface facing (nx, ny, nz), for one channel at `o`. */
-export function irradiance(c: ArrayLike<number>, o: number, nx: number, ny: number, nz: number): number {
-  const mean = c[o];
-  return Math.PI * Math.max(0.04 * mean, mean + 2 * (c[o + 1] * nx + c[o + 2] * ny + c[o + 3] * nz));
-}
-
-export function skyRadiance(light: GiLight, dx: number, dy: number, dz: number, out: Float32Array): void {
+export function skyRadiance(
+  light: GiLight,
+  dx: number,
+  dy: number,
+  dz: number,
+  out: Float32Array,
+): void {
   const { sun, sky, skyWidth: w, skyHeight: h } = light;
   const hl = Math.hypot(dx, dz);
   const sl = Math.hypot(sun[0], sun[2]);
@@ -72,24 +73,27 @@ export function skyRadiance(light: GiLight, dx: number, dy: number, dz: number, 
 function openPlain(light: GiLight, dirs: Float32Array, skies: Float32Array): Float32Array {
   const n = dirs.length / 3;
   const out = new Float32Array(C);
-  // The plain is lit by the sun and the whole sky; one pass of the sky's own
-  // irradiance closes it (light leaving a plain never comes back to it).
-  const up = [0, 0, 0];
-  for (let i = 0; i < n; i++) {
-    const y = dirs[i * 3 + 1];
-    if (y > 0) for (let c = 0; c < 3; c++) up[c] += (skies[i * 3 + c] * y * 4 * Math.PI) / n;
-  }
+  // The plain is lit by the sun and the sky, and the light it returns reaches it again only
+  // through how a probe is read. A few rounds settle that on the answer the solver itself
+  // reaches where nothing stands.
   const sunlit = Math.max(0, light.sun[1]);
-  for (let i = 0; i < n; i++) {
-    const y = dirs[i * 3 + 1];
-    for (let c = 0; c < 3; c++) {
-      const l =
-        y > 0 ? skies[i * 3 + c] : (light.plain[c] * (light.sunColor[c] * sunlit + up[c])) / Math.PI;
-      out[c * 4] += l / n;
-      out[c * 4 + 1] += (l * dirs[i * 3]) / n;
-      out[c * 4 + 2] += (l * y) / n;
-      out[c * 4 + 3] += (l * dirs[i * 3 + 2]) / n;
+  const up = [0, 0, 0];
+  for (let round = 0; round < 8; round++) {
+    out.fill(0);
+    for (let i = 0; i < n; i++) {
+      const y = dirs[i * 3 + 1];
+      for (let c = 0; c < 3; c++) {
+        const l =
+          y > 0
+            ? skies[i * 3 + c]
+            : (light.plain[c] * (light.sunColor[c] * sunlit + up[c])) / Math.PI;
+        out[c * 4] += l / n;
+        out[c * 4 + 1] += (l * dirs[i * 3]) / n;
+        out[c * 4 + 2] += (l * y) / n;
+        out[c * 4 + 3] += (l * dirs[i * 3 + 2]) / n;
+      }
     }
+    for (let c = 0; c < 3; c++) up[c] = irradiance(out, c * 4, 0, 1, 0);
   }
   return out;
 }
@@ -153,7 +157,15 @@ export function solveGi(scene: GiScene, light: GiLight, options: GiSolveOptions 
   const total = active.length * passes;
 
   /** Indirect irradiance at a surface point, from the volume as last solved. */
-  const gather = (x: number, y: number, z: number, n: GiTracer, hx: number, hy: number, hz: number) => {
+  const gather = (
+    x: number,
+    y: number,
+    z: number,
+    n: GiTracer,
+    hx: number,
+    hy: number,
+    hz: number,
+  ) => {
     const fx = (x - minX) / GI_SPACING;
     const fz = (z - minZ) / GI_SPACING;
     if (fx < 0 || fz < 0 || fx >= nx - 1 || fz >= nz - 1) {

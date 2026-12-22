@@ -1,11 +1,18 @@
 import { describe, expect, test } from "bun:test";
 import { getSkyState } from "@/components/site/sky/presets";
 import { giLight } from "@/lib/gi/light";
-import { GI_COEFFICIENTS as C, GI_LAYERS, GI_SPACING, heightLayer, layerHeight } from "@/lib/gi/grid";
+import {
+  GI_COEFFICIENTS as C,
+  GI_LAYERS,
+  GI_SPACING,
+  heightLayer,
+  layerHeight,
+} from "@/lib/gi/grid";
 import { packVolume, toHalf } from "@/lib/gi/pack";
 import { GI_BOX, GI_SPHERE, type GiLight, type GiScene } from "@/lib/gi/scene";
 import { buildGiScene, PLAIN } from "@/lib/gi/site-scene";
-import { irradiance, solveGi } from "@/lib/gi/solve";
+import { irradiance } from "@/lib/gi/read";
+import { solveGi } from "@/lib/gi/solve";
 import { GiTracer } from "@/lib/gi/trace";
 
 /** A flat plain, 60 m square, with whatever stands on it. */
@@ -25,7 +32,15 @@ function plainScene(kinds: number[] = [], primitives: number[] = [], ground = PL
 const day = (): GiLight => giLight(getSkyState("day"), PLAIN);
 const white = [0.7, 0.7, 0.7];
 /** Diffuse light on a face at a probe, as a multiple of what the open plain gives it. */
-function ratio(scene: GiScene, light: GiLight, i: number, j: number, layer: number, n: [number, number, number], rays = 256) {
+function ratio(
+  scene: GiScene,
+  light: GiLight,
+  i: number,
+  j: number,
+  layer: number,
+  n: [number, number, number],
+  rays = 256,
+) {
   const v = solveGi(scene, light, { rays });
   const p = (layer * scene.grid.nx * scene.grid.nz + j * scene.grid.nx + i) * C;
   return [0, 4, 8].map(
@@ -47,14 +62,65 @@ describe("light probe lattice", () => {
   });
 });
 
+describe("reading a probe", () => {
+  const over = (probe: number[]) => {
+    let least = Infinity;
+    let most = 0;
+    let total = 0;
+    const steps = 2000;
+    for (let i = 0; i < steps; i++) {
+      const y = 1 - (2 * i + 1) / steps;
+      const e = irradiance(probe, 0, Math.sqrt(1 - y * y), y, 0) / Math.PI;
+      least = Math.min(least, e);
+      most = Math.max(most, e);
+      total += e / steps;
+    }
+    return { least, most, total };
+  };
+  test("nearly even light reads as two bands of harmonics do", () => {
+    for (const cos of [-1, -0.5, 0, 0.5, 1])
+      expect(
+        irradiance([1, 0, 0.05, 0], 0, Math.sqrt(1 - cos * cos), cos, 0) / Math.PI,
+      ).toBeCloseTo(1 + 0.1 * cos, 2);
+  });
+  test("light from one side never turns a face negative or clamped, and keeps its total", () => {
+    for (const lean of [0.2, 0.55, 0.7, 0.9, 0.98]) {
+      const { least, total } = over([1, 0, lean, 0]);
+      // The linear reading reaches 1 - 2 × lean, below zero from a lean of one half.
+      expect(least).toBeGreaterThan(0.5 * (1 - lean) * 0.99);
+      expect(total).toBeCloseTo(1, 2);
+    }
+    // One distant source gives a face turned to it four times the mean.
+    expect(over([1, 0, 0.98, 0]).most).toBeCloseTo(4, 0);
+  });
+});
+
 describe("ray casting", () => {
   test("hits a turned box, a ball and the ground where they are", () => {
     const a = Math.PI / 4;
     const scene = plainScene(
       [GI_BOX, GI_SPHERE],
       [
-        10, 0, 0, 2, 4, 2, Math.cos(a), Math.sin(a), ...white, ...white, //
-        -10, 0, 0, 3, 3, 0, 1, 0, ...white, ...white,
+        10,
+        0,
+        0,
+        2,
+        4,
+        2,
+        Math.cos(a),
+        Math.sin(a),
+        ...white,
+        ...white, //
+        -10,
+        0,
+        0,
+        3,
+        3,
+        0,
+        1,
+        0,
+        ...white,
+        ...white,
       ],
     );
     const tracer = new GiTracer(scene, GI_SPACING);
@@ -73,8 +139,13 @@ describe("ray casting", () => {
 
 describe("global illumination", () => {
   test("an open plain is left exactly as the sky lights it", () => {
-    for (const n of [[0, 1, 0], [1, 0, 0], [0, -1, 0]] as [number, number, number][])
-      for (const r of ratio(plainScene(), day(), 6, 6, 1, n)) expect(Math.abs(r - 1)).toBeLessThan(0.02);
+    for (const n of [
+      [0, 1, 0],
+      [1, 0, 0],
+      [0, -1, 0],
+    ] as [number, number, number][])
+      for (const r of ratio(plainScene(), day(), 6, 6, 1, n))
+        expect(Math.abs(r - 1)).toBeLessThan(0.02);
   });
 
   test("a white wall in the sun lights the shaded ground beside it; its far side loses sky", () => {
@@ -119,7 +190,8 @@ describe("global illumination", () => {
     expect(Buffer.from(a.buffer).equals(Buffer.from(b.buffer))).toBe(true);
     const plane = scene.grid.nx * scene.grid.nz;
     let bad = 0;
-    for (let i = 0; i < plane * GI_LAYERS * 3; i++) if (a[i * 4] & 0x8000 || (a[i * 4] & 0x7c00) === 0x7c00) bad++;
+    for (let i = 0; i < plane * GI_LAYERS * 3; i++)
+      if (a[i * 4] & 0x8000 || (a[i * 4] & 0x7c00) === 0x7c00) bad++;
     expect(bad).toBe(0);
   });
 });

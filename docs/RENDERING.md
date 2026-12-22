@@ -18,6 +18,7 @@ Shade at Pine Gap is not grey. The red ground lights the underside of a radome, 
 
 - **Probes.** A grid of light probes 5 m apart covers the buildings, in seven layers that follow the terrain (`src/lib/gi/grid.ts`). Each stores first-order spherical harmonics for red, green and blue: how much light arrives, and mostly from where.
 - **Solving.** A web worker path-traces them (`trace.ts`, `solve.ts`). Every pass sends the same evenly spread rays from every probe against the site's buildings, domes and ground. A ray that escapes brings back the sky; one that lands brings back direct sun if nothing shades it, the site's lamps after dark, and what the previous pass found there. Each pass adds a bounce.
+- **Reading a probe.** Two bands of harmonics read back linearly go below zero when most of the light comes from one side, as it does near a lamp. At night that was 35% of the values stored, and it left dark patches on walls beside lamps. `read.ts` uses a non-linear reading that is never negative, in the solver and the shaders alike.
 - **Shading.** The probes are one half-float 3D texture. A surface multiplies its ordinary ambient light by the ratio between its own probe and an unobstructed plain's (`sky/shaderChunks.ts`), so in the open nothing changes and the sky's fine detail is kept. The programs always contain the lookup, at zero strength until a solution arrives, so nothing recompiles.
 - **No clock, no random number.** The same scene and light always give the same volume. `tests/gi-solver.test.ts` holds it to cases with known answers.
 

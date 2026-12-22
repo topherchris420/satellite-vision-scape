@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { GI_HEIGHT_GROWTH, GI_HEIGHT_SCALE, GI_LAYERS } from "@/lib/gi/grid";
 import { GI_SLICES } from "@/lib/gi/pack";
+import { READ_GLSL } from "@/lib/gi/read";
 
 /**
  * Scene-wide atmosphere hooks for every built-in three.js material:
@@ -249,14 +250,11 @@ PgGi pgGiProbe( vec3 p, vec3 n ) {
   gi.weight = pgGiInfo.x;
   return gi;
 }
+${READ_GLSL}
 // Diffuse light on a face turned to n, relative to the same face on open ground.
 vec3 pgGiRatio( PgGi gi, vec3 n ) {
-  vec4 k = vec4( 1.0, 2.0 * n );
-  vec3 here = max( vec3( dot( gi.r, k ), dot( gi.g, k ), dot( gi.b, k ) ), 0.04 * vec3( gi.r.x, gi.g.x, gi.b.x ) );
-  vec3 open = max(
-    vec3( dot( pgGiOpen[ 0 ], k ), dot( pgGiOpen[ 1 ], k ), dot( pgGiOpen[ 2 ], k ) ),
-    0.04 * vec3( pgGiOpen[ 0 ].x, pgGiOpen[ 1 ].x, pgGiOpen[ 2 ].x )
-  );
+  vec3 here = vec3( pgGiReceived( gi.r, n ), pgGiReceived( gi.g, n ), pgGiReceived( gi.b, n ) );
+  vec3 open = vec3( pgGiReceived( pgGiOpen[ 0 ], n ), pgGiReceived( pgGiOpen[ 1 ], n ), pgGiReceived( pgGiOpen[ 2 ], n ) );
   return here / max( open, vec3( 1e-6 ) );
 }
 `;
