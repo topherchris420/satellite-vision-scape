@@ -21,7 +21,8 @@ permissions:
 
 jobs:
   render:
-    runs-on: ubuntu-latest
+    # Playwright 1.56 installs Chromium on 24.04, not on the newer image ubuntu-latest points to.
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
