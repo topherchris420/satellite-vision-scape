@@ -45,5 +45,5 @@ The page manages its own load. It measures the GPU time of each sample with time
 
 Two things changed for the Mustangs at Pine Gap itself:
 
-- **Reflections of the real surroundings.** On High and Ultra, a cube camera at the nearest Mustang within 45 m captures the site around it, one face a frame, and prefilters it for rough and smooth surfaces (`src/components/site/MustangReflections.tsx`). Paint, chrome and glass reflect the lot, the buildings, the other car and the domes instead of the sky alone. A parked car is captured once; a driven one again every 1.5 m. It only reads the scene.
+- **Reflections of the real surroundings.** On High and Ultra, every Mustang within 45 m of the camera gets a cube camera at its centre that captures the site around it, one face a frame in all (the car most in view first), prefiltered for rough and smooth surfaces (`src/components/site/MustangReflections.tsx`). Paint, chrome and glass reflect the lot, the buildings, the other car and the domes instead of the sky alone. A parked car is captured once; a driven one again every 1.5 m. It only reads the scene.
 - **Glass reflects at full strength.** The windshield was drawn 13% opaque, and its reflection was weakened by the same 13%. It now uses premultiplied blending: what passes through is weighted by opacity, the reflection is added on top as the Fresnel equations say.

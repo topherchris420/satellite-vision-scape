@@ -28,6 +28,8 @@ interface Params {
   spp: number;
   cell: number;
   ui: boolean;
+  /** Samples a frame, for captures; 0 lets the page decide from the GPU time. */
+  batch: number;
 }
 
 function readParams(): Params {
@@ -48,6 +50,7 @@ function readParams(): Params {
       ),
     ),
     ui: q.get("ui") !== "0",
+    batch: Math.max(0, Math.min(64, Number(q.get("batch")) || 0)),
   };
 }
 
@@ -217,9 +220,11 @@ export function MustangStudio() {
       const p = photon.current;
       if (p) {
         p.resize(w, h);
-        const per = p.stats.sampleMs
-          ? Math.max(1, Math.min(16, Math.floor(FRAME_BUDGET_MS / p.stats.sampleMs)))
-          : 1;
+        const per =
+          params.batch ||
+          (p.stats.sampleMs
+            ? Math.max(1, Math.min(16, Math.floor(FRAME_BUDGET_MS / p.stats.sampleMs)))
+            : 1);
         p.render(moving.current ? 1 : per);
         if (now - shown > 250) {
           shown = now;
@@ -246,7 +251,7 @@ export function MustangStudio() {
       cancelAnimationFrame(frame);
       delete w.__mustangStudio;
     };
-  }, [engine, size]);
+  }, [engine, size, params.batch]);
 
   const button = (active: boolean) =>
     `rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors ${active ? "bg-white text-black" : "bg-white/10 text-white/80 hover:bg-white/20"}`;

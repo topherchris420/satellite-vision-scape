@@ -64,6 +64,9 @@ for (const shot of SHOTS) {
   url.searchParams.set("paint", shot.paint);
   url.searchParams.set("spp", String(SPP));
   url.searchParams.set("hdr", "0");
+  url.searchParams.set("ui", "0");
+  // Many samples a frame: the filter and tone map then run once for every batch, not every sample.
+  url.searchParams.set("batch", String(Math.min(16, SPP)));
   const t0 = Date.now();
   await page.goto(url.href, { waitUntil: "load", timeout: 300000 });
   await page.waitForFunction(() => window.__mustangStudio, null, { timeout: 300000 });
