@@ -1,0 +1,43 @@
+# Light, sky and HDR
+
+How Pine Gap is lit, and which parts run on which tier. Everything here is presentation: none of it reaches the simulation, so a recorded run is the same run however it is drawn.
+
+|                                           | Phone | Low | Medium | High, Ultra |
+| ----------------------------------------- | ----- | --- | ------ | ----------- |
+| Red ground lighting everything from below | yes   | yes | yes    | yes         |
+| Daylight exposure and grade               | no    | yes | yes    | yes         |
+| HDR output, on an HDR display             | no    | yes | yes    | yes         |
+| Bounced light from the probes             | no    | no  | yes    | yes         |
+| Volumetric clouds                         | no    | no  | no     | yes         |
+
+Phones draw straight to the canvas with no post-processing, as they did before.
+
+## Global illumination
+
+Shade at Pine Gap is not grey. The red ground lights the underside of a radome, a white dome lights the ground beside it, and a corridor between two sheds is darker than the open plain. The site's own light now does that.
+
+- **Probes.** A grid of light probes 5 m apart covers the buildings, in seven layers that follow the terrain (`src/lib/gi/grid.ts`). Each stores first-order spherical harmonics for red, green and blue: how much light arrives, and mostly from where.
+- **Solving.** A web worker path-traces them (`trace.ts`, `solve.ts`). Every pass sends the same evenly spread rays from every probe against the site's buildings, domes and ground. A ray that escapes brings back the sky; one that lands brings back direct sun if nothing shades it, the site's lamps after dark, and what the previous pass found there. Each pass adds a bounce.
+- **Shading.** The probes are one half-float 3D texture. A surface multiplies its ordinary ambient light by the ratio between its own probe and an unobstructed plain's (`sky/shaderChunks.ts`), so in the open nothing changes and the sky's fine detail is kept. The programs always contain the lookup, at zero strength until a solution arrives, so nothing recompiles.
+- **No clock, no random number.** The same scene and light always give the same volume. `tests/gi-solver.test.ts` holds it to cases with known answers.
+
+The current time of day is solved first and the other two after it, so changing the light later is immediate. Until the first arrives (a few seconds) the ambient light is the open plain's.
+
+**Limits.** Bounced light is static: doors and vehicles neither block nor add to it, though they receive it. Detail finer than a probe cell is left to the ambient occlusion pass.
+
+## Clouds
+
+On High and Ultra the cumulus have depth (`sky/CloudVolume.ts`). A tiling volume of noise is grown on the GPU once. Clouds are carved from it by the coverage field that already casts their shadows on the plain, so a cloud and its shadow belong to each other. Rays march through them, with a second march toward the sun for self-shadowing, into a panorama of the upper sky. One of its 48 tiles is refreshed each frame, so the cost per frame is one small tile. Medium and Low keep the flat layer, as do phones, and High shows it until the first panorama is complete.
+
+## HDR output
+
+The scene has always been computed in high dynamic range and then tone-mapped to a standard one. On a display with headroom it can now use it (`sky/HdrOutput.tsx`).
+
+WebGL can only give the page eight bits per channel, ending at white. So the grade writes the usual picture into RGB and, into alpha, one over how many times brighter than white the light was. A floating-point WebGPU canvas laid over the WebGL one divides it back out in the same frame. Sun, lamps and chrome go up to two stops over white; everything below white is the same picture.
+
+It turns on by itself when the browser reports an HDR display and has WebGPU. `?hdr=0` keeps it off, and `?hdr=1` asks for it regardless. If the graphics context is lost while it is on, that is remembered in this browser and it stays off.
+
+## What was checked, and what was not
+
+- The HDR canvas was read back in Chromium with patches of known brightness. Values meant to be 2× and 3.2× white came back as 1.351 and 1.654 on the extended sRGB scale, against 1.353 and 1.658 expected.
+- It has **not** been seen on a physical HDR display, and no frame rate has been measured for any of this on real graphics hardware. The images were made with a software renderer. [Performance](PERFORMANCE.md) describes a laptop that was already limited by its GPU; the resolution and tier controls described there still apply.

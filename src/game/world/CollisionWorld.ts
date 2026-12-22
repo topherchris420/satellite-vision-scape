@@ -73,6 +73,21 @@ export class CollisionWorld {
     return count;
   }
 
+  /** Copies every shape whose bounds touch the rectangle into `out`; returns how many. */
+  near(
+    minX: number,
+    minZ: number,
+    maxX: number,
+    maxZ: number,
+    mask: number,
+    exclude: unknown,
+    out: Collider[],
+  ): number {
+    const n = this.gather(minX, minZ, maxX, maxZ, mask, exclude);
+    for (let i = 0; i < n; i++) out[i] = this.candidates[i];
+    return n;
+  }
+
   /**
    * Push a circle out of everything it overlaps. Several passes resolve
    * corners where two shapes push in different directions. Returns the number

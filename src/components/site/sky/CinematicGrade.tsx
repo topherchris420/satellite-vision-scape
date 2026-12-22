@@ -2,6 +2,7 @@ import { useEffect, useMemo } from "react";
 import { useFrame } from "@react-three/fiber";
 import { BlendFunction, Effect } from "postprocessing";
 import { Uniform, Vector3 } from "three";
+import { hdrPeak } from "./HdrOutput";
 import type { GradeSettings } from "./presets";
 
 /**
@@ -14,6 +15,9 @@ import type { GradeSettings } from "./presets";
  *    roll-off: a sunset sky desaturates towards white instead of clipping),
  * 4. split toning (cool shadows, warm highlights) in display space,
  * 5. a natural lens vignette and very fine luminance grain.
+ *
+ * On an HDR display it also records, in alpha, how far over white each highlight
+ * was (see HdrOutput.tsx).
  */
 const FRAGMENT = /* glsl */ `
 uniform float uExposure;
@@ -26,6 +30,7 @@ uniform vec3 uHighlightTint;
 uniform float uVignette;
 uniform float uGrain;
 uniform float uTime;
+uniform float uPeak;
 
 const vec3 PG_LUMA = vec3( 0.2126, 0.7152, 0.0722 );
 
@@ -86,6 +91,9 @@ void mainImage( const in vec4 inputColor, const in vec2 uv, out vec4 outputColor
   // blue-grey while lamp-lit surfaces keep theirs).
   float sat = mix( uDarkSaturation, uSaturation, smoothstep( 0.015, 0.25, l ) );
   c = max( l + sat * ( c - l ), 0.0 );
+  // What tone mapping is about to squeeze under white, for a display that can go over it:
+  // from just over a white wall in full sun, reaching the peak where the curve itself runs out.
+  float gain = exp2( log2( uPeak ) * clamp( ( log2( max( l, 2.0 ) ) - 1.0 ) / 3.0, 0.0, 1.0 ) );
   c = pgAgx( c );
   float L = dot( c, PG_LUMA );
   c += uShadowTint * ( 1.0 - smoothstep( 0.0, 0.45, L ) ) + uHighlightTint * smoothstep( 0.35, 1.0, L );
@@ -96,7 +104,7 @@ void mainImage( const in vec4 inputColor, const in vec2 uv, out vec4 outputColor
   // Fine grain, strongest in the mid-tones, keeps gradients from banding.
   float g = pgGrainHash( gl_FragCoord.xy + fract( uTime * 13.7 ) * 512.0 ) - 0.5;
   c += g * uGrain * ( 0.25 + L * ( 1.0 - L ) );
-  outputColor = vec4( max( c, 0.0 ), inputColor.a );
+  outputColor = vec4( max( c, 0.0 ), uPeak > 1.0 ? 1.0 / gain : inputColor.a );
 }
 `;
 
@@ -115,6 +123,7 @@ class CinematicGradeEffect extends Effect {
         ["uVignette", new Uniform(0.2)],
         ["uGrain", new Uniform(0.012)],
         ["uTime", new Uniform(0)],
+        ["uPeak", hdrPeak as Uniform<unknown>],
       ]),
     });
   }

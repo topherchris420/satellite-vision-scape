@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
 import {
@@ -7,6 +7,7 @@ import {
   createSkyLutTexture,
   createSkyMaterial,
 } from "./skyMaterial";
+import { CloudPanorama } from "./CloudVolume";
 import type { SkyState } from "./presets";
 
 const triangle = createFullscreenTriangle();
@@ -26,8 +27,10 @@ function bindCamera(mesh: THREE.Mesh, material: THREE.ShaderMaterial) {
 }
 
 /** The visible sky, drawn first behind everything. */
-export function SkyDome({ state, low }: { state: SkyState; low: boolean }) {
-  const material = useMemo(() => createSkyMaterial("view", low), [low]);
+export function SkyDome({ state, low, volume }: { state: SkyState; low: boolean; volume: boolean }) {
+  const material = useMemo(() => createSkyMaterial("view", low, volume), [low, volume]);
+  const clouds = useRef<CloudPanorama | null>(null);
+  const cloudy = volume && state.preset.clouds.coverage > 0;
   const lut = useMemo(() => createSkyLutTexture(state.solution.lut), [state]);
   const mesh = useMemo(() => {
     const m = new THREE.Mesh(triangle, material);
@@ -38,11 +41,30 @@ export function SkyDome({ state, low }: { state: SkyState; low: boolean }) {
     bindCamera(m, material);
     return m;
   }, [material]);
-  useEffect(() => applySkyState(material, state, lut), [material, state, lut]);
+  useEffect(() => {
+    applySkyState(material, state, lut);
+    clouds.current?.invalidate();
+  }, [material, state, lut]);
+  useEffect(() => {
+    if (!volume) return;
+    const panorama = new CloudPanorama(triangle, material.uniforms);
+    material.uniforms.uPanorama.value = panorama.target.texture;
+    clouds.current = panorama;
+    return () => {
+      material.uniforms.uPanorama.value = null;
+      material.uniforms.uPanoramaMix.value = 0;
+      clouds.current = null;
+      panorama.dispose();
+    };
+  }, [material, volume]);
   useEffect(() => () => material.dispose(), [material]);
   useEffect(() => () => lut.dispose(), [lut]);
-  useFrame(({ clock }) => {
+  useFrame(({ clock, gl, camera }, dt) => {
     (material.uniforms.uSky.value as THREE.Vector4).z = clock.elapsedTime;
+    const panorama = clouds.current;
+    if (!panorama) return;
+    if (cloudy) panorama.update(gl, camera.position, dt);
+    material.uniforms.uPanoramaMix.value = cloudy ? panorama.ready : 0;
   });
   return <primitive object={mesh} />;
 }

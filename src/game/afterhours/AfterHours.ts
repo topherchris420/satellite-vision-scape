@@ -1093,6 +1093,7 @@ export class AfterHours {
     let best: Vehicle | null = null;
     let bestD = Infinity;
     for (const v of this.host.vehicles.vehicles) {
+      if (v.guest) continue;
       const d = Math.hypot(v.physics.x - x, v.physics.z - z);
       if (d < bestD) {
         best = v;

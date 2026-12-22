@@ -1,4 +1,6 @@
 import * as THREE from "three";
+import { GI_HEIGHT_GROWTH, GI_HEIGHT_SCALE, GI_LAYERS } from "@/lib/gi/grid";
+import { GI_SLICES } from "@/lib/gi/pack";
 
 /**
  * Scene-wide atmosphere hooks for every built-in three.js material:
@@ -14,6 +16,10 @@ import * as THREE from "three";
  *   fades out at the far map's edge.
  * - Drifting cumulus shadows on the sunlit ground, from the same noise field
  *   the sky draws.
+ * - Global illumination: the ambient light (sky image and hemisphere) knows
+ *   only an open plain, so it is scaled, per colour channel and direction, by
+ *   what the solved light probes found at that spot against what they find on
+ *   an open plain (see lib/gi). Where nothing stands near, that is one.
  *
  * All parameters live in the shared `atmosphereUniforms` (typed arrays are
  * shared by reference when three clones material uniforms, so one write per
@@ -23,6 +29,19 @@ import * as THREE from "three";
  */
 const v3 = (x = 0, y = 0, z = 0) => new Float32Array([x, y, z]);
 const v4 = (x = 0, y = 0, z = 0, w = 0) => new Float32Array([x, y, z, w]);
+
+/**
+ * The solved light probes. Every material shares this one texture object: its
+ * clone() returns itself, because three clones textures along with uniforms
+ * and a copy would never see a new solution.
+ */
+export const giTexture = new THREE.Data3DTexture(new Uint16Array(4), 1, 1, 1);
+giTexture.type = THREE.HalfFloatType;
+giTexture.format = THREE.RGBAFormat;
+giTexture.minFilter = giTexture.magFilter = THREE.LinearFilter;
+giTexture.unpackAlignment = 1;
+giTexture.clone = () => giTexture;
+giTexture.needsUpdate = true;
 
 export const atmosphereUniforms = {
   /** Direction towards the key light. */
@@ -45,6 +64,14 @@ export const atmosphereUniforms = {
   pgCloudWind: { value: v4(0, 0, 1 / 2600, 0) },
   /** x: start of the near-to-far cascade blend (0..1 of the near map), y: enabled. */
   pgCascade: { value: v4(0.82, 0, 0, 0) },
+  /** Light probes: see lib/gi/pack.ts for the layout. */
+  pgGiMap: { value: giTexture },
+  /** xy: world XZ of the first texel's edge, zw: 1 / extent (1/m). */
+  pgGiGrid: { value: v4() },
+  /** x: strength (0 = ambient light as three has it), y/z/w: unused. */
+  pgGiInfo: { value: v4() },
+  /** The open plain's own probe: mean and directional terms for R, G, B. */
+  pgGiOpen: { value: new Float32Array(12) },
 };
 
 /** Cloud coverage noise shared by the sky dome and the ground shadows. */
@@ -195,6 +222,72 @@ float pgCloudShadow( vec3 viewPos ) {
 }
 `;
 
+const f = (n: number) => n.toFixed(6);
+
+const GI_PARS = /* glsl */ `
+uniform highp sampler3D pgGiMap;
+uniform vec4 pgGiGrid;
+uniform vec4 pgGiInfo;
+uniform vec4 pgGiOpen[ 3 ];
+struct PgGi { vec4 r; vec4 g; vec4 b; float weight; };
+// The light probes around a world position, read a little off the surface so a
+// wall's two sides stay apart.
+PgGi pgGiProbe( vec3 p, vec3 n ) {
+  PgGi gi;
+  gi.weight = 0.0;
+  if ( pgGiInfo.x <= 0.0 ) return gi;
+  vec2 uv = ( p.xz + n.xz * 1.8 - pgGiGrid.xy ) * pgGiGrid.zw;
+  if ( min( uv.x, uv.y ) < 0.0 || max( uv.x, uv.y ) > 1.0 ) return gi;
+  const float slices = ${f(GI_SLICES)};
+  const float layers = ${f(GI_LAYERS)};
+  float ground = texture( pgGiMap, vec3( uv, ( slices - 0.5 ) / slices ) ).r;
+  float h = max( p.y + n.y * 0.6 - ground, 0.0 );
+  float z = min( log( 1.0 + h / ${f(GI_HEIGHT_SCALE)} ) * ${f(1 / Math.log(GI_HEIGHT_GROWTH))}, layers - 1.0 ) + 0.5;
+  gi.r = texture( pgGiMap, vec3( uv, z / slices ) );
+  gi.g = texture( pgGiMap, vec3( uv, ( z + layers ) / slices ) );
+  gi.b = texture( pgGiMap, vec3( uv, ( z + layers * 2.0 ) / slices ) );
+  gi.weight = pgGiInfo.x;
+  return gi;
+}
+// Diffuse light on a face turned to n, relative to the same face on open ground.
+vec3 pgGiRatio( PgGi gi, vec3 n ) {
+  vec4 k = vec4( 1.0, 2.0 * n );
+  vec3 here = max( vec3( dot( gi.r, k ), dot( gi.g, k ), dot( gi.b, k ) ), 0.04 * vec3( gi.r.x, gi.g.x, gi.b.x ) );
+  vec3 open = max(
+    vec3( dot( pgGiOpen[ 0 ], k ), dot( pgGiOpen[ 1 ], k ), dot( pgGiOpen[ 2 ], k ) ),
+    0.04 * vec3( pgGiOpen[ 0 ].x, pgGiOpen[ 1 ].x, pgGiOpen[ 2 ].x )
+  );
+  return here / max( open, vec3( 1e-6 ) );
+}
+`;
+
+// Runs once the ambient terms are gathered and before they reach the surface.
+const GI_APPLY = /* glsl */ `
+#if defined( RE_IndirectDiffuse )
+{
+  vec3 pgGiPos = ( ( vec4( geometryPosition, 1.0 ) - viewMatrix[ 3 ] ) * viewMatrix ).xyz;
+  vec3 pgGiNor = ( vec4( geometryNormal, 0.0 ) * viewMatrix ).xyz;
+  PgGi pgGi = pgGiProbe( pgGiPos, pgGiNor );
+  if ( pgGi.weight > 0.0 ) {
+    vec3 pgBounce = mix( vec3( 1.0 ), pgGiRatio( pgGi, pgGiNor ), pgGi.weight );
+    irradiance *= pgBounce;
+    iblIrradiance *= pgBounce;
+    #if defined( RE_IndirectSpecular )
+      // Reflections see the same neighbours, most clearly on rough surfaces;
+      // a polished one keeps more of the sharp sky image it already has.
+      vec3 pgView = ( vec4( geometryViewDir, 0.0 ) * viewMatrix ).xyz;
+      vec3 pgSeen = min( pgGiRatio( pgGi, reflect( - pgView, pgGiNor ) ), vec3( 2.5 ) );
+      radiance *= mix( vec3( 1.0 ), pgSeen, pgGi.weight * mix( 0.55, 1.0, material.roughness ) );
+      #ifdef USE_CLEARCOAT
+        vec3 pgCoat = ( vec4( geometryClearcoatNormal, 0.0 ) * viewMatrix ).xyz;
+        clearcoatRadiance *= mix( vec3( 1.0 ), min( pgGiRatio( pgGi, reflect( - pgView, pgCoat ) ), vec3( 2.0 ) ), pgGi.weight * 0.55 );
+      #endif
+    #endif
+  }
+}
+#endif
+`;
+
 // Replaces the directional-light block of lights_fragment_begin.
 const DIRECTIONAL_BLOCK = /* glsl */ `
 #if ( NUM_DIR_LIGHTS > 0 ) && defined( RE_Direct )
@@ -270,7 +363,8 @@ export function installAtmosphereShaders() {
   chunks.fog_vertex = FOG_VERTEX;
   chunks.fog_pars_fragment = FOG_PARS_FRAGMENT;
   chunks.fog_fragment = FOG_FRAGMENT;
-  chunks.lights_pars_begin = chunks.lights_pars_begin + LIGHTS_PARS_ADDITION;
+  chunks.lights_pars_begin = chunks.lights_pars_begin + LIGHTS_PARS_ADDITION + GI_PARS;
+  chunks.lights_fragment_end = GI_APPLY + chunks.lights_fragment_end;
 
   const begin = chunks.lights_fragment_begin;
   const start = begin.indexOf("#if ( NUM_DIR_LIGHTS > 0 ) && defined( RE_Direct )");
@@ -298,6 +392,10 @@ export function installAtmosphereShaders() {
     pgCloud: atmosphereUniforms.pgCloud,
     pgCloudWind: atmosphereUniforms.pgCloudWind,
     pgCascade: atmosphereUniforms.pgCascade,
+    pgGiMap: atmosphereUniforms.pgGiMap,
+    pgGiGrid: atmosphereUniforms.pgGiGrid,
+    pgGiInfo: atmosphereUniforms.pgGiInfo,
+    pgGiOpen: atmosphereUniforms.pgGiOpen,
   };
   const targets: Record<string, THREE.IUniform>[] = [
     THREE.UniformsLib.fog as unknown as Record<string, THREE.IUniform>,

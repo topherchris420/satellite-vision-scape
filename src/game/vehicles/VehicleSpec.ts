@@ -89,10 +89,16 @@ export interface VehicleSpec {
     lateralRoll: number;
     maxTilt: number;
   };
+  /** Side the driver sits on: 0 left (+X), 1 right (−X). Right unless it says otherwise. */
+  driverSide?: 0 | 1;
   seats: {
     driver: readonly [number, number, number];
     passenger: readonly [number, number, number];
   };
+  /** How the driver sits, and the steering wheel their hands hold (body frame, in line with the seat). */
+  cockpit: Cockpit;
+  /** Where the driver looks from (body frame); worked out from the seat when left out. */
+  eye?: readonly [number, number, number];
   doors: {
     /** Z of the front (hinge) edge and the door length. */
     hingeZ: number;
@@ -100,6 +106,16 @@ export interface VehicleSpec {
     openAngle: number;
   };
   headlightZ: number;
+}
+
+export interface Cockpit {
+  /** Steering wheel: hub height and distance forward, rake from upright (radians), rim radius. */
+  wheel: { y: number; z: number; tilt: number; radius: number };
+  /** Joint angles of the seated legs and back (radians); see CharacterPose. */
+  recline: number;
+  hip: number;
+  knee: number;
+  ankle: number;
 }
 
 export const UTILITY_4X4: VehicleSpec = {
@@ -156,6 +172,13 @@ export const UTILITY_4X4: VehicleSpec = {
   seats: {
     driver: [-0.42, 1.0, -0.16],
     passenger: [0.42, 1.0, -0.16],
+  },
+  cockpit: {
+    wheel: { y: 1.35, z: 0.27, tilt: 0.45, radius: 0.19 },
+    recline: 0.16,
+    hip: 1.38,
+    knee: 0.72,
+    ankle: 0.5,
   },
   doors: { hingeZ: 0.93, length: 0.99, openAngle: 1.15 },
   headlightZ: 2.33,
