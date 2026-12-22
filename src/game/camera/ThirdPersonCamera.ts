@@ -133,6 +133,15 @@ export class ThirdPersonCamera {
     };
   }
 
+  /** Step into the character's head or back out of it; at the wheel, that is looking ahead. */
+  setFirstPerson(on: boolean, focus: Pick<CameraFocus, "heading" | "mode">): void {
+    if (on === this.firstPerson) return;
+    this.firstPerson = on;
+    if (!on || focus.mode !== "vehicle") return;
+    this.yaw = focus.heading;
+    this.pitch = CAMERA.firstPerson.seatedPitch;
+  }
+
   /** True once the view is inside the character's head, which must then not be drawn. */
   get inHead(): boolean {
     return this.insideT > 0.55;
@@ -270,7 +279,8 @@ export class ThirdPersonCamera {
     ) {
       // Drift back behind the bonnet once the player stops steering the view.
       this.yaw = dampAngle(this.yaw, focus.heading, v.autoCenterRate, dt);
-      this.pitch = damp(this.pitch, p.defaultPitch, v.autoCenterRate * 0.6, dt);
+      const rest = this.firstPerson ? CAMERA.firstPerson.seatedPitch : p.defaultPitch;
+      this.pitch = damp(this.pitch, rest, v.autoCenterRate * 0.6, dt);
     }
     // At the wheel the driver's head turns with the car.
     const riding = this.firstPerson && focus.mode === "vehicle";

@@ -277,7 +277,7 @@ export function Lighting({
 
   return (
     <>
-      <SkyDome state={state} low={low} />
+      <SkyDome state={state} low={low} volume={(tier === "high" || tier === "ultra") && !portable} />
       <SkyEnvironment state={state} intensity={preset.envIntensity * (1 - HEMI_SHARE)} />
       <hemisphereLight args={[hemi.sky, hemi.ground, 1]} />
       <GlobalIllumination state={state} enabled={!low && !portable} />

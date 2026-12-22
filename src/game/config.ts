@@ -108,6 +108,8 @@ export const CAMERA = {
     eyeForward: 0.12,
     /** Height of the eyes over the hips when seated. */
     seatedHeight: 0.74,
+    /** Where a driver rests their eyes: just under the horizon (rad, + down). */
+    seatedPitch: 0.07,
     fov: 68,
     sprintFov: 72,
     maxFov: 78,

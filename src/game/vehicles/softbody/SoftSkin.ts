@@ -102,7 +102,7 @@ export class SoftSkin {
 
   /** Metres of crush a blow leaves room for: little below walking pace, half a metre at 50 km/h. */
   static crush(speed: number): number {
-    return clamp(0.0022 * speed * speed + 0.008 * (speed - 1), 0, MAX_CRUSH);
+    return speed < 1.5 ? 0 : clamp(0.0022 * speed * speed + 0.008 * (speed - 1.5), 0, MAX_CRUSH);
   }
 
   strike(x: number, y: number, z: number, speed: number): void {

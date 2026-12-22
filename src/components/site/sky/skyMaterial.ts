@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { AERIAL_GLSL, CLOUD_NOISE_GLSL, atmosphereUniforms } from "./shaderChunks";
 import { SKY_LUT_HEIGHT, SKY_LUT_WIDTH, type Vec3 } from "./atmosphere";
+import { CLOUD_PANORAMA_GLSL } from "./CloudVolume";
 import { bodyDirection, type SkyState } from "./presets";
 
 /**
@@ -51,6 +52,11 @@ uniform vec4 uCloudLayer;     // x: cumulus density, y: cirrus strength, z: cirr
 uniform vec3 uMwCenter;
 uniform vec3 uMwPole;
 uniform vec3 uCityDir;
+#ifdef SKY_VOLUME
+uniform sampler2D uPanorama;
+uniform float uPanoramaMix;
+${CLOUD_PANORAMA_GLSL}
+#endif
 
 varying vec3 vDir;
 
@@ -235,8 +241,28 @@ void main() {
   }
   #endif
 
+  #ifndef SKY_LOW
+  // High cirrus streaks, combed out along the wind.
+  if ( d.y > 0.0 && uCloudLayer.y > 0.0 ) {
+    float t = ( uCloudLayer.z - cameraPosition.y ) / max( d.y, 0.02 );
+    vec2 p = cameraPosition.xz + d.xz * t + pgCloudWind.xy * 1.6;
+    vec2 q = vec2( dot( p, vec2( 0.9, 0.44 ) ) / 9000.0, dot( p, vec2( -0.44, 0.9 ) ) / 2600.0 );
+    q += 0.35 * vec2( pgGradNoise( q * 1.3 + 5.0 ), pgGradNoise( q * 1.3 - 3.0 ) );
+    float n = 0.5 * pgGradNoise( q ) + 0.25 * pgGradNoise( q * vec2( 2.1, 3.7 ) ) + 0.125 * pgGradNoise( q * vec2( 4.3, 8.1 ) );
+    float ci = smoothstep( 0.02, 0.38, n ) * uCloudLayer.y;
+    ci *= smoothstep( 0.0, 0.08, d.y ) * exp( - t / 60000.0 );
+    vec3 cirrus = uCloudSun * ( 0.45 + 2.2 * hgPhase( mu, 0.7 ) ) + uCloudAmbTop * 0.8;
+    col = mix( col, cirrus, ci * 0.42 );
+  }
+  #endif
+
+  // How much of the flat layer to draw: none once the volumetric sky is in.
+  float plate = 1.0;
+  #ifdef SKY_VOLUME
+  plate = 1.0 - uPanoramaMix;
+  #endif
   // Cumulus layer, seen from below.
-  if ( d.y > 0.0 && uCloudLayer.x > 0.0 ) {
+  if ( d.y > 0.0 && uCloudLayer.x > 0.0 && plate > 0.0 ) {
     float t = ( pgCloud.z - cameraPosition.y ) / max( d.y, 0.012 );
     vec2 xz = cameraPosition.xz + d.xz * t;
     // Pixel footprint on the layer selects how many octaves can be resolved.
@@ -274,22 +300,15 @@ void main() {
       // Aerial perspective: distant clouds sink into the horizon haze.
       float aerial = exp( - t / 26000.0 );
       cloud = mix( haze, cloud, aerial );
-      col = mix( col, cloud, alpha * ( 0.35 + 0.65 * aerial ) );
+      alpha *= ( 0.35 + 0.65 * aerial ) * plate;
+      col = mix( col, cloud, alpha );
     }
   }
-
-  #ifndef SKY_LOW
-  // High cirrus streaks, combed out along the wind.
-  if ( d.y > 0.0 && uCloudLayer.y > 0.0 ) {
-    float t = ( uCloudLayer.z - cameraPosition.y ) / max( d.y, 0.02 );
-    vec2 p = cameraPosition.xz + d.xz * t + pgCloudWind.xy * 1.6;
-    vec2 q = vec2( dot( p, vec2( 0.9, 0.44 ) ) / 9000.0, dot( p, vec2( -0.44, 0.9 ) ) / 2600.0 );
-    q += 0.35 * vec2( pgGradNoise( q * 1.3 + 5.0 ), pgGradNoise( q * 1.3 - 3.0 ) );
-    float n = 0.5 * pgGradNoise( q ) + 0.25 * pgGradNoise( q * vec2( 2.1, 3.7 ) ) + 0.125 * pgGradNoise( q * vec2( 4.3, 8.1 ) );
-    float ci = smoothstep( 0.02, 0.38, n ) * uCloudLayer.y;
-    ci *= smoothstep( 0.0, 0.08, d.y ) * exp( - t / 60000.0 );
-    vec3 cirrus = uCloudSun * ( 0.45 + 2.2 * hgPhase( mu, 0.7 ) ) + uCloudAmbTop * 0.8;
-    col = mix( col, cirrus, ci * 0.42 );
+  #ifdef SKY_VOLUME
+  if ( d.y > 0.0 ) {
+    // The seam of the azimuth would spoil the automatic level of detail; there is only one.
+    vec4 volume = textureLod( uPanorama, pgPanoUv( d ), 0.0 ) * uPanoramaMix;
+    col = col * ( 1.0 - volume.a ) + volume.rgb;
   }
   #endif
 
@@ -325,10 +344,11 @@ const MW_POLE = (() => {
 })();
 const CITY_DIR = vec3(bodyDirection(42, 0));
 
-export function createSkyMaterial(mode: SkyMaterialMode, low: boolean) {
+export function createSkyMaterial(mode: SkyMaterialMode, low: boolean, volume = false) {
   const defines: Record<string, string> = {};
   if (mode === "env") defines.SKY_ENV = "";
   if (low) defines.SKY_LOW = "";
+  if (volume) defines.SKY_VOLUME = "";
   const material = new THREE.ShaderMaterial({
     name: mode === "env" ? "SkyEnvironment" : "SkyDome",
     vertexShader: VERTEX,
@@ -349,6 +369,8 @@ export function createSkyMaterial(mode: SkyMaterialMode, low: boolean) {
       uMwCenter: { value: MW_CENTER },
       uMwPole: { value: MW_POLE },
       uCityDir: { value: CITY_DIR },
+      uPanorama: { value: null },
+      uPanoramaMix: { value: 0 },
     },
     depthTest: false,
     depthWrite: false,

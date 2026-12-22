@@ -609,7 +609,8 @@ export class Game {
     }
     // Free Roam aims and records through the camera, so it keeps the one behind the player.
     if (this.freeRoam.active) this.camera.firstPerson = false;
-    else if (input.wasPressed("firstPerson")) this.camera.firstPerson = !this.camera.firstPerson;
+    else if (input.wasPressed("firstPerson"))
+      this.camera.setFirstPerson(!this.camera.firstPerson, this.focus);
     const dead = this.freeRoam.active && !this.freeRoam.alive;
     const locked = this.movementLocks.size > 0 || dead;
     this.interaction.update(dt, input, locked);

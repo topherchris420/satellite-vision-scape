@@ -24,6 +24,7 @@ import { Controls, HOME_POSITION, type ControlMode, type FocusRequest } from "./
 import { Lighting, type TimeOfDay } from "./Lighting";
 import { getSkyState } from "./sky/presets";
 import { CinematicGrade } from "./sky/CinematicGrade";
+import { HdrOutput } from "./sky/HdrOutput";
 import { HUD } from "./HUD";
 import { MobileControls } from "./MobileControls";
 import { TerrainDebug, TerrainDebugHUD } from "./TerrainDebug";
@@ -983,6 +984,7 @@ export function SiteScene({ fieldEntry = null }: { fieldEntry?: string | null })
             <SMAA preset={qualityTier === "low" ? SMAAPreset.MEDIUM : SMAAPreset.ULTRA} />
           </EffectComposer>
         )}
+        {deviceProfile !== "portable" && <HdrOutput />}
 
         <CameraTracker
           markerRef={markerRef}
