@@ -97,14 +97,14 @@ export class Lattice {
   }
 
   /** Velocities and predicted positions from accumulated forces. */
-  integrate(h: number): void {
+  integrate(h: number, gravity = 9.81): void {
     const { x, prev, v, f, w } = this;
     prev.set(x);
     for (let i = 0; i < this.count; i++) {
       const o = i * 3;
       const k = h * w[i];
       v[o] += f[o] * k;
-      v[o + 1] += f[o + 1] * k - 9.81 * h;
+      v[o + 1] += f[o + 1] * k - gravity * h;
       v[o + 2] += f[o + 2] * k;
       x[o] += v[o] * h;
       x[o + 1] += v[o + 1] * h;
@@ -167,6 +167,8 @@ export class Lattice {
     for (let i = 0; i < beams.length; i++) {
       if (broken[i]) continue;
       const b = beams[i];
+      // Two fixed nodes have nothing to share out.
+      if (w[b.a] + w[b.b] === 0) continue;
       const p = b.a * 3;
       const q = b.b * 3;
       const dx = x[q] - x[p];

@@ -167,6 +167,14 @@ export class Vehicle {
     this.headlights = false;
     this.doorOpen[0] = this.doorOpen[1] = 0;
     this.doorTarget[0] = this.doorTarget[1] = 0;
+    this.visual?.repair?.();
+  }
+
+  /** Something was struck at a world point: show it in the bodywork. */
+  strike(x: number, y: number, z: number, speed: number): void {
+    if (!this.visual?.strike) return;
+    const at = this.worldToBody(x, z, { x: 0, z: 0 });
+    this.visual.strike(at.x, y - this.physics.y, at.z, speed);
   }
 
   private syncCollider(): void {
@@ -200,6 +208,7 @@ export class Vehicle {
     }
     const wrecked = this.health <= 0;
     const braking = !wrecked && this.driven && (this.controls.brake > 0.05 || this.controls.handbrake);
+    this.visual?.animate?.(dt);
     this.visual?.setWrecked(wrecked);
     this.visual?.setLights(!wrecked && this.driven && this.headlights, braking);
     this.syncFrame();

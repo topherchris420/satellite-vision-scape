@@ -981,15 +981,15 @@ export class SoftCar {
     }
   }
 
-  /** How far each body node has moved from where it was built, in the game's body frame. */
+  /** How far each body node has moved from where it was built, in car space. */
   shape(out: Float32Array): void {
     const { x, rest, rot: r, centre: c, restCentre: o } = this.lattice;
     for (let i = 0; i < BODY_NODES; i++) {
       const k = i * 3;
       const [dx, dy, dz] = [x[k] - c[0], x[k + 1] - c[1], x[k + 2] - c[2]];
-      out[k + 2] = r[0] * dx + r[3] * dy + r[6] * dz + o[0] - rest[k];
+      out[k] = r[0] * dx + r[3] * dy + r[6] * dz + o[0] - rest[k];
       out[k + 1] = r[1] * dx + r[4] * dy + r[7] * dz + o[1] - rest[k + 1];
-      out[k] = -(r[2] * dx + r[5] * dy + r[8] * dz + o[2] - rest[k + 2]);
+      out[k + 2] = r[2] * dx + r[5] * dy + r[8] * dz + o[2] - rest[k + 2];
     }
   }
 

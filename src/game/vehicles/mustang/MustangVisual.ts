@@ -5,7 +5,7 @@ import type { VehiclePhysics } from "../VehiclePhysics";
 import type { VehicleSpec } from "../VehicleSpec";
 import type { VehicleModel } from "../VehicleVisual";
 import { DIALS, STEERING } from "./body";
-import { Dents } from "./Dents";
+import { Dents } from "../softbody/Dents";
 import { buildMustangGeometry, finish, toBody, type MustangGeometry, type MustangPiece } from "./geometry";
 import { finishesFor, glassMaterial, lampMaterial, paintMaterial, solidMaterial } from "./materials";
 import { MustangPhysics } from "./MustangPhysics";
@@ -173,8 +173,11 @@ export class MustangVisual implements VehicleModel {
     for (let i = 0; i < BODY_NODES && !changed; i++) changed = Math.abs(damage[i] - shownDamage[i]) > DAMAGE_STEP;
     if (!changed) return;
     if (this.dents.length === 0)
-      for (const [mesh, piece] of this.bodies)
-        this.dents.push(new Dents(mesh.geometry as THREE.BufferGeometry, piece, car.lattice, BODY_NODES));
+      for (const [mesh, { pivot }] of this.bodies) {
+        // Body frame about the pivot, back to the car space the lattice was built in.
+        const place = new THREE.Matrix4().set(0, 0, 1, pivot[0], 0, 1, 0, pivot[1], -1, 0, 0, pivot[2], 0, 0, 0, 1);
+        this.dents.push(new Dents(mesh.geometry as THREE.BufferGeometry, place, car.lattice, BODY_NODES));
+      }
     shown.set(shift);
     for (let i = 0; i < BODY_NODES; i++) shownDamage[i] = damage[i];
     for (const d of this.dents) d.apply(shift, damage);

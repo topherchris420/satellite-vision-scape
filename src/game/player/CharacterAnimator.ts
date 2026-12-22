@@ -1,4 +1,5 @@
 import { clamp, damp, lerp, smoothstep, TAU } from "../core/math";
+import type { Cockpit } from "../vehicles/VehicleSpec";
 
 /**
  * Joint angles for the procedural soldier rig (radians, metres for hipsY).
@@ -64,6 +65,16 @@ function blendInto(out: CharacterPose, a: CharacterPose, b: CharacterPose, t: nu
   }
 }
 
+export interface SeatedAt {
+  /** Pelvis of the seated figure in the vehicle's frame. */
+  pelvis: readonly [number, number, number];
+  cockpit: Cockpit;
+  turn: number;
+}
+
+/** The arm, from CharacterVisual: shoulder in the spine's frame, spine on the pelvis, segment lengths. */
+const ARM = { x: 0.215, y: 0.44, spine: 0.08, upper: 0.285, fore: 0.315 };
+
 export interface AnimationParams {
   /** Actual horizontal speed, m/s. */
   speed: number;
@@ -74,8 +85,10 @@ export interface AnimationParams {
   turnRate: number;
   /** 0 standing … 1 fully seated (driven by the interaction choreography). */
   seatWeight: number;
-  /** Vehicle steering −1 … 1, for hands on the wheel. */
+  /** Vehicle steering −1 … 1. */
   steer: number;
+  /** The seat being sat in, and how far its steering wheel is turned (radians, + left). */
+  seat?: SeatedAt | null;
   /** 0 … 1: right hand holding a cup level in front of the body. */
   carry?: number;
   /** 0 … 1: arms raised on a target (Free Roam sidearm). */
@@ -155,7 +168,7 @@ export class CharacterAnimator {
     this.buildIdle(params.style === "technician");
     this.buildLocomotion(s);
     this.buildAir(params.verticalVelocity);
-    this.buildSeated(params.steer);
+    this.buildSeated(params.steer, params.seat ?? null);
 
     blendInto(this.mix, this.idle, this.loco, locoWeight);
     blendInto(this.mix, this.mix, this.air, this.airWeight);
@@ -343,7 +356,7 @@ export class CharacterAnimator {
     p.rElbow = 0.6;
   }
 
-  private buildSeated(steer: number): void {
+  private buildSeated(steer: number, seat: SeatedAt | null): void {
     const p = this.seated;
     p.hipsY = 0;
     p.pelvisYaw = 0;
@@ -366,5 +379,48 @@ export class CharacterAnimator {
     p.rArmOut = -0.1;
     p.lElbow = 0.52;
     p.rElbow = 0.52;
+    if (!seat) return;
+    const { cockpit: c } = seat;
+    p.spinePitch = -c.recline;
+    p.spineYaw = 0;
+    p.headPitch = c.recline * 0.85;
+    p.lHip = p.rHip = c.hip;
+    p.lKnee = p.rKnee = c.knee;
+    p.lAnkle = p.rAnkle = -c.ankle;
+    // Past about a quarter turn the hands let the rim slide, as a driver's do.
+    const turn = Math.tanh(seat.turn);
+    this.reach(p, seat, 1, 0.22 - turn);
+    this.reach(p, seat, -1, 0.22 + turn);
+  }
+
+  /** Bends one arm so the hand closes on the rim, `lift` radians above the level of the hub. */
+  private reach(p: CharacterPose, seat: SeatedAt, side: 1 | -1, lift: number): void {
+    const { wheel, recline } = seat.cockpit;
+    // The palm closes on the inside of the rim.
+    const grip = wheel.radius - 0.03;
+    const up = grip * Math.sin(lift);
+    const x = side * (grip * Math.cos(lift) - ARM.x);
+    const y = wheel.y - seat.pelvis[1] - ARM.spine + up * Math.cos(wheel.tilt);
+    const z = wheel.z + 0.03 - seat.pelvis[2] + up * Math.sin(wheel.tilt);
+    // Into the leaning spine's frame, from the shoulder.
+    const cos = Math.cos(recline);
+    const sin = Math.sin(recline);
+    const sy = y * cos - z * sin - ARM.y;
+    const sz = y * sin + z * cos;
+    const { upper: a, fore: b } = ARM;
+    const d = clamp(Math.hypot(x, sy, sz), 0.12, a + b - 0.004);
+    const elbow = Math.acos(clamp((d * d - a * a - b * b) / (2 * a * b), -1, 1));
+    const long = a + b * Math.cos(elbow);
+    const out = Math.asin(clamp(x / long, -0.9, 0.9));
+    const arm = Math.atan2(sz, -sy) - Math.atan2(b * Math.sin(elbow), long * Math.cos(out));
+    if (side === 1) {
+      p.lArm = arm;
+      p.lArmOut = out;
+      p.lElbow = elbow;
+    } else {
+      p.rArm = arm;
+      p.rArmOut = out;
+      p.rElbow = elbow;
+    }
   }
 }

@@ -457,6 +457,9 @@ export class Game {
         const struck = e.vehicleId === null ? null : (this.vehicles.vehicles.find((v) => v.id === e.vehicleId) ?? null);
         this.vehicleFx.impact(e, struck);
       }
+      if (e.other)
+        for (const v of this.vehicles.vehicles)
+          if (v.id === e.vehicleId || v.id === e.otherVehicleId) v.strike(e.x, e.y, e.z, e.speed);
       if (this.dust && e.speed > 2) {
         for (let i = 0; i < 6; i++) {
           this.dust.emit(
@@ -841,6 +844,11 @@ export class Game {
       turnRate: scripted ? 0 : this.player.turnRate,
       seatWeight: this.interaction.seatWeight,
       steer: vehicle ? vehicle.controls.steer : 0,
+      seat: vehicle && {
+        pelvis: vehicle.spec.seats.driver,
+        cockpit: vehicle.spec.cockpit,
+        turn: vehicle.physics.steerAngle * vehicle.spec.steering.wheelRatio,
+      },
       carry: this.carrying ? 1 : 0,
       aim: (this.freeRoam.active && this.freeRoam.aiming) || this.storyAiming ? 1 : 0,
       aimPitch: -this.camera.pitch,

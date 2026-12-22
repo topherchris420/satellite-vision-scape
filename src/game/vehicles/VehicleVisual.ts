@@ -4,6 +4,7 @@ import { MeshBatcher } from "../core/MeshBatcher";
 import { easeInOutCubic } from "../core/math";
 import type { VehicleMaterialLibrary } from "./VehicleMaterials";
 import type { VehiclePhysics } from "./VehiclePhysics";
+import { SoftSkin } from "./softbody/SoftSkin";
 import type { VehicleSpec, VehicleVariant } from "./VehicleSpec";
 
 /**
@@ -172,8 +173,18 @@ export interface VehicleModel {
   update(physics: VehiclePhysics, doorOpen: readonly [number, number]): void;
   setLights(headlights: boolean, braking: boolean): void;
   setWrecked(wrecked: boolean): void;
+  /** Struck at a point (body frame) at a closing speed; a soft body has already felt it. */
+  strike?(x: number, y: number, z: number, speed: number): void;
+  /** Undo every dent. */
+  repair?(): void;
+  /** One rendered frame of whatever moves by itself. */
+  animate?(dt: number): void;
   dispose(): void;
 }
+
+/** Dented vehicles own their bodywork (about 15 MB each); in a pile-up the later ones stay straight. */
+const MAX_SOFTENED = 12;
+let softened = 0;
 
 export class VehicleVisual implements VehicleModel {
   readonly root = new THREE.Group();
@@ -977,12 +988,13 @@ export class VehicleVisual implements VehicleModel {
     const [x] = this.spec.seats.driver;
     // The column rakes the wheel back; steering spins it about its own axis.
     const tilt = new THREE.Group();
-    tilt.rotation.x = 0.45;
-    tilt.position.set(x, 1.3, 0.42);
+    const { wheel } = this.spec.cockpit;
+    tilt.rotation.x = wheel.tilt;
+    tilt.position.set(x, wheel.y, wheel.z);
     tilt.add(this.steeringWheel);
     this.root.add(tilt);
     const b = new MeshBatcher();
-    b.add(this.tmp(new THREE.TorusGeometry(0.19, 0.022, 10, 32)), lib.seal, [0, 0, 0]);
+    b.add(this.tmp(new THREE.TorusGeometry(wheel.radius, 0.022, 10, 32)), lib.seal, [0, 0, 0]);
     b.add(this.cylinder(0.06, 0.07, 0.06, 16), lib.seal, [0, 0, 0.01], [Math.PI / 2, 0, 0]);
     for (const a of [-Math.PI / 2, Math.PI / 6 - 0.2, (5 * Math.PI) / 6 + 0.2]) {
       b.add(
@@ -1007,6 +1019,7 @@ export class VehicleVisual implements VehicleModel {
     positions.forEach(([x, z], i) => {
       const mount = new THREE.Group();
       mount.position.set(x, s.tyreRadius, z);
+      this.wheelHome[i] = [x, z];
       const steer = new THREE.Group();
       const spin = new THREE.Group();
       const face = new THREE.Group();
@@ -1045,6 +1058,74 @@ export class VehicleVisual implements VehicleModel {
     this.doors[1].rotation.y = open * easeInOutCubic(doorOpen[1]);
     this.steeringWheel.rotation.z = -physics.steerAngle * this.spec.steering.wheelRatio;
   }
+
+  /** The soft body of a rigid vehicle: made at its first knock, asleep between them. */
+  private skin: SoftSkin | null = null;
+
+  strike(x: number, y: number, z: number, speed: number): void {
+    // The proving ground's vehicles bring a structure of their own.
+    if (this.deformable || (!this.skin && softened >= MAX_SOFTENED)) return;
+    if (!this.skin) {
+      this.skin = new SoftSkin(this.spec);
+      softened++;
+    }
+    this.skin.strike(x, y, z, speed);
+  }
+
+  animate(dt: number): void {
+    const skin = this.skin;
+    if (!skin?.advance(dt)) return;
+    if (skin.pieces === 0) this.wrapSkin(skin);
+    skin.apply();
+    this.wheels.forEach(({ mount }, i) => {
+      const [x, z] = this.wheelHome[i];
+      skin.moved(x, this.spec.tyreRadius, z, this.wheelShift);
+      mount.position.x = x + this.wheelShift.x;
+      mount.position.z = z + this.wheelShift.z;
+    });
+  }
+
+  /** Give this vehicle bodywork of its own (the fleet shares one copy) and bind it to the lattice. */
+  private wrapSkin(skin: SoftSkin): void {
+    const at = new THREE.Matrix4();
+    const wrap = (o: THREE.Object3D, parent: THREE.Matrix4) => {
+      if (o instanceof THREE.Sprite || this.wheels.some((w) => w.mount === o)) return;
+      // Doors are bound as they stand shut.
+      const local = this.doors.includes(o as THREE.Group)
+        ? new THREE.Matrix4().makeTranslation(o.position)
+        : (o.updateMatrix(), o.matrix);
+      const here = new THREE.Matrix4().multiplyMatrices(parent, local);
+      if (o instanceof THREE.Mesh) {
+        const own = (o.geometry as THREE.BufferGeometry).clone();
+        if (!this.owned.includes(o.geometry)) this.pristine.set(o, o.geometry);
+        o.geometry = own;
+        this.owned.push(own);
+        skin.wrap(own, here);
+      }
+      for (const child of o.children) wrap(child, here);
+    };
+    for (const child of this.root.children) wrap(child, at);
+  }
+
+  repair(): void {
+    if (!this.skin) return;
+    this.skin = null;
+    softened--;
+    for (const [mesh, geometry] of this.pristine) {
+      const i = this.owned.indexOf(mesh.geometry);
+      if (i >= 0) this.owned.splice(i, 1)[0].dispose();
+      mesh.geometry = geometry;
+    }
+    this.pristine.clear();
+    this.wheels.forEach(({ mount }, i) => {
+      mount.position.x = this.wheelHome[i][0];
+      mount.position.z = this.wheelHome[i][1];
+    });
+  }
+
+  private readonly pristine = new Map<THREE.Mesh, THREE.BufferGeometry>();
+  private readonly wheelHome: [number, number][] = [];
+  private readonly wheelShift = new THREE.Vector3();
 
   setLights(headlights: boolean, braking: boolean): void {
     const state = (headlights ? 1 : 0) | (braking ? 2 : 0);
@@ -1101,6 +1182,7 @@ export class VehicleVisual implements VehicleModel {
   private charred: Map<THREE.Material, THREE.Material> | null = null;
 
   dispose(): void {
+    this.repair();
     for (const g of this.owned) g.dispose();
     this.owned.length = 0;
     if (this.charred) for (const m of this.charred.values()) m.dispose();

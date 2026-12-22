@@ -989,13 +989,14 @@ export class CharacterVisual {
     this.root.visible = v;
   }
 
-  /** Hide the head alone, for a view from inside it. */
+  /** Hide the head and trunk, for a view from behind the eyes: arms and legs stay. */
   get headVisible(): boolean {
     return this.head.visible;
   }
 
   set headVisible(v: boolean) {
-    this.head.visible = v;
+    for (const part of this.spine.children)
+      if (!this.shoulders.includes(part as THREE.Group)) part.visible = v;
   }
 
   get visible(): boolean {

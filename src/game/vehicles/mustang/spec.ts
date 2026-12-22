@@ -1,5 +1,5 @@
 import type { VehicleSpec, VehicleVariant } from "../VehicleSpec";
-import { DIALS, DOOR, DRIVER_EYE, WHEEL } from "./body";
+import { DIALS, DOOR, DRIVER_EYE, STEERING, WHEEL } from "./body";
 
 /**
  * The Mustang as the rest of the game needs to know it. Its handling comes from the
@@ -53,7 +53,15 @@ export const MUSTANG_SPEC: VehicleSpec = {
   },
   // Left-hand drive: the driver is at +X.
   driverSide: 0,
-  seats: { driver: [0.36, 0.62, -0.42], passenger: [-0.36, 0.62, -0.42] },
+  seats: { driver: [0.36, 0.52, -0.46], passenger: [-0.36, 0.52, -0.46] },
+  // Low and legs out, the way the car is sat in.
+  cockpit: {
+    wheel: { y: STEERING.hub[1], z: STEERING.hub[0], tilt: STEERING.tilt, radius: 0.19 },
+    recline: 0.3,
+    hip: 1.62,
+    knee: 0.55,
+    ankle: 0.2,
+  },
   eye: [-DRIVER_EYE[2], DRIVER_EYE[1], DRIVER_EYE[0]],
   doors: { hingeZ: DOOR.front, length: DOOR.front - DOOR.back, openAngle: 1.08 },
   headlightZ: 2.16,
