@@ -82,7 +82,8 @@ for (const shot of SHOTS) {
   } else {
     await page.waitForTimeout(15000);
   }
-  // Let the last frame reach the screen.
+  // Let the GPU finish (the sample count is the CPU's) and the last frame reach the screen.
+  await page.evaluate(() => window.__mustangStudio.idle?.());
   await page.waitForTimeout(1500);
   const stats = await page.evaluate(() => window.__mustangStudio.stats());
   const file = join(OUT, `${shot.name}.png`);

@@ -241,6 +241,11 @@ export function MustangStudio() {
       engine,
       stats: () => (photon.current ? { ...photon.current.stats } : null),
       converged: () => photon.current?.converged ?? true,
+      /** Resolves once the GPU has finished, and its timings have been read. */
+      idle: async () => {
+        await photon.current?.idle();
+        await new Promise((r) => setTimeout(r, 250));
+      },
       setCamera: (c: Partial<OrbitCamera>) => {
         camera.current = { ...camera.current, ...c };
         photon.current?.setCamera(camera.current);
