@@ -206,7 +206,12 @@ export function solidMaterial(): THREE.MeshStandardMaterial {
     shader.uniforms.uDust = dust;
     shader.vertexShader = shader.vertexShader
       .replace("#include <common>", "#include <common>\nattribute vec3 surface;\nvarying vec3 vSurface;")
-      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvSurface = surface;");
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvSurface = surface;")
+      .replace(
+        "vShade = shade;",
+        `// The bake knows only how much sky a corner sees. A cabin is also lit by its own sunlit parts.
+vShade = surface.z == ${DETAIL.leather}.0 || surface.z == ${DETAIL.vinyl}.0 ? mix( 0.38, 1.0, shade ) : shade;`,
+      );
     shader.fragmentShader = shader.fragmentShader
       .replace("#include <common>", `#include <common>\nvarying vec3 vSurface;\nuniform float uDust;\n${NOISE}`)
       .replace(
