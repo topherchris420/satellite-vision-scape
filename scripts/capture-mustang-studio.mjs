@@ -3,7 +3,7 @@
 // a software Vulkan, so the times say how the code behaves, not how fast a real GPU is.
 //
 //   node scripts/capture-mustang-studio.mjs [--url http://127.0.0.1:5173/mustang]
-//        [--out dir] [--w 960] [--h 540] [--spp 64] [--only noon,studio] [--paint oxford]
+//        [--out dir] [--w 960] [--h 540] [--spp 64] [--only noon,studio] [--paint white]
 //
 // CHROME_PATH points it at a Chromium build other than Playwright's.
 import { createRequire } from "node:module";
@@ -25,9 +25,9 @@ const W = +(args.w ?? 960);
 const H = +(args.h ?? 540);
 const SPP = +(args.spp ?? 64);
 const SHOTS = [
-  { name: "studio-noon", light: "noon", paint: args.paint ?? "oxford" },
-  { name: "studio-golden-hour", light: "golden", paint: args.paint ?? "oxford" },
-  { name: "studio-dusk-lamps", light: "dusk", paint: args.paint ?? "oxford" },
+  { name: "studio-noon", light: "noon", paint: args.paint ?? "white" },
+  { name: "studio-golden-hour", light: "golden", paint: args.paint ?? "white" },
+  { name: "studio-dusk-lamps", light: "dusk", paint: args.paint ?? "white" },
   { name: "studio-softboxes-black", light: "studio", paint: "black" },
   {
     name: "studio-softboxes-red-metallic",

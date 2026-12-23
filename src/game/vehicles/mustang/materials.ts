@@ -2,24 +2,54 @@ import * as THREE from "three";
 import type { MustangTrim } from "./spec";
 import { DETAIL, type Finishes } from "./geometry";
 
-const SCARLET_TRIM = [0.31, 0.013, 0.018] as const;
-const SCARLET_CARPET = [0.25, 0.009, 0.013] as const;
+type Rgb = readonly [number, number, number];
+const BLACK_CLOTH: Rgb = [0.02, 0.02, 0.022];
 
-/** Everything that is not paint or glass: colour, roughness, metalness and grain. */
-export function finishesFor(trim: MustangTrim, boot: readonly [number, number, number]): Finishes {
+/** Everything that is not paint: colour, roughness, metalness and grain, by the model's own names. */
+export function finishesFor(trim: MustangTrim): Finishes {
+  const f = (color: Rgb, roughness: number, metalness = 0, detail: number = DETAIL.plain) => ({ color, roughness, metalness, detail });
+  const [r, g, b] = trim.leather;
+  const clear = (color: Rgb, cover: number) => f(color, 0.02, 0, cover);
   return {
-    trim: { color: SCARLET_TRIM, roughness: 0.56, metalness: 0, detail: DETAIL.vinyl },
-    seat: { color: trim.leather, roughness: 0.44, metalness: 0, detail: DETAIL.leather },
-    carpet: { color: SCARLET_CARPET, roughness: 0.98, metalness: 0, detail: DETAIL.carpet },
-    boot: { color: boot, roughness: 0.62, metalness: 0, detail: DETAIL.vinyl },
-    chrome: { color: [0.86, 0.87, 0.88], roughness: 0.07, metalness: 1, detail: DETAIL.plain },
-    alloy: { color: [0.72, 0.73, 0.74], roughness: 0.24, metalness: 1, detail: DETAIL.brushed },
-    rubber: { color: [0.016, 0.016, 0.017], roughness: 0.86, metalness: 0, detail: DETAIL.tyre },
-    dark: { color: [0.014, 0.014, 0.015], roughness: 0.55, metalness: 0, detail: DETAIL.vinyl },
-    dial: { color: [0.82, 0.82, 0.78], roughness: 0.5, metalness: 0, detail: DETAIL.plain },
-    lamp: { color: [0.78, 0.81, 0.84], roughness: 0.12, metalness: 0.55, detail: 0 },
-    amber: { color: [0.72, 0.2, 0.012], roughness: 0.14, metalness: 0.1, detail: 0 },
-    lens: { color: [0.36, 0.008, 0.01], roughness: 0.12, metalness: 0.1, detail: 0 },
+    // Outside.
+    vinyl: f(trim.roof, 0.6, 0, DETAIL.cloth),
+    seal: f([0.012, 0.012, 0.013], 0.55),
+    rubber: f([0.016, 0.016, 0.017], 0.62),
+    void: f([0.006, 0.006, 0.007], 0.9),
+    chrome: f([0.86, 0.87, 0.88], 0.07, 1),
+    badge: f([0.012, 0.035, 0.22], 0.2),
+    tail_red: f([0.55, 0.02, 0.02], 0.25),
+    plate: f([0.62, 0.7, 0.78], 0.4),
+    mirror: f([0.9, 0.91, 0.92], 0.015, 1),
+    // Wheels.
+    alloy: f([0.6, 0.61, 0.63], 0.27, 0.92, DETAIL.brushed),
+    tyre: f([0.019, 0.019, 0.02], 0.8, 0, DETAIL.tyre),
+    disc: f([0.42, 0.41, 0.4], 0.3, 1),
+    steel: f([0.5, 0.49, 0.48], 0.34, 1),
+    // Inside.
+    seat: f(trim.leather, 0.43, 0, DETAIL.leather),
+    trim: f([r * 0.74, g * 0.74, b * 0.74], 0.54, 0, DETAIL.vinyl),
+    pad: f([0.02, 0.02, 0.021], 0.55, 0, DETAIL.vinyl),
+    black: f([0.018, 0.018, 0.0195], 0.46, 0, DETAIL.vinyl),
+    steel_grey: f([0.06, 0.062, 0.066], 0.45),
+    boot: f(BLACK_CLOTH, 0.92, 0, DETAIL.cloth),
+    carpet: f(BLACK_CLOTH, 0.98, 0, DETAIL.carpet),
+    white: f([0.85, 0.85, 0.83], 0.5),
+    dial: f([0.02, 0.02, 0.022], 0.5),
+    needle: f([0.95, 0.16, 0.03], 0.4),
+    // Lamps: what is behind the lens.
+    reflector: f([0.82, 0.83, 0.84], 0.16, 1),
+    reflector_red: f([0.62, 0.035, 0.028], 0.22, 0.75),
+    amber: f([0.95, 0.27, 0.015], 0.25, 0.35),
+    amber_bulb: f([0.95, 0.38, 0.05], 0.2),
+    bulb: f([0.9, 0.9, 0.88], 0.1),
+    // Glass: its tint, and how much it covers.
+    glass: clear([0.016, 0.03, 0.026], 0.13),
+    lens: clear([0.03, 0.03, 0.03], 0.05),
+    flute: clear([0.4, 0.4, 0.4], 0.14),
+    lens_rim: clear([0.3, 0.3, 0.29], 0.5),
+    lens_red: clear([0.3, 0.006, 0.006], 0.6),
+    lens_smoke: clear([0.02, 0.02, 0.02], 0.5),
   };
 }
 
@@ -27,6 +57,7 @@ const NOISE = /* glsl */ `
 varying vec3 vRest;
 varying vec3 vRestNormal;
 varying float vWear;
+varying float vShade;
 float muHash( vec3 p ) {
   p = fract( p * 0.3183099 + 0.1 );
   p *= 17.0;
@@ -56,15 +87,29 @@ vec3 muBump( vec3 n, vec3 p, float h ) {
 `;
 const VERTEX_PARS = /* glsl */ `
 attribute float wear;
+attribute float shade;
 varying vec3 vRest;
 varying vec3 vRestNormal;
 varying float vWear;
+varying float vShade;
 `;
 const VERTEX = /* glsl */ `
 vRest = position;
 vRestNormal = normal;
 vWear = wear;
+vShade = shade;
 `;
+
+/** Light from all round reaches a corner only as far as the corner can see out. */
+const OCCLUSION = /* glsl */ `#include <aomap_fragment>
+{
+  float muSeen = saturate( dot( geometryNormal, geometryViewDir ) );
+  reflectedLight.indirectDiffuse *= vShade;
+  reflectedLight.indirectSpecular *= computeSpecularOcclusion( muSeen, vShade, material.roughness );
+  #ifdef USE_CLEARCOAT
+    clearcoatSpecularIndirect *= computeSpecularOcclusion( saturate( dot( geometryClearcoatNormal, geometryViewDir ) ), vShade, material.clearcoatRoughness );
+  #endif
+}`;
 
 /** Red dust the car has picked up: heavier low down, a film on what faces up. */
 const DUST = /* glsl */ `
@@ -80,6 +125,7 @@ function patched<T extends THREE.Material>(material: T, key: string, patch: Patc
       .replace("#include <common>", `#include <common>\n${VERTEX_PARS}`)
       .replace("#include <begin_vertex>", `#include <begin_vertex>\n${VERTEX}`);
     patch(shader);
+    shader.fragmentShader = shader.fragmentShader.replace("#include <aomap_fragment>", OCCLUSION);
   };
   material.customProgramCacheKey = () => key;
   return material;
@@ -87,9 +133,7 @@ function patched<T extends THREE.Material>(material: T, key: string, patch: Patc
 
 /**
  * White two-stage enamel. The base coat scatters, the clear coat reflects, and both
- * give way to primer and torn steel where the body has been folded. Shut lines that
- * are not real gaps (bonnet, boot lid, bumper covers) are drawn from the uv, which
- * says which face of the car a point is on.
+ * give way to primer and torn steel where the body has been folded.
  */
 export function paintMaterial(trim: MustangTrim): THREE.MeshPhysicalMaterial {
   const [r, g, b] = trim.paint;
@@ -103,49 +147,11 @@ export function paintMaterial(trim: MustangTrim): THREE.MeshPhysicalMaterial {
   const dust = { value: 0.8 };
   return patched(m, "mustang-paint", (shader) => {
     shader.uniforms.uDust = dust;
-    shader.vertexShader = shader.vertexShader
-      .replace("#include <common>", "#include <common>\nvarying vec2 vPanel;")
-      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvPanel = uv;");
     shader.fragmentShader = shader.fragmentShader
-      .replace(
-        "#include <common>",
-        `#include <common>
-varying vec2 vPanel;
-uniform float uDust;
-${NOISE}
-float muLine( float d, float half_ ) {
-  float w = fwidth( d ) + 1e-5;
-  return ( 1.0 - smoothstep( half_, half_ + w * 1.4, abs( d ) ) ) * clamp( half_ * 2.0 / w, 0.0, 1.0 );
-}
-float muSpan( float x, float a, float b ) { return step( a, x ) * step( x, b ); }`,
-      )
+      .replace("#include <common>", `#include <common>\nuniform float uDust;\n${NOISE}`)
       .replace(
         "#include <map_fragment>",
         `#include <map_fragment>
-float muSeam = 0.0;
-// The seam above each bumper cover runs right round the corners, so it is measured
-// along the metal, whichever way that faces.
-float muSlope = sqrt( max( 0.02, 1.0 - vRestNormal.y * vRestNormal.y ) );
-if ( vRest.z > 2.0 ) muSeam = muLine( ( vRest.y - 0.568 ) / muSlope, 0.0021 );
-if ( vRest.z < -2.06 ) muSeam = muLine( ( vRest.y - 0.615 ) / muSlope, 0.0021 );
-if ( vPanel.x > 15.0 ) {
-} else if ( vPanel.x > 5.0 ) {
-  float x = vPanel.x - 10.0;
-  float y = vPanel.y;
-  // Flanks: bumper covers, and the fuel door on the right.
-  muSeam = max( muSeam, max( muLine( x - 2.0, 0.002 ) * step( y, 0.568 ), muLine( x + 2.06, 0.002 ) * step( y, 0.615 ) ) );
-  if ( vRest.x < 0.0 ) {
-    vec2 q = abs( vec2( x + 1.62, y - 0.79 ) ) - vec2( 0.062, 0.05 );
-    muSeam = max( muSeam, muLine( length( max( q, 0.0 ) ) + min( max( q.x, q.y ), 0.0 ) - 0.012, 0.0018 ) );
-  }
-} else {
-  float x = vPanel.x;
-  float z = abs( vPanel.y );
-  // Bonnet and boot lid.
-  muSeam = max( muSeam, muLine( z - 0.655, 0.0026 ) * muSpan( x, 0.8, 2.08 ) );
-  muSeam = max( muSeam, muLine( x - 0.8, 0.003 ) * step( z, 0.655 ) );
-  muSeam = max( muSeam, max( muLine( z - 0.6, 0.0024 ) * step( x, -1.45 ), muLine( x + 1.45, 0.0026 ) * step( z, 0.6 ) ) );
-}
 // Enamel holds on until the metal under it has really flowed, then flakes along the folds.
 float muHurt = smoothstep( 0.12, 1.1, vWear );
 float muFlake = muNoise( vRest * 31.0 ) * 0.55 + muNoise( vRest * vec3( 110.0, 12.0, 90.0 ) ) * 0.3 + muNoise( vRest * 140.0 ) * 0.15;
@@ -154,8 +160,7 @@ float muPrimer = smoothstep( 0.0, 0.05, muHurt * 0.4 - muFlake + 0.05 ) * step( 
 diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.2, 0.19, 0.18 ), muPrimer );
 diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.32, 0.31, 0.3 ), muTorn );
 ${DUST}
-diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.36, 0.15, 0.065 ), muDust );
-diffuseColor.rgb *= 1.0 - muSeam * 0.93;`,
+diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.36, 0.15, 0.065 ), muDust );`,
       )
       .replace(
         "#include <roughnessmap_fragment>",
@@ -176,14 +181,20 @@ diffuseColor.rgb *= 1.0 - muSeam * 0.93;`,
       )
       .replace(
         "#include <lights_physical_fragment>",
-        "#include <lights_physical_fragment>\nmaterial.clearcoat *= ( 1.0 - max( muTorn, muPrimer ) ) * ( 1.0 - 0.9 * smoothstep( 0.05, 0.6, muDust ) ) * ( 1.0 - muSeam );",
+        "#include <lights_physical_fragment>\nmaterial.clearcoat *= ( 1.0 - max( muTorn, muPrimer ) ) * ( 1.0 - 0.9 * smoothstep( 0.05, 0.6, muDust ) );",
       );
   });
 }
 
 /** Leather, vinyl, carpet, rubber and bright metal in one material, told apart per vertex. */
 export function solidMaterial(): THREE.MeshStandardMaterial {
-  const m = new THREE.MeshStandardMaterial({ color: "#ffffff", vertexColors: true });
+  const m = new THREE.MeshStandardMaterial({
+    color: "#ffffff",
+    vertexColors: true,
+    // Linings and trims are single sheets, seen from behind through a window or an open door.
+    side: THREE.DoubleSide,
+    shadowSide: THREE.BackSide,
+  });
   const dust = { value: 0.55 };
   return patched(m, "mustang-solid", (shader) => {
     shader.uniforms.uDust = dust;
@@ -211,6 +222,11 @@ if ( muKind == ${DETAIL.leather}.0 ) {
   diffuseColor.rgb *= mix( 1.0, 0.45 + pile * 1.1, muNear );
 } else if ( muKind == ${DETAIL.vinyl}.0 ) {
   muGrain = muNoise( vRest * 700.0 ) * 0.00012;
+} else if ( muKind == ${DETAIL.cloth}.0 ) {
+  // Coated cloth: a fine, slightly uneven weave.
+  vec3 q = vRest * 520.0;
+  muGrain = ( sin( q.x + q.z * 0.35 ) * sin( q.z - q.x * 0.35 + q.y ) + muNoise( vRest * 260.0 ) ) * 0.00009;
+  diffuseColor.rgb *= 0.95 + 0.08 * muNoise( vRest * 9.0 );
 } else if ( muKind == ${DETAIL.tyre}.0 ) {
   diffuseColor.rgb *= 0.8 + 0.5 * muNoise( vRest * 60.0 );
   diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.2, 0.085, 0.04 ), 0.05 + 0.16 * muNoise( vRest * 17.0 ) );
@@ -250,30 +266,33 @@ export function lampMaterial(circuits: { value: THREE.Vector4 }): THREE.MeshPhys
         "#include <emissivemap_fragment>",
         `#include <emissivemap_fragment>
 float muKind = floor( vSurface.z + 0.5 );
-float muLit = muKind < 0.5 ? uCircuits.x : muKind < 1.5 ? uCircuits.y : muKind < 2.5 ? uCircuits.z : uCircuits.w;
+float muLit = muKind < 0.5 ? uCircuits.x : muKind < 1.5 ? uCircuits.y : muKind < 2.5 ? uCircuits.z : muKind < 3.5 ? uCircuits.w : max( uCircuits.y - 1.6, 0.0 );
 muLit *= 1.0 - smoothstep( 0.3, 0.5, vWear );
-// Fluted glass spreads the filament into vertical bars.
-totalEmissiveRadiance = vColor.rgb * muLit * ( 0.75 + 0.5 * abs( sin( vRest.x * 330.0 ) ) );`,
+totalEmissiveRadiance = vColor.rgb * muLit;`,
       );
   });
 }
 
-/** Windshield glass: a green tint, a full-strength reflection, crazed once it is hit. */
+/** Every clear part, tinted per vertex: a full-strength reflection, crazed once it is hit. */
 export function glassMaterial(): THREE.MeshPhysicalMaterial {
   const m = new THREE.MeshPhysicalMaterial({
-    color: "#0f1a17",
+    color: "#ffffff",
+    vertexColors: true,
     roughness: 0.02,
     metalness: 0,
     transparent: true,
-    opacity: 0.13,
     depthWrite: false,
     side: THREE.DoubleSide,
     specularIntensity: 1,
     premultipliedAlpha: true,
   });
   return patched(m, "mustang-glass", (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace("#include <common>", "#include <common>\nattribute vec3 surface;\nvarying float vCover;")
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvCover = surface.z;");
     shader.fragmentShader = shader.fragmentShader
-      .replace("#include <common>", `#include <common>\n${NOISE}`)
+      .replace("#include <common>", `#include <common>\nvarying float vCover;\n${NOISE}`)
+      .replace("#include <color_fragment>", "#include <color_fragment>\ndiffuseColor.a = vCover;")
       .replace(
         "#include <opaque_fragment>",
         `float muEdge = pow( 1.0 - saturate( abs( dot( geometryNormal, geometryViewDir ) ) ), 4.0 );

@@ -243,7 +243,7 @@ fn sampleVndf(v: vec3f, a: f32, u: vec2f) -> vec3f {
 // ── surfaces ─────────────────────────────────────────────────────────────────
 struct Surface {
   base: vec3f,
-  kind: f32,        // 0 standard, 1 paint, 2 thin glass, 3 lamp lens
+  kind: f32,        // 0 standard, 1 paint, 2 thin glass
   rough: f32,
   metal: f32,
   coat: f32,
@@ -441,6 +441,37 @@ fn domeSurface(p: vec3f, n: vec3f) -> Surface {
   return s;
 }
 
+/** Which way a field of noise climbs, by finite differences. */
+fn climb(p: vec3f) -> vec3f {
+  let e = 0.15;
+  let h = noise3(p);
+  return vec3f(noise3(p + vec3f(e, 0.0, 0.0)) - h, noise3(p + vec3f(0.0, e, 0.0)) - h, noise3(p + vec3f(0.0, 0.0, e)) - h) / e;
+}
+
+/** Hide, moulded vinyl, woven cloth and carpet pile: a tilted normal and an uneven colour. */
+fn grained(surface: Surface, p: vec3f) -> Surface {
+  var s = surface;
+  var g = vec3f(0.0);
+  if (s.flake < 1.5) {
+    // Pebbled leather, a pebble about 2 mm across, over softer creases.
+    g = climb(p * 520.0) * 0.11 + climb(p * 190.0) * 0.05;
+    s.rough = clamp(s.rough + (noise3(p * 60.0) - 0.5) * 0.12, 0.05, 1.0);
+    s.base *= 0.92 + 0.16 * noise3(p * 9.0);
+  } else if (s.flake < 2.5) {
+    g = climb(p * 900.0) * 0.07;
+  } else if (s.flake < 3.5) {
+    let q = p * 1500.0;
+    g = vec3f(cos(q.x + q.y * 0.4), cos(q.y - q.x * 0.4), cos(q.z + q.y * 0.4)) * 0.05 + climb(p * 45.0) * 0.012;
+    s.base *= 0.95 + 0.1 * noise3(p * 7.0);
+  } else {
+    g = climb(p * 700.0) * 0.6;
+    s.base *= 0.45 + 1.1 * noise3(p * 640.0);
+  }
+  s.n = normalize(s.n - (g - s.n * dot(g, s.n)));
+  s.flake = 0.0;
+  return s;
+}
+
 fn surfaceAt(tri: u32, u: f32, v: f32, p: vec3f) -> Surface {
   let m = u32(geo[tri * 3u].w);
   let m0 = mats[m * 3u];
@@ -470,6 +501,8 @@ fn surfaceAt(tri: u32, u: f32, v: f32, p: vec3f) -> Surface {
       let r = vec3f(hash3(cell), hash3(cell + 7.1), hash3(cell + 13.7)) * 2.0 - 1.0;
       s.flakeN = normalize(s.n + r * 0.35);
     }
+  } else if (s.kind == 0.0 && s.flake > 0.5) {
+    s = grained(s, p);
   }
   return s;
 }
@@ -637,9 +670,9 @@ fn trace(@builtin(global_invocation_id) id: vec3u) {
       gAlbedo = max(mix(gAlbedo, vec3f(0.6), s.metal), vec3f(0.03));
     }
 
-    // Lamp lenses are seen glowing; the light they throw comes from the lamp
-    // rectangles in front of them, which are sampled directly.
-    if (bounce == 0u && any(s.emission > vec3f(0.0))) {
+    // A lit lamp is seen glowing, through its lens or not; the light it throws comes
+    // from the rectangle in front of it, which is sampled directly.
+    if (specular && any(s.emission > vec3f(0.0))) {
       radiance += throughput * s.emission;
     }
 
@@ -658,11 +691,6 @@ fn trace(@builtin(global_invocation_id) id: vec3u) {
       specular = true;
       continue;
     }
-    // Lamp lenses: clear glass over a mirror bowl, approximated as a polished metal.
-    if (s.kind == 3.0) {
-      s.kind = 0.0;
-    }
-
     let pos = p + ng * EPS * 4.0;
 
     // Direct light: the sun.

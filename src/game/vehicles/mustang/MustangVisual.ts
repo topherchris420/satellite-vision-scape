@@ -8,6 +8,7 @@ import { DIALS, STEERING } from "./body";
 import { Dents } from "../softbody/Dents";
 import { buildMustangGeometry, finish, toBody, type MustangGeometry, type MustangPiece } from "./geometry";
 import { finishesFor, glassMaterial, lampMaterial, paintMaterial, solidMaterial } from "./materials";
+import { loadModel } from "./model";
 import { MustangPhysics } from "./MustangPhysics";
 import { BODY_NODES } from "./SoftCar";
 import type { MustangVariant } from "./spec";
@@ -18,20 +19,29 @@ const DAMAGE_STEP = 0.01;
 /** Needle sweep each side of straight up, and what full scale reads. */
 const SWEEP = 2.3;
 const TACH_FULL = 7000;
-const SPEED_FULL = 160 / 2.23694;
+const SPEED_FULL = 150 / 2.23694;
 
-let shared: MustangGeometry | null = null;
+/** What every Mustang is cut from, once its file has arrived. */
+let shared: Promise<MustangGeometry> | null = null;
+const geometry = (): Promise<MustangGeometry> => {
+  shared ??= loadModel("game").then(buildMustangGeometry);
+  shared.catch(() => (shared = null));
+  return shared;
+};
 
 const xAxis = new THREE.Vector3(1, 0, 0);
 
-/** Everything you see of a Mustang. The soft body says what shape it is in. */
+/**
+ * Everything you see of a Mustang. The soft body says what shape it is in. The model is
+ * a file, so for the first moment of the first car there is only its shadowless place.
+ */
 export class MustangVisual implements VehicleModel {
   readonly root = new THREE.Group();
   readonly headlightAnchor = new THREE.Object3D();
   readonly headlightTarget = new THREE.Object3D();
   private readonly doors: THREE.Mesh[] = [];
   private readonly wheels: THREE.Mesh[] = [];
-  private readonly steering: THREE.Mesh;
+  private steering: THREE.Mesh | null = null;
   private readonly needles: THREE.Mesh[] = [];
   private readonly column = new THREE.Vector3(...toBody([-Math.cos(STEERING.tilt), Math.sin(STEERING.tilt), 0]));
   private readonly dialNormal = new THREE.Vector3(...toBody([-Math.cos(DIALS.tilt), -Math.sin(DIALS.tilt), 0]));
@@ -47,22 +57,58 @@ export class MustangVisual implements VehicleModel {
   private readonly owned: THREE.BufferGeometry[] = [];
   private readonly m = new THREE.Matrix4();
   private readonly q = new THREE.Quaternion();
+  private bodies: [THREE.Mesh, MustangPiece][] = [];
   private headlights = false;
   private braking = false;
+  private gone = false;
+  /** Settles when the car is on the screen, or could not be fetched. */
+  readonly ready: Promise<void>;
 
   constructor(
     private readonly spec: VehicleSpec,
     readonly variant: MustangVariant,
     lib: VehicleMaterialLibrary,
   ) {
-    shared ??= buildMustangGeometry();
-    const g = shared;
     this.root.name = `vehicle-${variant.callsign}`;
     this.root.rotation.order = "YXZ";
     this.materials = [paintMaterial(variant.trim), solidMaterial(), lampMaterial(this.circuits), glassMaterial()];
-    const boot = new THREE.Color(variant.canvas);
-    const finishes = finishesFor(variant.trim, [boot.r, boot.g, boot.b]);
+    this.ready = geometry().then(
+      (g) => {
+        if (!this.gone) this.assemble(g, lib);
+      },
+      (e: unknown) => console.error("The Mustang could not be loaded.", e),
+    );
 
+    const plate = new THREE.Mesh(
+      lib.sharedGeometry("mustang-plate", () => new THREE.PlaneGeometry(0.3, 0.148)),
+      lib.plate(`PNY ${variant.callsign.replace(/\D/g, "").padStart(3, "0")}`),
+    );
+    plate.position.set(0, 0.7985, -2.1385);
+    plate.rotation.y = Math.PI;
+    this.root.add(plate);
+
+    this.glow = { head: lib.glow("#fff1d2"), tail: lib.glow("#ff2a14") };
+    const sprite = (m: THREE.SpriteMaterial, list: THREE.Sprite[], x: number, y: number, z: number, size: number) => {
+      const s = new THREE.Sprite(m);
+      s.position.set(x, y, z);
+      s.scale.setScalar(size);
+      s.visible = false;
+      list.push(s);
+      this.root.add(s);
+    };
+    for (const side of [-1, 1]) {
+      sprite(this.glow.head, this.headSprites, side * 0.53, 0.645, 2.24, 0.75);
+      sprite(this.glow.tail, this.tailSprites, side * 0.62, 0.8, -2.15, 0.6);
+    }
+    this.headlightAnchor.position.set(0, 0.66, spec.headlightZ + 0.05);
+    this.headlightTarget.position.set(0, 0.1, spec.headlightZ + 18);
+    this.root.add(this.headlightAnchor, this.headlightTarget);
+    this.applyLights();
+  }
+
+  /** Hangs the model's moving parts on the car. */
+  private assemble(g: MustangGeometry, lib: VehicleMaterialLibrary): void {
+    const finishes = finishesFor(this.variant.trim);
     const add = (piece: MustangPiece, geometry: THREE.BufferGeometry, name: string): THREE.Mesh => {
       const mesh = new THREE.Mesh(geometry, this.materials);
       mesh.name = name;
@@ -78,7 +124,9 @@ export class MustangVisual implements VehicleModel {
       geometry.setAttribute("color", color);
       geometry.setAttribute("surface", surface);
       this.owned.push(geometry);
-      return add(piece, geometry, name);
+      const mesh = add(piece, geometry, name);
+      this.bodies.push([mesh, piece]);
+      return mesh;
     };
     /** Rigid parts are the same object on every Mustang. */
     const common = (piece: MustangPiece, name: string): THREE.Mesh => {
@@ -89,51 +137,21 @@ export class MustangVisual implements VehicleModel {
       }
       return add(piece, lib.sharedGeometry(`mustang-${name}`, () => piece.geometry), name);
     };
-    const body = own(g.body, "body");
+    own(g.body, "body");
     this.doors.push(own(g.doors[0], "door-left"), own(g.doors[1], "door-right"));
     for (let i = 0; i < 4; i++) this.wheels.push(common(g.wheels[i & 1], `wheel-${i & 1}`));
     this.steering = common(g.steering, "steering-wheel");
     this.needles.push(common(g.needles[0], "tach"), common(g.needles[1], "speedo"));
     for (const n of this.needles) n.castShadow = false;
-    this.bodies = [
-      [body, g.body],
-      [this.doors[0], g.doors[0]],
-      [this.doors[1], g.doors[1]],
-    ];
-
-    const plate = new THREE.Mesh(
-      lib.sharedGeometry("mustang-plate", () => new THREE.PlaneGeometry(0.3, 0.148)),
-      lib.plate(`FOX ${variant.callsign.replace(/\D/g, "").padStart(3, "0")}`),
-    );
-    plate.position.set(0, 0.745, -2.2675);
-    plate.rotation.y = Math.PI;
-    this.root.add(plate);
-
-    this.glow = { head: lib.glow("#fff1d2"), tail: lib.glow("#ff2a14") };
-    const sprite = (m: THREE.SpriteMaterial, list: THREE.Sprite[], x: number, y: number, z: number, size: number) => {
-      const s = new THREE.Sprite(m);
-      s.position.set(x, y, z);
-      s.scale.setScalar(size);
-      s.visible = false;
-      list.push(s);
-      this.root.add(s);
-    };
-    for (const side of [-1, 1]) {
-      sprite(this.glow.head, this.headSprites, side * 0.55, 0.652, 2.2, 0.75);
-      sprite(this.glow.tail, this.tailSprites, side * 0.57, 0.77, -2.3, 0.6);
-    }
-    this.headlightAnchor.position.set(0, 0.66, spec.headlightZ + 0.05);
-    this.headlightTarget.position.set(0, 0.1, spec.headlightZ + 18);
-    this.root.add(this.headlightAnchor, this.headlightTarget);
-    this.applyLights();
   }
-
-  private readonly bodies: [THREE.Mesh, MustangPiece][];
 
   update(physics: VehiclePhysics, doorOpen: readonly [number, number]): void {
     const r = physics.render;
     this.root.position.set(r.x, r.y, r.z);
     this.root.rotation.set(-r.pitch, r.yaw, r.roll);
+    const reversing = physics.gear === -1 && physics instanceof MustangPhysics && physics.awake ? 2.2 : 0;
+    if (this.circuits.value.z !== reversing) this.circuits.value.z = reversing;
+    if (!this.steering) return;
     const open = this.spec.doors.openAngle;
     this.doors[0].rotation.y = -open * easeInOutCubic(doorOpen[0]);
     this.doors[1].rotation.y = open * easeInOutCubic(doorOpen[1]);
@@ -158,8 +176,6 @@ export class MustangVisual implements VehicleModel {
       ); // prettier-ignore
       mesh.quaternion.setFromRotationMatrix(this.m).multiply(this.q.setFromAxisAngle(xAxis, w.spin));
     });
-    const reversing = physics.gear === -1 && physics.awake ? 2.2 : 0;
-    if (this.circuits.value.z !== reversing) this.circuits.value.z = reversing;
     this.bend(physics);
   }
 
@@ -219,6 +235,7 @@ export class MustangVisual implements VehicleModel {
   }
 
   dispose(): void {
+    this.gone = true;
     for (const g of this.owned) g.dispose();
     this.owned.length = 0;
     for (const m of this.materials) m.dispose();

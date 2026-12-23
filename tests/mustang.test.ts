@@ -16,11 +16,15 @@ import { VehicleMaterialLibrary } from "../src/game/vehicles/VehicleMaterials";
 import { VehicleVisual } from "../src/game/vehicles/VehicleVisual";
 import { SoftSkin } from "../src/game/vehicles/softbody/SoftSkin";
 import type { MustangPhysics } from "../src/game/vehicles/mustang/MustangPhysics";
-import { buildMustangGeometry } from "../src/game/vehicles/mustang/geometry";
+import { bodyProfile, shellField } from "../src/game/vehicles/mustang/body";
+import { buildMustangGeometry, finish } from "../src/game/vehicles/mustang/geometry";
+import { finishesFor } from "../src/game/vehicles/mustang/materials";
+import { readModel } from "../src/game/vehicles/mustang/model";
 import { MUSTANG_SPEC, MUSTANGS } from "../src/game/vehicles/mustang/spec";
 import { frGame, step } from "./freeroam-helpers";
 
 const DT = 1 / 120;
+const model = await readModel(await Bun.file("public/assets/vehicles/mustang.glb").arrayBuffer());
 const PLAIN = { x: -300, z: -650 };
 
 /** A Mustang on level ground, with a wall a known way ahead of it if asked for. */
@@ -34,7 +38,7 @@ function setup(wall?: number) {
   const hits: number[] = [];
   events.on("impact", (e) => hits.push(e.speed));
   const manager = new VehicleManager({ ground: flat, collision, events, visuals: false });
-  const v = manager.spawnMustang(MUSTANGS.oxford, 0, 0, 0);
+  const v = manager.spawnMustang(MUSTANGS.white, 0, 0, 0);
   if (wall !== undefined)
     collision.addStatic(
       createBox({ x: 0, z: wall, hx: 8, hz: 0.5, rot: 0, y0: -1, y1: 4, layer: CollisionLayer.Structure }),
@@ -144,7 +148,7 @@ describe("the Mustang in the game", () => {
       run(1);
       game.input.keyUp(code);
     };
-    const v = game.vehicles.vehicles.find((q) => q.id === MUSTANGS.oxford.callsign)!;
+    const v = game.vehicles.vehicles.find((q) => q.id === MUSTANGS.white.callsign)!;
     expect(v.guest).toBe(true);
     const left = v.bodyToWorld(1.7, 0, -0.2, new THREE.Vector3());
     game.teleportPlayer(left.x, left.z, v.physics.yaw - Math.PI / 2);
@@ -176,16 +180,46 @@ describe("the Mustang in the game", () => {
     expect(g.camera.inHead).toBe(false);
   });
 
-  test("its bodywork is a closed, finite mesh of a Fox-body's size", () => {
-    const body = buildMustangGeometry().body.geometry;
+  test("its bodywork is a finite mesh of a 1994 Mustang's size", () => {
+    const body = buildMustangGeometry(model).body.geometry;
     body.computeBoundingBox();
     const size = body.boundingBox!.getSize(new THREE.Vector3());
-    expect(size.z).toBeGreaterThan(4.4);
-    expect(size.z).toBeLessThan(4.75);
-    expect(size.x).toBeGreaterThan(1.7);
-    expect(size.x).toBeLessThan(2.15);
+    // 4,610 mm long and 1,826 mm wide without its mirrors, which are on the doors.
+    expect(size.z).toBeGreaterThan(4.55);
+    expect(size.z).toBeLessThan(4.7);
+    expect(size.x).toBeGreaterThan(1.79);
+    expect(size.x).toBeLessThan(1.86);
     for (const q of body.getAttribute("position").array) if (!Number.isFinite(q)) throw new Error("not a number");
     for (const q of body.getAttribute("normal").array) if (!Number.isFinite(q)) throw new Error("not a number");
+  });
+
+  test("what it hits things with is the shape you see", () => {
+    const paint = model.filter((p) => p.owner === "body" && p.material === "paint");
+    let [n, sum, worst] = [0, 0, 0];
+    for (const { position: p } of paint)
+      for (let i = 0; i < p.length; i += 3) {
+        const [x, y, z] = [p[i], p[i + 1], p[i + 2]];
+        // The outer skin below the glass: not the roof frame, the spoiler or what is folded inside.
+        const { top, half } = bodyProfile(x);
+        if (y < 0.4 || y > top - 0.03 || Math.abs(z) < half - 0.12) continue;
+        const d = Math.abs(shellField(x, y, z));
+        n++;
+        sum += d;
+        worst = Math.max(worst, d);
+      }
+    expect(n).toBeGreaterThan(1000);
+    expect(sum / n).toBeLessThan(0.03);
+    expect(worst).toBeLessThan(0.14);
+  });
+
+  test("every surface of the model has a finish", () => {
+    const { body, doors, wheels, steering, needles } = buildMustangGeometry(model);
+    for (const trim of Object.values(MUSTANGS).map((m) => m.trim))
+      for (const piece of [body, ...doors, ...wheels, steering, ...needles]) {
+        const corners = piece.geometry.getAttribute("position").count;
+        expect(piece.runs.reduce((n, r) => n + r.count, 0)).toBe(corners);
+        expect(finish(piece, finishesFor(trim)).color.count).toBe(corners);
+      }
   });
 });
 
