@@ -7,7 +7,7 @@ import type { VehicleModel } from "../VehicleVisual";
 import { DIALS, STEERING } from "./body";
 import { Dents } from "../softbody/Dents";
 import { buildMustangGeometry, finish, toBody, type MustangGeometry, type MustangPiece } from "./geometry";
-import { finishesFor, glassMaterial, lampMaterial, paintMaterial, solidMaterial } from "./materials";
+import { finishesFor, glassMaterial, lampMaterial, paintMaterial, partMesh, solidMaterial } from "./materials";
 import { loadModel } from "./model";
 import { MustangPhysics } from "./MustangPhysics";
 import { BODY_NODES } from "./SoftCar";
@@ -33,7 +33,7 @@ const xAxis = new THREE.Vector3(1, 0, 0);
 
 /**
  * Everything you see of a Mustang. The soft body says what shape it is in. The model is
- * a file, so for the first moment of the first car there is only its shadowless place.
+ * a file, so there is nothing to see of the first car until it has arrived.
  */
 export class MustangVisual implements VehicleModel {
   readonly root = new THREE.Group();
@@ -79,14 +79,6 @@ export class MustangVisual implements VehicleModel {
       (e: unknown) => console.error("The Mustang could not be loaded.", e),
     );
 
-    const plate = new THREE.Mesh(
-      lib.sharedGeometry("mustang-plate", () => new THREE.PlaneGeometry(0.3, 0.148)),
-      lib.plate(`PNY ${variant.callsign.replace(/\D/g, "").padStart(3, "0")}`),
-    );
-    plate.position.set(0, 0.7985, -2.1385);
-    plate.rotation.y = Math.PI;
-    this.root.add(plate);
-
     this.glow = { head: lib.glow("#fff1d2"), tail: lib.glow("#ff2a14") };
     const sprite = (m: THREE.SpriteMaterial, list: THREE.Sprite[], x: number, y: number, z: number, size: number) => {
       const s = new THREE.Sprite(m);
@@ -110,10 +102,9 @@ export class MustangVisual implements VehicleModel {
   private assemble(g: MustangGeometry, lib: VehicleMaterialLibrary): void {
     const finishes = finishesFor(this.variant.trim);
     const add = (piece: MustangPiece, geometry: THREE.BufferGeometry, name: string): THREE.Mesh => {
-      const mesh = new THREE.Mesh(geometry, this.materials);
+      const mesh = partMesh(geometry, this.materials);
       mesh.name = name;
       mesh.position.set(...toBody(piece.pivot));
-      mesh.castShadow = mesh.receiveShadow = true;
       this.root.add(mesh);
       return mesh;
     };
@@ -143,6 +134,13 @@ export class MustangVisual implements VehicleModel {
     this.steering = common(g.steering, "steering-wheel");
     this.needles.push(common(g.needles[0], "tach"), common(g.needles[1], "speedo"));
     for (const n of this.needles) n.castShadow = false;
+    const plate = new THREE.Mesh(
+      lib.sharedGeometry("mustang-plate", () => new THREE.PlaneGeometry(0.3, 0.148)),
+      lib.plate(`PNY ${this.variant.callsign.replace(/\D/g, "").padStart(3, "0")}`),
+    );
+    plate.position.set(0, 0.7985, -2.1385);
+    plate.rotation.y = Math.PI;
+    this.root.add(plate);
   }
 
   update(physics: VehiclePhysics, doorOpen: readonly [number, number]): void {

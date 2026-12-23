@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import type { MustangTrim } from "./spec";
-import { DETAIL, type Finishes } from "./geometry";
+import { DETAIL, SLOT, type Finishes } from "./geometry";
 
 type Rgb = readonly [number, number, number];
 const BLACK_CLOTH: Rgb = [0.02, 0.02, 0.022];
@@ -22,7 +22,7 @@ export function finishesFor(trim: MustangTrim): Finishes {
     plate: f([0.62, 0.7, 0.78], 0.4),
     mirror: f([0.9, 0.91, 0.92], 0.015, 1),
     // Wheels.
-    alloy: f([0.6, 0.61, 0.63], 0.27, 0.92, DETAIL.brushed),
+    alloy: f([0.7, 0.71, 0.73], 0.27, 0.92, DETAIL.brushed),
     tyre: f([0.019, 0.019, 0.02], 0.8, 0, DETAIL.tyre),
     disc: f([0.42, 0.41, 0.4], 0.3, 1),
     steel: f([0.5, 0.49, 0.48], 0.34, 1),
@@ -100,11 +100,17 @@ vWear = wear;
 vShade = shade;
 `;
 
-/** Light from all round reaches a corner only as far as the corner can see out. */
+/**
+ * Light from all round reaches a corner only as far as the corner can see out, and then
+ * bounces about in there taking the surface's colour with it (Jimenez et al. 2016, a fit):
+ * without that a red cabin is merely a dark one.
+ */
 const OCCLUSION = /* glsl */ `#include <aomap_fragment>
 {
   float muSeen = saturate( dot( geometryNormal, geometryViewDir ) );
-  reflectedLight.indirectDiffuse *= vShade;
+  vec3 muHue = min( material.diffuseColor * 1.6, vec3( 1.0 ) );
+  vec3 muBounced = ( ( vShade * ( 2.0404 * muHue - 0.3324 ) + ( 0.6417 - 4.7951 * muHue ) ) * vShade + ( 2.7552 * muHue + 0.6903 ) ) * vShade;
+  reflectedLight.indirectDiffuse *= max( vec3( vShade ), muBounced );
   reflectedLight.indirectSpecular *= computeSpecularOcclusion( muSeen, vShade, material.roughness );
   #ifdef USE_CLEARCOAT
     clearcoatSpecularIndirect *= computeSpecularOcclusion( saturate( dot( geometryClearcoatNormal, geometryViewDir ) ), vShade, material.clearcoatRoughness );
@@ -318,4 +324,23 @@ gl_FragColor = vec4( max( outgoingLight - muSpec, 0.0 ) * diffuseColor.a + muSpe
       )
       .replace("#include <premultiplied_alpha_fragment>", "");
   });
+}
+
+const UNSEEN = new THREE.MeshBasicMaterial({ visible: false });
+
+/**
+ * One moving part of the car, `materials` in slot order. The glass is drawn by a second
+ * mesh over the same corners, because it must not cast the shadow of a steel plate:
+ * the sun has to get into the cabin.
+ */
+export function partMesh(geometry: THREE.BufferGeometry, materials: THREE.Material[]): THREE.Mesh {
+  const only = (glass: boolean) => materials.map((m, slot) => ((slot === SLOT.glass) === glass ? m : UNSEEN));
+  const mesh = new THREE.Mesh(geometry, only(false));
+  mesh.castShadow = mesh.receiveShadow = true;
+  if (geometry.groups.some((g) => g.materialIndex === SLOT.glass)) {
+    const panes = new THREE.Mesh(geometry, only(true));
+    panes.receiveShadow = true;
+    mesh.add(panes);
+  }
+  return mesh;
 }

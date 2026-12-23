@@ -167,12 +167,20 @@ const lampAt = (material: string, x: number, y: number) =>
   : material; // prettier-ignore
 
 /** Every triangle of the car standing on its wheels: three points and three normals each, and its material. */
-export function standing(model: MustangModel): { points: Float32Array; normals: Float32Array; material: Uint8Array } {
+export function standing(model: MustangModel): {
+  points: Float32Array;
+  normals: Float32Array;
+  material: Uint8Array;
+} {
   const wheels = [WHEEL.frontX, WHEEL.rearX].flatMap((x) => [-1, 1].map((side) => ({ x, side })));
   const placed = model.flatMap((part) => {
     if (part.owner !== "wheel") return [{ part, s: 1, at: [0, 0, 0] }];
     // The model's wheel is a right-hand one; turned round it is a left-hand one.
-    return wheels.map(({ x, side }) => ({ part, s: side, at: [x, WHEEL.radius, side * WHEEL.track] }));
+    return wheels.map(({ x, side }) => ({
+      part,
+      s: side,
+      at: [x, WHEEL.radius, side * WHEEL.track],
+    }));
   });
   const corners = placed.reduce((n, { part }) => n + part.index.length, 0);
   const points = new Float32Array(corners * 3);

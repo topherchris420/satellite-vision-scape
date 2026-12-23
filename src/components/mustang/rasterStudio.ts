@@ -10,6 +10,7 @@ import {
   glassMaterial,
   lampMaterial,
   paintMaterial,
+  partMesh,
   solidMaterial,
 } from "@/game/vehicles/mustang/materials";
 import { WHEEL } from "@/game/vehicles/mustang/body";
@@ -79,9 +80,8 @@ export class RasterStudio {
       const { color, surface } = finish(piece, finishes);
       piece.geometry.setAttribute("color", color);
       piece.geometry.setAttribute("surface", surface);
-      const mesh = new THREE.Mesh(piece.geometry, this.materials);
+      const mesh = partMesh(piece.geometry, this.materials);
       mesh.position.set(...toBody(at));
-      mesh.castShadow = mesh.receiveShadow = true;
       this.car.add(mesh);
     };
     for (const piece of [g.body, ...g.doors, g.steering, ...g.needles]) add(piece);

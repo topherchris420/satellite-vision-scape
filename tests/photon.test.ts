@@ -37,7 +37,10 @@ describe("Photon hierarchy", () => {
   // The outside alone is enough car to aim at, and can still be searched one triangle at a time.
   const outside = ["paint", "vinyl", "glass", "tyre"];
   const { points, material } = standing(model.filter((p) => outside.includes(p.material)));
-  const mesh = { positions: points, indices: Uint32Array.from({ length: points.length / 3 }, (_, i) => i) };
+  const mesh = {
+    positions: points,
+    indices: Uint32Array.from({ length: points.length / 3 }, (_, i) => i),
+  };
   const bvh = buildBvh(mesh.positions, mesh.indices);
 
   test("finds the same nearest triangle as testing every one", () => {

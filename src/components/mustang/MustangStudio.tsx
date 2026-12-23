@@ -44,7 +44,10 @@ function readParams(): Params {
     hdr: hdr === "1" ? "on" : hdr === "0" ? "off" : "auto",
     spp: Math.max(1, Math.min(65536, Number(q.get("spp")) || 2048)),
     // A phone gets the game's lighter model.
-    model: q.get("model") === "game" || (!q.has("model") && matchMedia("(pointer: coarse)").matches) ? "game" : "studio",
+    model:
+      q.get("model") === "game" || (!q.has("model") && matchMedia("(pointer: coarse)").matches)
+        ? "game"
+        : "studio",
     ui: q.get("ui") !== "0",
     batch: Math.max(0, Math.min(64, Number(q.get("batch")) || 0)),
   };
