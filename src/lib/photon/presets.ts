@@ -46,7 +46,7 @@ export const LIGHTING: LightingPreset[] = [
     domes: SITE_DOMES,
     label: "Desert noon",
     sun: { elevation: 64, azimuth: 205 },
-    ev100: 14.6,
+    ev100: 14.1,
     ground: { kind: 0, albedo: RED_EARTH, roughness: 0.92 },
     lampsLit: false,
     rects: [],
