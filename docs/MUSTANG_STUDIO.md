@@ -42,21 +42,21 @@ Every frame adds one or more **samples** to every pixel: a ray from a thin lens,
 
 ## Speed
 
-The frame rate on a real GPU has **not** been measured: every image here was made on SwiftShader, Chromium's software Vulkan, on a 4-core cloud machine that was rendering the game at the same time. At 960 × 540:
+The frame rate on a real GPU has **not** been measured: every image here was made on SwiftShader, Chromium's software Vulkan. These times are from the **Mustang studio render** workflow on a GitHub-hosted runner, at 640 × 360 and 16 samples:
 
 | Preset               | GPU time a sample | Filter, glare, tone map |
 | -------------------- | ----------------- | ----------------------- |
-| Desert noon          | 3.1 s             | 2.7 s                   |
-| Golden hour          | 3.5 s             | 2.6 s                   |
-| Dusk, lamps on       | 2.9 s             | 2.7 s                   |
-| Studio, black        | 3.9 s             | 3.2 s                   |
-| Studio, red metallic | 3.9 s             | 2.5 s                   |
+| Desert noon          | 3.1 s             | 1.7 s                   |
+| Golden hour          | 2.9 s             | 1.7 s                   |
+| Dusk, lamps on       | 2.2 s             | 1.7 s                   |
+| Studio, black        | 3.1 s             | 1.8 s                   |
+| Studio, red metallic | 3.2 s             | 1.7 s                   |
 
 A graphics card is far faster at this kind of work; how much faster here is unmeasured.
 
 The page manages its own load. It measures the GPU time of each sample with timestamp queries and adds as many samples a frame as fit in 14 ms. While you drag, it renders at half resolution and one sample a frame, then returns to full resolution when you let go. It renders at most 2.4 million pixels and stops after 2,048 samples (`?spp=` changes that), so a settled picture costs nothing.
 
-`scripts/capture-mustang-studio.mjs` renders every preset in headless Chromium and writes `timings.json` with the times above. The **Mustang studio render** workflow runs it on every pull request that touches the studio and prints the times in the job log; the pictures are in its artifact.
+`scripts/capture-mustang-studio.mjs` renders every preset in headless Chromium and writes `timings.json` with times like those above. The workflow runs it on every pull request that touches the studio and prints the times in the job log; the pictures are in its artifact.
 
 ## In the game
 
