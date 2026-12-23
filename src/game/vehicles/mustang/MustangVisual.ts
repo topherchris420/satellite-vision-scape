@@ -8,7 +8,7 @@ import { DIALS, STEERING } from "./body";
 import { ContactShade } from "./ContactShade";
 import { isPortable } from "@/lib/portable";
 import { Dents } from "../softbody/Dents";
-import { buildMustangGeometry, finish, toBody, type MustangGeometry, type MustangPiece } from "./geometry";
+import { buildMustangGeometry, finish, ownGeometry, toBody, type MustangGeometry, type MustangPiece } from "./geometry";
 import { finishesFor, glassMaterial, lampMaterial, paintMaterial, partMesh, solidMaterial } from "./materials";
 import { loadModel } from "./model";
 import { MustangPhysics } from "./MustangPhysics";
@@ -19,6 +19,8 @@ import type { MustangVariant } from "./spec";
 /** A node has to move this far (m) or crumple this much before the skin is rebuilt. */
 const SHIFT_STEP = 0.003;
 const DAMAGE_STEP = 0.01;
+/** So does anything it has been dragged along, by this much (m) over all its probes. */
+const SCUFF_STEP = 0.01;
 /** Needle sweep each side of straight up, and what full scale reads. */
 const SWEEP = 2.3;
 const TACH_FULL = 7000;
@@ -52,12 +54,12 @@ export class MustangVisual implements VehicleModel {
   private readonly shift = new Float32Array(BODY_NODES * 3);
   private readonly shown = new Float32Array(BODY_NODES * 3);
   private readonly shownDamage = new Float32Array(BODY_NODES);
+  private shownScuff = 0;
   private readonly circuits = { value: new THREE.Vector4() };
   private readonly materials: THREE.Material[];
   private readonly glow: { head: THREE.SpriteMaterial; tail: THREE.SpriteMaterial };
   private readonly headSprites: THREE.Sprite[] = [];
   private readonly tailSprites: THREE.Sprite[] = [];
-  private readonly owned: THREE.BufferGeometry[] = [];
   private readonly shade = new ContactShade();
   private readonly m = new THREE.Matrix4();
   private readonly q = new THREE.Quaternion();
@@ -114,12 +116,7 @@ export class MustangVisual implements VehicleModel {
     };
     /** The body and doors are this car's own: they get bent, and their colours are its trim. */
     const own = (piece: MustangPiece, name: string): THREE.Mesh => {
-      const geometry = piece.geometry.clone();
-      const { color, surface } = finish(piece, finishes);
-      geometry.setAttribute("color", color);
-      geometry.setAttribute("surface", surface);
-      this.owned.push(geometry);
-      const mesh = add(piece, geometry, name);
+      const mesh = add(piece, ownGeometry(piece, finishes), name);
       this.bodies.push([mesh, piece]);
       return mesh;
     };
@@ -179,25 +176,33 @@ export class MustangVisual implements VehicleModel {
       mesh.quaternion.setFromRotationMatrix(this.m).multiply(this.q.setFromAxisAngle(xAxis, w.spin));
     });
     this.shade.update(this.root, physics.groundHeight);
+    // Working out how the skin hangs on the lattice takes a moment: before it is needed, not at the blow.
+    if (physics.awake && this.dents.length === 0) this.prepare(physics);
     this.bend(physics);
   }
 
+  private prepare({ car }: MustangPhysics): void {
+    for (const [mesh, { pivot, plastic }] of this.bodies) {
+      const scuffs = { at: car.probeRest, drag: car.scuff, corners: plastic.length };
+      // Body frame about the pivot, back to the car space the lattice was built in.
+      const place = new THREE.Matrix4().set(0, 0, 1, pivot[0], 0, 1, 0, pivot[1], -1, 0, 0, pivot[2], 0, 0, 0, 1);
+      this.dents.push(new Dents(mesh.geometry, place, car.lattice, BODY_NODES, scuffs));
+    }
+  }
+
   /** Re-shapes the skin when the lattice has changed by more than an eye could miss. */
-  private bend({ car }: MustangPhysics): void {
+  private bend(physics: MustangPhysics): void {
+    const { car } = physics;
     const { shift, shown, shownDamage } = this;
     const damage = car.lattice.damage;
     car.shape(shift);
-    let changed = false;
+    let changed = Math.abs(car.scuffed - this.shownScuff) > SCUFF_STEP;
     for (let i = 0; i < shift.length && !changed; i++) changed = Math.abs(shift[i] - shown[i]) > SHIFT_STEP;
     for (let i = 0; i < BODY_NODES && !changed; i++) changed = Math.abs(damage[i] - shownDamage[i]) > DAMAGE_STEP;
     if (!changed) return;
-    if (this.dents.length === 0)
-      for (const [mesh, { pivot }] of this.bodies) {
-        // Body frame about the pivot, back to the car space the lattice was built in.
-        const place = new THREE.Matrix4().set(0, 0, 1, pivot[0], 0, 1, 0, pivot[1], -1, 0, 0, pivot[2], 0, 0, 0, 1);
-        this.dents.push(new Dents(mesh.geometry as THREE.BufferGeometry, place, car.lattice, BODY_NODES));
-      }
+    if (this.dents.length === 0) this.prepare(physics);
     shown.set(shift);
+    this.shownScuff = car.scuffed;
     for (let i = 0; i < BODY_NODES; i++) shownDamage[i] = damage[i];
     for (const d of this.dents) d.apply(shift, damage);
   }
@@ -239,9 +244,8 @@ export class MustangVisual implements VehicleModel {
 
   dispose(): void {
     this.gone = true;
-    for (const g of this.owned) g.dispose();
+    for (const [mesh] of this.bodies) mesh.geometry.dispose();
     this.shade.dispose();
-    this.owned.length = 0;
     for (const m of this.materials) m.dispose();
     this.root.removeFromParent();
   }

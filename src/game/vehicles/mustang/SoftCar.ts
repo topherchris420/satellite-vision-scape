@@ -39,6 +39,8 @@ const SHIFT_TIME = 0.22;
 const TYRE_STIFFNESS = 240000;
 /** Structure thinner than the gap between two hull probes is widened to this. */
 const PROBE_REACH = 0.13;
+/** Overlap (m) in one step from which a contact leaves its full mark on the paint. */
+const PRESSED = 0.0004;
 
 export interface SoftCarInput {
   /** 0..1 accelerator in the selected direction. */
@@ -149,6 +151,15 @@ export class SoftCar {
   readonly lattice: Lattice;
   readonly wheels: SoftWheel[] = [];
   readonly probes: Anchors;
+  /** Where the probes sit on the undamaged car. */
+  readonly probeRest: ArrayLike<number>;
+  /**
+   * How far each probe has been dragged across what it hit (m), along the car's own x, y
+   * and z. Kept for the paint alone: nothing in the simulation reads it.
+   */
+  readonly scuff: Float32Array;
+  /** Goes up whenever `scuff` does. */
+  scuffed = 0;
   /** Road-wheel angle, radians, positive to the right. */
   steer = 0;
   /** 0-based forward gear. */
@@ -261,6 +272,8 @@ export class SoftCar {
     });
     hull ??= hullPoints();
     this.probes = anchor(hull, this.lattice, Array.from({ length: BODY_NODES }, (_, i) => i), 4);
+    this.probeRest = hull;
+    this.scuff = new Float32Array(this.probes.count * 3);
     this.probeHeight = new Float64Array(this.probes.count).fill(-Infinity);
     this.probeNormal = new Float64Array(this.probes.count * 3);
     this.updateBounds();
@@ -296,6 +309,8 @@ export class SoftCar {
     this.rpm = IDLE;
     this.velocity.fill(0);
     this.lattice.crushed = 0;
+    this.scuff.fill(0);
+    this.scuffed = 0;
     this.updateBounds();
     this.updatePoses();
   }
@@ -836,6 +851,12 @@ export class SoftCar {
           rigid.yawRate -= (rz * cx - rx * cz) / h / rigid.spec.yawInertia;
           rigid.wake();
         }
+        // A probe that only brushes past marks less than one that is pressed in.
+        const drag = Math.min(1, s / PRESSED);
+        this.scuff[i * 3] += drag * Math.abs(r[0] * tx + r[3] * ty + r[6] * tz);
+        this.scuff[i * 3 + 1] += drag * Math.abs(r[1] * tx + r[4] * ty + r[7] * tz);
+        this.scuff[i * 3 + 2] += drag * Math.abs(r[2] * tx + r[5] * ty + r[8] * tz);
+        this.scuffed += drag * vt;
         const speed = closing / h;
         if (speed > this.impact) {
           this.impact = speed;

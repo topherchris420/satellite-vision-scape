@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { capLight } from "@/lib/cap-light";
 import type { MustangTrim } from "./spec";
 import { DETAIL, SLOT, type Finishes } from "./geometry";
+import { DAMAGE, DAMAGE_PARS } from "./paintDamage";
 
 type Rgb = readonly [number, number, number];
 const BLACK_CLOTH: Rgb = [0.02, 0.02, 0.022];
@@ -88,6 +89,7 @@ vec3 muBump( vec3 n, vec3 p, float h ) {
 }
 `;
 const VERTEX_PARS = /* glsl */ `
+attribute vec3 rest;
 attribute float wear;
 attribute float shade;
 varying vec3 vRest;
@@ -96,7 +98,7 @@ varying float vWear;
 varying float vShade;
 `;
 const VERTEX = /* glsl */ `
-vRest = position;
+vRest = rest;
 vRestNormal = normal;
 vWear = wear;
 vShade = shade;
@@ -141,7 +143,7 @@ function patched<T extends THREE.Material>(material: T, key: string, patch: Patc
 
 /**
  * White two-stage enamel. The base coat scatters, the clear coat reflects, and both
- * give way to primer and torn steel where the body has been folded.
+ * give way where the body has been folded or scraped (paintDamage.ts).
  */
 export function paintMaterial(trim: MustangTrim): THREE.MeshPhysicalMaterial {
   const [r, g, b] = trim.paint;
@@ -155,28 +157,29 @@ export function paintMaterial(trim: MustangTrim): THREE.MeshPhysicalMaterial {
   const dust = { value: 0.8 };
   return patched(m, "mustang-paint", (shader) => {
     shader.uniforms.uDust = dust;
+    shader.vertexShader = shader.vertexShader
+      .replace("#include <common>", "#include <common>\nattribute vec3 surface;\nattribute vec4 rub;\nvarying vec3 vRub;\nvarying float vPlastic;")
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvRub = rub.xyz;\nvPlastic = surface.x;");
     shader.fragmentShader = shader.fragmentShader
-      .replace("#include <common>", `#include <common>\nuniform float uDust;\n${NOISE}`)
+      .replace("#include <common>", `#include <common>\nuniform float uDust;\n${NOISE}\n${DAMAGE_PARS}`)
       .replace(
         "#include <map_fragment>",
         `#include <map_fragment>
-// Enamel holds on until the metal under it has really flowed, then flakes along the folds.
-float muHurt = smoothstep( 0.12, 1.1, vWear );
-float muFlake = muNoise( vRest * 31.0 ) * 0.55 + muNoise( vRest * vec3( 110.0, 12.0, 90.0 ) ) * 0.3 + muNoise( vRest * 140.0 ) * 0.15;
-float muTorn = smoothstep( 0.0, 0.05, muHurt * 0.4 - muFlake ) * step( 0.001, muHurt );
-float muPrimer = smoothstep( 0.0, 0.05, muHurt * 0.4 - muFlake + 0.05 ) * step( 0.001, muHurt ) * ( 1.0 - muTorn );
-diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.2, 0.19, 0.18 ), muPrimer );
-diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.32, 0.31, 0.3 ), muTorn );
+${DAMAGE}
 ${DUST}
 diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.36, 0.15, 0.065 ), muDust );`,
       )
       .replace(
         "#include <roughnessmap_fragment>",
-        "#include <roughnessmap_fragment>\nroughnessFactor = mix( mix( roughnessFactor, 0.42, muTorn ), 0.95, muDust );",
+        "#include <roughnessmap_fragment>\nroughnessFactor = mix( mix( mix( roughnessFactor, 0.85, muPrimer ), mix( 0.4, 0.75, vPlastic ), muBare ), 0.95, muDust );",
       )
       .replace(
         "#include <metalnessmap_fragment>",
-        "#include <metalnessmap_fragment>\nmetalnessFactor = muTorn * 0.85;",
+        "#include <metalnessmap_fragment>\nmetalnessFactor = muBare * ( 1.0 - vPlastic ) * 0.9;",
+      )
+      .replace(
+        "#include <normal_fragment_maps>",
+        "#include <normal_fragment_maps>\nnormal = normalize( normal + muCrease * faceDirection );",
       )
       .replace(
         "#include <clearcoat_normal_fragment_begin>",
@@ -184,12 +187,12 @@ diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.36, 0.15, 0.065 ), muDust );`,
 #ifdef USE_CLEARCOAT
   // Orange peel: sprayed enamel is never quite flat.
   float muPeel = ( muNoise( vRest * 260.0 ) + muNoise( vRest * 610.0 ) * 0.5 ) * 0.000032;
-  clearcoatNormal = muBump( clearcoatNormal, - vViewPosition, muPeel * smoothstep( 9.0, 2.0, vViewPosition.z ) );
+  clearcoatNormal = muBump( normalize( clearcoatNormal + muCrease * faceDirection ), - vViewPosition, muPeel * smoothstep( 9.0, 2.0, vViewPosition.z ) );
 #endif`,
       )
       .replace(
         "#include <lights_physical_fragment>",
-        "#include <lights_physical_fragment>\nmaterial.clearcoat *= ( 1.0 - max( muTorn, muPrimer ) ) * ( 1.0 - 0.9 * smoothstep( 0.05, 0.6, muDust ) );",
+        "#include <lights_physical_fragment>\nmaterial.clearcoatRoughness = mix( material.clearcoatRoughness, 0.5, muDull );\nmaterial.clearcoat *= ( 1.0 - max( muBare, muPrimer ) ) * ( 1.0 - 0.9 * smoothstep( 0.05, 0.6, muDust ) );",
       );
   });
 }

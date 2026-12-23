@@ -14,11 +14,14 @@ import { UTILITY_4X4, VEHICLE_VARIANTS } from "../src/game/vehicles/VehicleSpec"
 import type { Vehicle } from "../src/game/vehicles/Vehicle";
 import { VehicleMaterialLibrary } from "../src/game/vehicles/VehicleMaterials";
 import { VehicleVisual } from "../src/game/vehicles/VehicleVisual";
+import { Dents } from "../src/game/vehicles/softbody/Dents";
+import { foldAt, FOLDS_GLSL } from "../src/game/vehicles/softbody/folds";
 import { SoftSkin } from "../src/game/vehicles/softbody/SoftSkin";
 import type { MustangPhysics } from "../src/game/vehicles/mustang/MustangPhysics";
+import { BODY_NODES } from "../src/game/vehicles/mustang/SoftCar";
 import { bodyProfile, shellField } from "../src/game/vehicles/mustang/body";
 import { ContactShade, skyHidden } from "../src/game/vehicles/mustang/ContactShade";
-import { buildMustangGeometry, finish } from "../src/game/vehicles/mustang/geometry";
+import { buildMustangGeometry, finish, ownGeometry } from "../src/game/vehicles/mustang/geometry";
 import { finishesFor } from "../src/game/vehicles/mustang/materials";
 import { readModel } from "../src/game/vehicles/mustang/model";
 import { PLATE_MARKS } from "../src/game/vehicles/mustang/plateMarks";
@@ -29,8 +32,11 @@ const DT = 1 / 120;
 const model = await readModel(await Bun.file("public/assets/vehicles/mustang.glb").arrayBuffer());
 const PLAIN = { x: -300, z: -650 };
 
+/** A wall along the car's left side that closes in on it as it drives. */
+const BESIDE = { x: 2.2, z: 40, hx: 25, rot: Math.PI / 2 - 0.12 };
+
 /** A Mustang on level ground, with a wall a known way ahead of it if asked for. */
-function setup(wall?: number) {
+function setup(wall?: number, where: Partial<typeof BESIDE> = {}) {
   const collision = new CollisionWorld();
   const flat = new GroundQuery(
     () => 0,
@@ -43,7 +49,7 @@ function setup(wall?: number) {
   const v = manager.spawnMustang(MUSTANGS.white, 0, 0, 0);
   if (wall !== undefined)
     collision.addStatic(
-      createBox({ x: 0, z: wall, hx: 8, hz: 0.5, rot: 0, y0: -1, y1: 4, layer: CollisionLayer.Structure }),
+      createBox({ x: 0, z: wall, hx: 8, hz: 0.5, rot: 0, y0: -1, y1: 4, layer: CollisionLayer.Structure, ...where }),
     );
   return { v, car: (v.physics as MustangPhysics).car, hits };
 }
@@ -135,6 +141,127 @@ describe("the Mustang's soft body", () => {
       return Array.from(car.lattice.x);
     };
     expect(once()).toEqual(once());
+  });
+});
+
+describe("the Mustang's paint", () => {
+  /** How far the probes on one side of the car were dragged along each of its axes. */
+  const dragged = ({ probeRest: at, scuff }: MustangPhysics["car"], side: number) => {
+    const sum = [0, 0, 0];
+    for (let i = 0; i < scuff.length; i += 3)
+      if (at[i + 2] * side > 0.5) for (let k = 0; k < 3; k++) sum[k] += scuff[i + k];
+    return sum;
+  };
+
+  test("is only marked by what it touches", () => {
+    const { v, car } = setup();
+    drive(v, 4, flatOut);
+    expect(car.scuffed).toBe(0);
+    expect(car.scuff.every((d) => d === 0)).toBe(true);
+  });
+
+  test("is scraped on the side that met the wall, along the way the car slid", () => {
+    const { v, car } = setup(40, BESIDE);
+    drive(v, 6, flatOut);
+    const [along, up, across] = dragged(car, -1);
+    expect(along).toBeGreaterThan(0.5);
+    expect(along).toBeGreaterThan(4 * Math.max(up, across));
+    expect(Math.max(...dragged(car, 1))).toBe(0);
+    // Back from the workshop.
+    v.physics.place(0, -30, 0);
+    expect(car.scuffed).toBe(0);
+    expect(car.scuff.every((d) => d === 0)).toBe(true);
+  });
+
+  test("keeps its marks to itself: nothing in the simulation reads them", () => {
+    const end = (spoil: boolean) => {
+      const { v, car } = setup(40, BESIDE);
+      drive(v, 5, (c) => {
+        flatOut(c);
+        if (spoil) car.scuff.fill(NaN);
+      });
+      return [...car.lattice.x, ...car.lattice.damage, v.physics.yaw];
+    };
+    expect(end(true)).toEqual(end(false));
+  });
+
+  test("shows a scrape where it happened and nowhere else", () => {
+    const { v, car } = setup(40, BESIDE);
+    drive(v, 6, flatOut);
+    const { body } = buildMustangGeometry(model);
+    const geometry = body.geometry.clone();
+    const place = new THREE.Matrix4().set(0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 0, 1);
+    const dents = new Dents(geometry, place, car.lattice, BODY_NODES, {
+      at: car.probeRest,
+      drag: car.scuff,
+      corners: body.plastic.length,
+    });
+    const rub = geometry.getAttribute("rub");
+    dents.apply(new Float32Array(BODY_NODES * 3), new Float32Array(BODY_NODES));
+    const rest = geometry.getAttribute("rest");
+    const most = { left: [0, 0, 0], right: [0, 0, 0] };
+    for (let i = 0; i < rub.count; i++) {
+      // The mesh is held with X to the car's left and Z forward.
+      const side = rest.getX(i) > 0.5 ? most.left : rest.getX(i) < -0.5 ? most.right : null;
+      if (side) [rub.getX(i), rub.getY(i), rub.getZ(i)].forEach((r, k) => (side[k] = Math.max(side[k], r)));
+    }
+    expect(most.left[2]).toBeGreaterThan(0.8);
+    expect(most.left[2]).toBeGreaterThan(2 * Math.max(most.left[0], most.left[1]));
+    expect(most.right).toEqual([0, 0, 0]);
+  });
+
+  test("stays where it was sprayed while the metal under it moves", () => {
+    const { car } = setup();
+    const { body, doors } = buildMustangGeometry(model);
+    const place = new THREE.Matrix4().set(0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 0, 1);
+    const geometry = ownGeometry(body, finishesFor(MUSTANGS.white.trim));
+    const at = geometry.getAttribute("position").array;
+    const rest = geometry.getAttribute("rest").array;
+    const before = rest.slice();
+    expect(at).toEqual(before);
+    const moved = new Float32Array(BODY_NODES * 3).fill(0.1);
+    new Dents(geometry, place, car.lattice, BODY_NODES).apply(moved, new Float32Array(BODY_NODES));
+    expect(Math.abs(at[0] - before[0])).toBeGreaterThan(0.05);
+    expect(rest).toEqual(before);
+    // The next car off the line is whole. A door is held by its hinge and still lines up with the body.
+    expect(body.geometry.getAttribute("position").array).toEqual(before);
+    for (const door of doors) {
+      const [hung, sprayed] = [door.geometry.getAttribute("position"), door.geometry.getAttribute("rest")];
+      expect(sprayed.getZ(0) - hung.getZ(0)).toBeCloseTo(door.pivot[0], 5);
+      expect(sprayed.getX(0) - hung.getX(0)).toBeCloseTo(-door.pivot[2], 5);
+    }
+  });
+
+  test("has steel under it, except on the bumpers, the sills and the spoiler", async () => {
+    const phone = await readModel(await Bun.file("public/assets/vehicles/mustang-phone.glb").arrayBuffer());
+    for (const { body, doors } of [model, phone].map(buildMustangGeometry)) {
+      const at = body.geometry.getAttribute("rest");
+      /** The share of the painted corners in a box, car space, that lie on plastic. */
+      const plastic = (x: number[], y: number[]) => {
+        const found = Array.from(body.plastic).filter(
+          (_, i) => at.getZ(i) > x[0] && at.getZ(i) < x[1] && at.getY(i) > y[0] && at.getY(i) < y[1],
+        );
+        expect(found.length).toBeGreaterThan(3);
+        return found.reduce((n, p) => n + p, 0) / found.length;
+      };
+      expect(plastic([2.2, 3], [0, 0.6])).toBe(1); // front bumper cover
+      expect(plastic([-3, -2.15], [0, 0.6])).toBe(1); // rear bumper cover
+      expect(plastic([-2.2, -1.9], [1.07, 2])).toBe(1); // spoiler
+      expect(plastic([0.9, 1.8], [0.82, 2])).toBe(0); // bonnet
+      expect(plastic([-1.4, -0.8], [0.45, 0.7])).toBe(0); // quarter panels
+      expect(doors.length).toBe(2);
+      for (const door of doors) expect(door.plastic.every((p) => p === 0)).toBe(true);
+    }
+  });
+
+  test("breaks along the crests the panels are really folded into", () => {
+    // The shader's own lines, run as script: the paint and the skin must agree on every fold.
+    const lines = FOLDS_GLSL.match(/^ {2}float (?:x|y|z|a|b|h) = .*;$/gm)!;
+    expect(lines.length).toBe(6);
+    const code = lines.join("\n").replaceAll("float ", "const ").replace(/\b(sin|abs)\b/g, "Math.$1");
+    const height = new Function("p", `${code}\nreturn h;`) as (p: { x: number; y: number; z: number }) => number;
+    for (const [x, y, z] of [[2.1, 0.5, 0.3], [1.4, 0.9, -0.6], [-1.9, 0.7, 0.8], [0.2, 0.4, -0.9]])
+      expect(height({ x: -z, y, z: x })).toBeCloseTo(foldAt(x, y, z), 9);
   });
 });
 
