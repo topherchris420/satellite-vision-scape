@@ -9,6 +9,9 @@ const NEAR = 3;
 const REACH = 0.27;
 const DRAG = 0.05;
 
+/** How much further than the metal around it a sheet behind the panels moves, to stay behind them. */
+const GIVE = 1.45;
+
 /** Where a car can be rubbed, how far each place has been dragged along x, y and z, and how many of the mesh's corners, from the first, show it. */
 export interface Scuffs {
   at: ArrayLike<number>;
@@ -47,14 +50,20 @@ export class Dents {
   /** Turns a movement of the lattice into one of this mesh. */
   private readonly inverse: number[];
   private bent = false;
+  /** For each point, whether it lies on a sheet behind the panels. */
+  private readonly behind: Uint8Array | null = null;
 
-  /** `place` takes the mesh, as modelled, to the space the lattice was built in. */
+  /**
+   * `place` takes the mesh, as modelled, to the space the lattice was built in. `liner` is
+   * the first corner of the sheets behind the panels, and the one after their last.
+   */
   constructor(
     geometry: THREE.BufferGeometry,
     place: THREE.Matrix4,
     lattice: Lattice,
     nodes: number,
     private readonly scuffs: Scuffs | null = null,
+    liner: readonly [number, number] = [0, 0],
   ) {
     this.position = geometry.getAttribute("position") as THREE.BufferAttribute;
     this.normal = geometry.getAttribute("normal") as THREE.BufferAttribute;
@@ -91,6 +100,10 @@ export class Dents {
     this.shift = new Float32Array(n * 3);
     this.harm = new Float32Array(n);
     this.faceNormals(this.smooth0);
+    if (liner[1] > liner[0]) {
+      this.behind = new Uint8Array(n);
+      for (let i = liner[0]; i < liner[1]; i++) this.behind[point[i]] = 1;
+    }
     if (!scuffs || !this.rub) return;
     // Points are numbered in the order their corners come, so these are the first ones too.
     let marked = 0;
@@ -193,7 +206,7 @@ export class Dents {
 
   /** `moved` shifts each node, in lattice space; `damage` is each node's plastic flow. */
   apply(moved: Float32Array, damage: ArrayLike<number>): void {
-    const { rest, restNormal: rn, bind, fold, smooth, smooth0, shift, harm, point } = this;
+    const { rest, restNormal: rn, bind, fold, smooth, smooth0, shift, harm, point, behind } = this;
     const [m0, m1, m2, m3, m4, m5, m6, m7, m8] = this.inverse;
     let most = this.scrape();
     for (let i = 0; i < fold.length; i++) {
@@ -210,7 +223,14 @@ export class Dents {
         z += w * moved[node * 3 + 2];
         h += w * damage[node];
       }
-      const d = h > 0.02 ? fold[i] * Math.min(1, h * 1.6) * 0.036 : 0;
+      let d = h > 0.02 ? fold[i] * Math.min(1, h * 1.6) * 0.036 : 0;
+      if (behind && behind[i]) {
+        // Folds would push it out through the panel.
+        d = 0;
+        x *= GIVE;
+        y *= GIVE;
+        z *= GIVE;
+      }
       shift[o] = m0 * x + m1 * y + m2 * z + smooth0[o] * d;
       shift[o + 1] = m3 * x + m4 * y + m5 * z + smooth0[o + 1] * d;
       shift[o + 2] = m6 * x + m7 * y + m8 * z + smooth0[o + 2] * d;

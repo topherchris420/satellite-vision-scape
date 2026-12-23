@@ -21,7 +21,7 @@ import type { MustangPhysics } from "../src/game/vehicles/mustang/MustangPhysics
 import { BODY_NODES } from "../src/game/vehicles/mustang/SoftCar";
 import { bodyProfile, shellField } from "../src/game/vehicles/mustang/body";
 import { ContactShade, skyHidden } from "../src/game/vehicles/mustang/ContactShade";
-import { buildMustangGeometry, finish, ownGeometry } from "../src/game/vehicles/mustang/geometry";
+import { buildMustangGeometry, finish, ownGeometry, partLiners } from "../src/game/vehicles/mustang/geometry";
 import { finishesFor } from "../src/game/vehicles/mustang/materials";
 import { readModel } from "../src/game/vehicles/mustang/model";
 import { PLATE_MARKS } from "../src/game/vehicles/mustang/plateMarks";
@@ -30,6 +30,9 @@ import { frGame, step } from "./freeroam-helpers";
 
 const DT = 1 / 120;
 const model = await readModel(await Bun.file("public/assets/vehicles/mustang.glb").arrayBuffer());
+const phone = await readModel(await Bun.file("public/assets/vehicles/mustang-phone.glb").arrayBuffer());
+/** Takes a mesh, X to the car's left and Z forward, to the space the soft body is built in. */
+const PLACE = new THREE.Matrix4().set(0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 0, 1);
 const PLAIN = { x: -300, z: -650 };
 
 /** A wall along the car's left side that closes in on it as it drives. */
@@ -68,6 +71,36 @@ const flatOut = (c: Vehicle["controls"]) => {
   c.handbrake = false;
   c.reverse = false;
 };
+
+/** How far forward some of a mesh's corners reach, on a 2 cm grid seen from straight ahead of the car. */
+function seenFromAhead(geometry: THREE.BufferGeometry, first: number, end: number): Float32Array {
+  const [wide, high] = [100, 80];
+  const depth = new Float32Array(wide * high).fill(-Infinity);
+  const at = geometry.getAttribute("position");
+  const index = geometry.getIndex()!.array;
+  const corner = (i: number) => [at.getX(i) / 0.02 + wide / 2, at.getY(i) / 0.02, at.getZ(i)];
+  for (let i = 0; i < index.length; i += 3) {
+    if (index[i] < first || index[i] >= end) continue;
+    const [a, b, c] = [corner(index[i]), corner(index[i + 1]), corner(index[i + 2])];
+    const area = (b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1]);
+    if (Math.abs(area) < 1e-9) continue;
+    const span = (k: number, most: number) => [
+      Math.max(0, Math.ceil(Math.min(a[k], b[k], c[k]))),
+      Math.min(most - 1, Math.floor(Math.max(a[k], b[k], c[k]))),
+    ];
+    const [x0, x1] = span(0, wide);
+    const [y0, y1] = span(1, high);
+    for (let y = y0; y <= y1; y++)
+      for (let x = x0; x <= x1; x++) {
+        const u = ((x - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (y - a[1])) / area;
+        const w = ((b[0] - a[0]) * (y - a[1]) - (x - a[0]) * (b[1] - a[1])) / area;
+        if (u < 0 || w < 0 || u + w > 1) continue;
+        const z = a[2] + u * (b[2] - a[2]) + w * (c[2] - a[2]);
+        if (z > depth[y * wide + x]) depth[y * wide + x] = z;
+      }
+  }
+  return depth;
+}
 
 const worst = (v: Vehicle) => Math.max(...(v.physics as MustangPhysics).car.lattice.damage);
 
@@ -190,8 +223,7 @@ describe("the Mustang's paint", () => {
     drive(v, 6, flatOut);
     const { body } = buildMustangGeometry(model);
     const geometry = body.geometry.clone();
-    const place = new THREE.Matrix4().set(0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 0, 1);
-    const dents = new Dents(geometry, place, car.lattice, BODY_NODES, {
+    const dents = new Dents(geometry, PLACE, car.lattice, BODY_NODES, {
       at: car.probeRest,
       drag: car.scuff,
       corners: body.plastic.length,
@@ -213,14 +245,13 @@ describe("the Mustang's paint", () => {
   test("stays where it was sprayed while the metal under it moves", () => {
     const { car } = setup();
     const { body, doors } = buildMustangGeometry(model);
-    const place = new THREE.Matrix4().set(0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 0, 1);
     const geometry = ownGeometry(body, finishesFor(MUSTANGS.white.trim));
     const at = geometry.getAttribute("position").array;
     const rest = geometry.getAttribute("rest").array;
     const before = rest.slice();
     expect(at).toEqual(before);
     const moved = new Float32Array(BODY_NODES * 3).fill(0.1);
-    new Dents(geometry, place, car.lattice, BODY_NODES).apply(moved, new Float32Array(BODY_NODES));
+    new Dents(geometry, PLACE, car.lattice, BODY_NODES).apply(moved, new Float32Array(BODY_NODES));
     expect(Math.abs(at[0] - before[0])).toBeGreaterThan(0.05);
     expect(rest).toEqual(before);
     // The next car off the line is whole. A door is held by its hinge and still lines up with the body.
@@ -232,8 +263,7 @@ describe("the Mustang's paint", () => {
     }
   });
 
-  test("has steel under it, except on the bumpers, the sills and the spoiler", async () => {
-    const phone = await readModel(await Bun.file("public/assets/vehicles/mustang-phone.glb").arrayBuffer());
+  test("has steel under it, except on the bumpers, the sills and the spoiler", () => {
     for (const { body, doors } of [model, phone].map(buildMustangGeometry)) {
       const at = body.geometry.getAttribute("rest");
       /** The share of the painted corners in a box, car space, that lie on plastic. */
@@ -262,6 +292,56 @@ describe("the Mustang's paint", () => {
     const height = new Function("p", `${code}\nreturn h;`) as (p: { x: number; y: number; z: number }) => number;
     for (const [x, y, z] of [[2.1, 0.5, 0.3], [1.4, 0.9, -0.6], [-1.9, 0.7, 0.8], [0.2, 0.4, -0.9]])
       expect(height({ x: -z, y, z: x })).toBeCloseTo(foldAt(x, y, z), 9);
+  });
+});
+
+describe("what is behind the Mustang's panels", () => {
+  test("stays behind them when a corner of the nose is crushed", () => {
+    const { v, car, hits } = setup(30, { x: 8.4 });
+    drive(v, 8, (c) => Object.assign(c, { throttle: hits.length ? 0 : 1, handbrake: false, reverse: false }));
+    expect(hits.length).toBeGreaterThan(0);
+    const moved = new Float32Array(BODY_NODES * 3);
+    car.shape(moved);
+    for (const m of [model, phone]) {
+      const { body } = buildMustangGeometry(m);
+      const geometry = ownGeometry(body, finishesFor(MUSTANGS.white.trim));
+      /** How much of the car's painted front has one of these sheets as the first thing you see. */
+      const black = () => {
+        const paint = seenFromAhead(geometry, 0, body.plastic.length);
+        const liner = seenFromAhead(geometry, ...body.liner);
+        const [before, after] = [seenFromAhead(geometry, 0, body.liner[0]), seenFromAhead(geometry, body.liner[1], Infinity)];
+        const painted = paint.filter((z) => z > -Infinity).length;
+        expect(painted).toBeGreaterThan(3000);
+        const first = liner.filter((z, i) => paint[i] > -Infinity && z > Math.max(before[i], after[i]) + 0.004).length;
+        return first / painted;
+      };
+      const whole = black();
+      new Dents(geometry, PLACE, car.lattice, BODY_NODES, null, body.liner).apply(moved, car.lattice.damage);
+      // Whole, that is the grille and the intakes. The same crash showed about five times as much
+      // when these sheets were as coarse as they are modelled and bent like the panels.
+      expect(whole).toBeLessThan(0.05);
+      expect(black()).toBeLessThan(whole + 0.01);
+    }
+  });
+
+  test("is cut finer so that it can bend, and is otherwise the sheet that was modelled", () => {
+    for (const m of [model, phone]) {
+      const part = m.find((p) => p.owner === "body" && p.material === "void")!;
+      const [other, liner] = partLiners(part);
+      const measure = (p: typeof part) => {
+        const [a, b, c] = [0, 1, 2].map(() => new THREE.Vector3());
+        let [area, longest] = [0, 0];
+        for (let i = 0; i < p.index.length; i += 3) {
+          [a, b, c].forEach((q, k) => q.fromArray(p.position, p.index[i + k] * 3));
+          longest = Math.max(longest, a.distanceTo(b), b.distanceTo(c), c.distanceTo(a));
+          area += b.sub(a).cross(c.sub(a)).length() / 2;
+        }
+        return { area, longest };
+      };
+      expect(measure(part).longest).toBeGreaterThan(1);
+      expect(measure(liner).longest).toBeLessThan(0.301);
+      expect(measure(other).area + measure(liner).area).toBeCloseTo(measure(part).area, 4);
+    }
   });
 });
 
@@ -352,8 +432,7 @@ describe("the Mustang in the game", () => {
   });
 });
 
-test("the phone's copy is the same car, with well under half the triangles", async () => {
-  const phone = await readModel(await Bun.file("public/assets/vehicles/mustang-phone.glb").arrayBuffer());
+test("the phone's copy is the same car, with well under half the triangles", () => {
   const parts = (m: typeof model) => [...new Set(m.map((p) => `${p.owner} ${p.material}`))].sort();
   expect(parts(phone)).toEqual(parts(model));
   const triangles = (m: typeof model) => m.reduce((n, p) => n + (p.index.length / 3) * (p.owner === "wheel" ? 4 : 1), 0);

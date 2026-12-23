@@ -67,6 +67,8 @@ There is no rigid car underneath. The body is a lattice of point masses joined b
 
 The paint follows from the same crash (`mustang/paintDamage.ts`). Enamel holds on across a dent and lets go in places along the crest of a fold, in angular flakes with grey primer at the edge and bare steel in the middle; the shader and the mesh share one formula for the folds (`softbody/folds.ts`), so the paint breaks where the panel is really bent. Each place on the car that can touch something also remembers how far it was dragged and along which axis, and the scratches run that way: the shine goes first, then the colour, then the primer. Bumper covers, sills and the spoiler are painted plastic, so they show dark plastic and never metal. This record is only for the paint; nothing in the simulation reads it.
 
+Black sheets hang a few centimetres behind the panels, so that a gap looks into shadow and not through the car. In a crash they must not come out through the paint, so they are cut into pieces of at most 0.3 m that can follow a dent, they give way 1.45 times as far as the metal in front of them, they do not fold, and once the metal around them is damaged they are drawn 18 cm further from the eye.
+
 A car that was bent and left is back in its bay, repaired, once you are 140 m from both.
 
 ## The 4x4s
@@ -77,4 +79,4 @@ The site's utility vehicles keep the rigid-body handling every recorded run depe
 
 Free Roam's runs are recorded, replayed and hashed vehicle by vehicle. The Mustangs leave the site before one starts and come back after it, and first-person view is off there, so every committed trace still reproduces. After Hours and the agent's vehicle lists ignore them.
 
-`tests/mustang.test.ts` holds all of this: standing still, acceleration and braking, the nose shortening with speed, identical dents from identical drives, scrapes on the side that touched and along the way it slid, that the record of them does not change its path, entry and exit on the left, absence from Free Roam, that showing a 4x4's dents does not change its path, what is on the two plates, that a helmet fits under the soft top, that the dark under the car follows the ground, and the short way in from the landing card.
+`tests/mustang.test.ts` holds all of this: standing still, acceleration and braking, the nose shortening with speed, identical dents from identical drives, the sheets behind the panels staying behind them in an off-centre crash, scrapes on the side that touched and along the way it slid, that the record of them does not change its path, entry and exit on the left, absence from Free Roam, that showing a 4x4's dents does not change its path, what is on the two plates, that a helmet fits under the soft top, that the dark under the car follows the ground, and the short way in from the landing card.

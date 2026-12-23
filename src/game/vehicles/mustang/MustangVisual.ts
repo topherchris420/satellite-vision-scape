@@ -182,11 +182,11 @@ export class MustangVisual implements VehicleModel {
   }
 
   private prepare({ car }: MustangPhysics): void {
-    for (const [mesh, { pivot, plastic }] of this.bodies) {
+    for (const [mesh, { pivot, plastic, liner }] of this.bodies) {
       const scuffs = { at: car.probeRest, drag: car.scuff, corners: plastic.length };
       // Body frame about the pivot, back to the car space the lattice was built in.
       const place = new THREE.Matrix4().set(0, 0, 1, pivot[0], 0, 1, 0, pivot[1], -1, 0, 0, pivot[2], 0, 0, 0, 1);
-      this.dents.push(new Dents(mesh.geometry, place, car.lattice, BODY_NODES, scuffs));
+      this.dents.push(new Dents(mesh.geometry, place, car.lattice, BODY_NODES, scuffs, liner));
     }
   }
 
