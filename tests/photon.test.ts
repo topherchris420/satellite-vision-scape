@@ -11,6 +11,7 @@ import {
   KIND,
   standing,
 } from "@/lib/photon/scene";
+import * as shaders from "@/lib/photon/shaders";
 import {
   bakeSky,
   skyRadiance,
@@ -179,5 +180,14 @@ describe("Photon scene", () => {
     expect(Math.abs(dot(b.forward, b.up))).toBeLessThan(1e-9);
     expect(b.up[1]).toBeGreaterThan(0);
     expect(b.right[1]).toBeCloseTo(0, 9);
+  });
+
+  test("no guard against bad values asks whether x != x, which a compiler may take as false", () => {
+    for (const [name, code] of Object.entries(shaders)) {
+      const fragile = [
+        ...code.replace(/\/\/.*/g, "").matchAll(/\b([\w.]+) (?:!=|==) \1(?![\w.])/g),
+      ].map((m) => m[0]);
+      expect({ name, fragile }).toEqual({ name, fragile: [] });
+    }
   });
 });

@@ -76,14 +76,14 @@ export const LIGHTING: LightingPreset[] = [
         corner: [2.36, 0.6, -0.66],
         u: [0, 0.085, 0],
         v: [0, 0, 0.26],
-        radiance: [210_000, 190_000, 150_000],
+        radiance: [95_000, 86_000, 68_000],
         hidden: true,
       },
       {
         corner: [2.36, 0.6, 0.4],
         u: [0, 0.085, 0],
         v: [0, 0, 0.26],
-        radiance: [210_000, 190_000, 150_000],
+        radiance: [95_000, 86_000, 68_000],
         hidden: true,
       },
     ],
@@ -111,6 +111,13 @@ export const LIGHTING: LightingPreset[] = [
         v: [0, 0.55, 0.12],
         radiance: [1_500, 1_520, 1_560],
       },
+      // A white card ahead of the nose, or the lamps and bumper have only the dark to reflect.
+      {
+        corner: [6.4, 0.35, -1.5],
+        u: [0, 0, 3.0],
+        v: [0, 1.15, 0],
+        radiance: [900, 900, 900],
+      },
     ],
   },
 ];
@@ -130,7 +137,8 @@ export interface OrbitCamera {
 }
 
 export const DEFAULT_CAMERA: OrbitCamera = {
-  yaw: 0.72,
+  // Turned so that no radome stands on the roof.
+  yaw: 0.93,
   pitch: 0.17,
   distance: 6.4,
   target: [0.05, 0.62, 0],

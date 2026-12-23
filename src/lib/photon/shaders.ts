@@ -371,7 +371,55 @@ fn noise3(x: vec3f) -> f32 {
     f.z);
 }
 
-fn groundSurface(p: vec3f) -> Surface {
+/** What the noise filter takes the ground's colour to be: without the stones, which it must not smooth. */
+var<private> broad: vec3f;
+
+const TURN = mat2x2f(0.8, 0.6, -0.6, 0.8);
+
+/** Smooth noise with no grid showing: three octaves, each turned from the last. */
+fn mottle(x: vec2f) -> f32 {
+  let b = TURN * x;
+  let c = TURN * b;
+  return noise3(vec3f(x, 0.5)) * 0.55 + noise3(vec3f(b * 2.7, 3.5)) * 0.3 + noise3(vec3f(c * 7.1, 7.5)) * 0.15;
+}
+
+/** The crushed stone nearest a point: which way its middle lies, a number of its own, and how near its rim (1 is on it). */
+fn stoneAt(x: vec2f) -> vec4f {
+  let g = floor(x);
+  var best = vec4f(0.0, 0.0, 0.5, 9.0);
+  for (var j = -1; j <= 1; j++) {
+    for (var i = -1; i <= 1; i++) {
+      let c = g + vec2f(f32(i), f32(j));
+      let a = hash3(vec3f(c, 1.0));
+      let b = hash3(vec3f(c, 2.0));
+      let v = x - c - vec2f(a, b);
+      // Six-sided, each turned and stretched its own way: rock breaks into corners.
+      let turn = vec2f(cos(a * 40.0), sin(a * 40.0));
+      let w = abs(vec2f(dot(v, turn), dot(v, vec2f(-turn.y, turn.x)) * (0.8 + 0.6 * b)));
+      let d = max(w.x, w.x * 0.5 + w.y * 0.87) / (0.38 + 0.26 * fract(a * 9.0 + b));
+      if (d < best.w) { best = vec4f(v, fract(a * 5.0 + b * 3.0), d); }
+    }
+  }
+  return best;
+}
+
+/** How near a point is to a crack: 0 on it. Cracks run where cells two metres wide meet. */
+fn crackAt(x: vec2f) -> f32 {
+  let g = floor(x);
+  var near = 9.0;
+  var next = 9.0;
+  for (var j = -1; j <= 1; j++) {
+    for (var i = -1; i <= 1; i++) {
+      let c = g + vec2f(f32(i), f32(j));
+      let d = length(x - c - vec2f(hash3(vec3f(c, 4.0)), hash3(vec3f(c, 5.0))));
+      if (d < near) { next = near; near = d; } else { next = min(next, d); }
+    }
+  }
+  return next - near;
+}
+
+/** Fine is for what the camera sees; scattered light only needs the colour. */
+fn groundSurface(p: vec3f, fine: bool) -> Surface {
   var s: Surface;
   s.kind = 0.0;
   s.metal = 0.0;
@@ -382,40 +430,89 @@ fn groundSurface(p: vec3f) -> Surface {
   s.n = vec3f(0.0, 1.0, 0.0);
   s.flakeN = s.n;
   if (U.scene.x < 0.5) {
-    let q = vec3f(p.x, 0.0, p.z);
-    let r = length(p.xz);
-    // Packed red earth: patches of darker grit, pale dust, and fine grain.
-    let big = noise3(q * 0.35) * 0.6 + noise3(q * 1.7) * 0.3 + noise3(q * 9.0) * 0.1;
-    let grit = noise3(q * 60.0);
-    let earth = U.ground.rgb * (0.72 + 0.5 * big) * (0.85 + 0.3 * grit);
-    // The car stands in a bay of an old asphalt lot, its edge broken up by dust.
-    let edge = 16.0 + (noise3(q * 0.25) - 0.5) * 6.0;
-    let onPad = 1.0 - smoothstep(edge - 1.5, edge, r);
-    let stone = noise3(q * 140.0);
-    let worn = noise3(q * 0.9) * 0.6 + noise3(q * 4.0) * 0.4;
-    var asphalt = vec3f(0.085, 0.082, 0.08) * (0.75 + 0.5 * worn) * (0.7 + 0.6 * stone);
-    // Painted bay lines either side of the car and across its nose, chipped.
-    let lineZ = min(abs(abs(p.z) - 1.45), 99.0);
-    let side = (1.0 - smoothstep(0.05, 0.065, lineZ)) * step(p.x, 2.9) * step(-2.9, p.x);
-    let across = (1.0 - smoothstep(0.05, 0.065, abs(p.x + 2.9))) * step(abs(p.z), 1.5);
-    let paint = max(side, across) * smoothstep(0.12, 0.3, noise3(q * 22.0));
-    asphalt = mix(asphalt, vec3f(0.62, 0.6, 0.55), paint);
-    // Red dust blown across the lot, heaviest at its edge.
-    let dust = clamp(smoothstep(0.55, 0.85, noise3(q * 0.5)) * 0.5 + smoothstep(edge - 6.0, edge, r) * 0.6, 0.0, 1.0);
-    asphalt = mix(asphalt, earth * 0.9, dust * 0.7);
-    s.base = mix(earth, asphalt, onPad);
-    s.rough = mix(U.ground.w, mix(0.78, 0.55, paint), onPad);
-    // Small stones and ruts tilt the surface a little.
-    let e = 0.02;
-    let hx = noise3((q + vec3f(e, 0.0, 0.0)) * 14.0) - noise3((q - vec3f(e, 0.0, 0.0)) * 14.0);
-    let hz = noise3((q + vec3f(0.0, 0.0, e)) * 14.0) - noise3((q - vec3f(0.0, 0.0, e)) * 14.0);
-    let tilt = mix(0.2, 0.06, onPad);
-    s.n = normalize(vec3f(-hx * tilt, 1.0, -hz * tilt));
+    let q = p.xz;
+    // Packed red earth: darker grit, pale dust, and low scrub further out.
+    let big = mottle(q * 0.35);
+    var earth = U.ground.rgb * (0.7 + 0.6 * big);
+    let scrub = smoothstep(0.62, 0.7, mottle(q * 0.8 + 40.0)) * smoothstep(20.0, 45.0, length(q));
+    earth = mix(earth, vec3f(0.055, 0.06, 0.035), scrub * 0.75);
+
+    // An old asphalt car park, its edge broken up by dust.
+    let ragged = (mottle(q * 0.6) - 0.5) * 2.6;
+    let outside = max(abs(q.x + 2.0) - 13.0, abs(q.y) - 34.0) + ragged;
+    let onPad = 1.0 - smoothstep(-0.25, 0.2, outside);
+    let worn = mottle(q * 0.8);
+
+    // Bay lines: one between every two cars and one along their tails.
+    let bay = abs(fract((q.y - 1.45) / 2.9 + 0.5) - 0.5) * 2.9;
+    let frayed = (mottle(q * 24.0) - 0.5) * 0.02;
+    let side = (1.0 - smoothstep(0.048, 0.056, bay + frayed)) * step(abs(q.x), 2.9);
+    let across = 1.0 - smoothstep(0.048, 0.056, abs(q.x + 2.9) + frayed);
+    var paint = max(side, across) * smoothstep(0.36, 0.5, mottle(q * 5.0 + 9.0));
+
+    // Red dust: at the edge, and in drifts.
+    let dust = clamp(smoothstep(0.52, 0.8, mottle(q * 0.45 + 17.0)) * 0.6 + smoothstep(-5.0, 0.0, outside) * 0.7, 0.0, 1.0);
+    // Oil dropped where engines stand.
+    let bayMiddle = abs(fract(q.y / 2.9 + 0.5) - 0.5) * 2.9;
+    let oil = smoothstep(0.55, 0.1, length(vec2f((q.x - 1.2) * 0.8, bayMiddle)) + (mottle(q * 3.0) - 0.5) * 0.7);
+
+    let wear = (0.75 + 0.5 * worn) * (1.0 - 0.55 * oil);
+    let white = vec3f(0.5, 0.49, 0.46) * (0.8 + 0.35 * worn);
+    broad = mix(mix(vec3f(0.092, 0.089, 0.086) * wear, white, paint * 0.85), earth * 0.9, dust * 0.55);
+    broad = mix(earth, broad, onPad);
+    s.base = broad;
+    s.rough = mix(U.ground.w, mix(mix(0.8, 0.5, oil), 0.62, paint), onPad);
+    if (!fine) { return s; }
+
+    let away = length(p - U.camPos.xyz);
+    if (onPad > 0.0) {
+      // Crushed rock about a centimetre across, standing a little proud of the binder.
+      let turned = TURN * q;
+      let st = stoneAt(turned / 0.0105);
+      let top = 1.0 - smoothstep(0.78, 1.0, st.w);
+      let grit = noise3(vec3f(turned * 420.0, 0.5));
+      let grey = mix(0.065, 0.23, st.z * st.z) * (0.85 + 0.3 * grit);
+      let tint = select(vec3f(1.0, 0.995, 0.985), vec3f(1.14, 0.98, 0.84), fract(st.z * 11.0) > 0.72);
+      // Between the stones the binder lies in their shade, the more so the lower the sun.
+      let sunk = mix(0.45, 1.0, smoothstep(0.05, 0.7, U.sunDir.y));
+      let binder = vec3f(0.05, 0.049, 0.048) * (0.7 + 0.6 * grit) * sunk;
+      var asphalt = mix(binder, grey * tint, top) * wear;
+      // Paint goes from the tops of the stones first.
+      paint *= 1.0 - top * smoothstep(0.55, 0.25, mottle(q * 9.0 + 3.0));
+      asphalt = mix(asphalt, white * (0.86 + 0.14 * top), paint * 0.9);
+      // Dust settles between the stones first.
+      asphalt = mix(asphalt, earth * 0.9, clamp(dust * (0.95 - 0.6 * top), 0.0, 1.0));
+      // Cracks, wandering, some of the way.
+      let wander = q + (vec2f(mottle(q * 1.6), mottle(q * 1.6 + 31.0)) - 0.5) * 0.9;
+      let wide = 0.0065 * smoothstep(0.42, 0.62, mottle(q * 0.55 + 5.0));
+      let gap = smoothstep(wide * 0.5, wide, crackAt(wander / 2.3) + (grit - 0.5) * 0.002);
+      asphalt *= mix(0.12, 1.0, max(gap, step(wide, 0.0004)));
+      s.base = mix(earth, asphalt, onPad);
+
+      // Each stone lies at its own tilt and rounds off at its rim. Far off they are too small to see.
+      let lie = (vec2f(fract(st.z * 17.0), fract(st.z * 29.0)) - 0.5) * 0.5;
+      let rim = st.xy * smoothstep(0.45, 1.0, st.w) * 1.1;
+      let rough = (vec2f(noise3(vec3f(turned * 300.0, 2.5)), noise3(vec3f(turned * 300.0, 6.5))) - 0.5) * 0.35;
+      let lean = ((lie + rim) * top + rough) * TURN;
+      let k = onPad * (1.0 - 0.55 * paint) / (1.0 + away * away / 150.0);
+      s.n = normalize(vec3f(lean.x * k, 1.0, lean.y * k));
+      s.rough = mix(s.rough, mix(0.95, s.rough * 0.9, top), onPad);
+    }
+    if (onPad < 1.0) {
+      // Gravel and ruts.
+      let e = 0.012;
+      let h0 = mottle(q * 30.0);
+      let lean = vec2f(mottle((q + vec2f(e, 0.0)) * 30.0) - h0, mottle((q + vec2f(0.0, e)) * 30.0) - h0);
+      let k = (1.0 - onPad) * 0.9 / (1.0 + away * away / 300.0);
+      s.n = normalize(s.n + vec3f(-lean.x * k, 0.0, -lean.y * k));
+      s.base *= mix(1.0, 0.8 + 0.4 * h0, 1.0 - onPad);
+    }
   } else {
     // Studio floor: dark sealed concrete.
     let q = vec3f(p.x, 0.0, p.z);
     s.base = U.ground.rgb * (0.85 + 0.3 * noise3(q * 3.0));
     s.rough = U.ground.w * (0.8 + 0.4 * noise3(q * 0.8));
+    broad = s.base;
   }
   return s;
 }
@@ -515,6 +612,21 @@ fn misPower(a: f32, b: f32) -> f32 {
 
 fn sunPdf() -> f32 { return 1.0 / U.sunL.w; }
 
+/** The sky, and the worn-down ridge that stands between it and the plain. */
+fn beyond(dir: vec3f) -> vec3f {
+  if (U.scene.x > 0.5 || dir.y > 0.05) { return skyAt(dir); }
+  let h = normalize(vec3f(dir.x, 0.0, dir.z));
+  let rise = noise3(h * 2.3 + 8.0) * 0.6 + noise3(h * 7.0) * 0.28 + noise3(h * 26.0) * 0.09 + noise3(h * 90.0) * 0.03;
+  let crest = 0.002 + 0.034 * smoothstep(0.3, 0.85, rise);
+  if (dir.y > crest) { return skyAt(dir); }
+  // Gullies turn its face to and from the sun. Twelve kilometres of air wash it out.
+  let gully = noise3(vec3f(h.xz * 60.0, dir.y * 260.0)) - 0.5;
+  let face = normalize(vec3f(-h.x, 0.75, -h.z) + vec3f(-h.z, 0.0, h.x) * gully * 1.8);
+  let lit = U.sunL.rgb * U.sunL.w * max(0.0, dot(face, U.sunDir.xyz)) + PI * skyAt(vec3f(0.0, 1.0, 0.0));
+  let air = skyAt(normalize(vec3f(dir.x, 0.02, dir.z)));
+  return mix(air, U.ground.rgb * 0.7 * lit / PI, exp(-12000.0 * bitcast<f32>(U.seed.z)));
+}
+
 fn sampleCone(axis: vec3f, cosMax: f32, u: vec2f) -> vec3f {
   let c = 1.0 - u.x * (1.0 - cosMax);
   let s = sqrt(max(0.0, 1.0 - c * c));
@@ -596,9 +708,10 @@ fn trace(@builtin(global_invocation_id) id: vec3u) {
     var onGround = false;
     if (dir.y < 0.0) {
       let tg = -org.y / dir.y;
-      // The plain ends where the Earth's curve would hide it; past that the sky map holds it.
+      // The plain ends where the Earth's curve would hide it, and the studio's floor where it has
+      // become the backdrop; past that the sky map holds it.
       let far = length(org.xz + dir.xz * tg);
-      if (tg > EPS && tg < t && (far < 4000.0 || U.scene.x > 0.5)) { t = tg; onGround = true; }
+      if (tg > EPS && tg < t && far < select(4000.0, 60.0, U.scene.x > 0.5)) { t = tg; onGround = true; }
     }
     var dome = -1;
     for (var i = 0u; i < U.seed.y; i++) {
@@ -623,7 +736,7 @@ fn trace(@builtin(global_invocation_id) id: vec3u) {
       break;
     }
     if (t >= INF) {
-      var L = skyAt(dir);
+      var L = beyond(dir);
       if (dot(dir, U.sunDir.xyz) > U.sunDir.w && U.sunL.w > 0.0) {
         var w = 1.0;
         if (!specular) { w = misPower(bsdfPdf, sunPdf()); }
@@ -643,10 +756,16 @@ fn trace(@builtin(global_invocation_id) id: vec3u) {
       radiance += throughput * (1.0 - fog) * skyAt(normalize(vec3f(dir.x, max(dir.y, 0.015), dir.z)));
       throughput *= fog;
     }
+    if (onGround && U.scene.x > 0.5) {
+      // The floor curves up into the backdrop: a sweep, with no line where they meet.
+      let sweep = smoothstep(5.0, 17.0, length(p.xz));
+      radiance += throughput * sweep * skyAt(normalize(vec3f(dir.x, 0.0, dir.z)));
+      throughput *= 1.0 - sweep;
+    }
     var s: Surface;
     var ng: vec3f;
     if (onGround) {
-      s = groundSurface(p);
+      s = groundSurface(p, bounce == 0u);
       ng = vec3f(0.0, 1.0, 0.0);
     } else if (dome >= 0) {
       ng = normalize(p - U.domes[u32(dome)].xyz);
@@ -667,6 +786,10 @@ fn trace(@builtin(global_invocation_id) id: vec3u) {
       gDepth = t;
       gNormal = s.n;
       gAlbedo = max(mix(s.base, vec3f(0.6), s.metal), vec3f(0.03));
+      if (onGround) {
+        gNormal = ng;
+        gAlbedo = broad;
+      }
       if (s.kind == 2.0 && U.size.z == 0u) {
         // Through a window the filter follows the edges of what is behind it.
         gAlbedo = vec3f(0.5);
@@ -778,16 +901,18 @@ fn trace(@builtin(global_invocation_id) id: vec3u) {
   }
 
   // A sample that went wrong (not a number, or infinite) would spread through the filter.
-  if (any(radiance != radiance) || any(abs(radiance) > vec3f(1e18))) { radiance = vec3f(0.0); }
+  // Asked this way round because a compiler may assume that x != x is never true.
+  if (!(abs(radiance.x) + abs(radiance.y) + abs(radiance.z) < 1e18)) { radiance = vec3f(0.0); }
   let prev = select(vec4f(0.0), accum[pix], U.size.z > 0u);
   // The sum of the light, and of its brightness squared: the filter needs to know how noisy a pixel is.
   let bright = luminance(radiance);
   accum[pix] = prev + vec4f(radiance, bright * bright);
   if (U.size.z == 0u) {
     // The filter weighs neighbours by these; one bad value would spoil a whole patch.
-    if (any(gNormal != gNormal) || dot(gNormal, gNormal) < 0.25) { gNormal = -dir; }
+    let nn = dot(gNormal, gNormal);
+    if (!(nn > 0.25 && nn < 4.0)) { gNormal = -dir; }
     if (!(gDepth >= 0.0)) { gDepth = 1e4; }
-    if (any(gAlbedo != gAlbedo)) { gAlbedo = vec3f(0.5); }
+    if (!(abs(gAlbedo.x) + abs(gAlbedo.y) + abs(gAlbedo.z) < 1e6)) { gAlbedo = vec3f(0.5); }
     gbuf[pix * 2u] = vec4f(normalize(gNormal), min(gDepth, 1e6));
     gbuf[pix * 2u + 1u] = vec4f(clamp(gAlbedo, vec3f(0.03), vec3f(1.0)), 1.0);
   }
@@ -823,7 +948,7 @@ fn lightAt(i: u32, first: bool) -> vec4f {
   // With one sample there is no telling; take it to be as noisy as it is bright.
   let v = select(max(a.w / n - l * l, 0.0) / max(n - 1.0, 1.0), l * l, n < 2.0);
   let q = vec4f(mean / albedo, v / (k * k));
-  if (any(q != q) || any(abs(q) > vec4f(1e30))) { return vec4f(0.0); }
+  if (!(abs(q.x) + abs(q.y) + abs(q.z) + q.w < 1e30)) { return vec4f(0.0); }
   return q;
 }
 
@@ -907,7 +1032,7 @@ fn down(@builtin(global_invocation_id) id: vec3u) {
       let py = min(id.y * 4u + y, U.size.y - 1u);
       let i = py * U.size.x + px;
       let v = src[i].rgb * gbuf[i * 2u + 1u].rgb;
-      if (all(v == v) && all(abs(v) < vec3f(1e18))) {
+      if (abs(v.x) + abs(v.y) + abs(v.z) < 1e18) {
         sum += v;
         n += 1.0;
       }
@@ -1013,8 +1138,8 @@ fn encodeSrgb(c: vec3f) -> vec3f {
   let y1 = min(y0 + 1u, sh - 1u);
   let g = mix(mix(glare[y0 * sw + x0].rgb, glare[y0 * sw + x1].rgb, fract(fx)),
               mix(glare[y1 * sw + x0].rgb, glare[y1 * sw + x1].rgb, fract(fx)), fract(fy));
-  if (any(c != c)) { c = vec3f(0.0); }
-  if (all(g == g)) { c = mix(c, g, U.view.y); }
+  if (!(abs(c.x) + abs(c.y) + abs(c.z) < 1e30)) { c = vec3f(0.0); }
+  if (abs(g.x) + abs(g.y) + abs(g.z) < 1e30) { c = mix(c, g, U.view.y); }
   c *= U.view.x;
   let headroom = U.view.z;
   var out: vec3f;
