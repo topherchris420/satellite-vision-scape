@@ -118,6 +118,15 @@ export const LIGHTING: LightingPreset[] = [
         v: [0, 1.15, 0],
         radiance: [900, 900, 900],
       },
+      // Seen from ahead, the doors mirror what stands low and behind: a long strip there draws
+      // the line of the flank, which black paint has nothing else to show by.
+      {
+        corner: [-1.6, 0.12, 5.4],
+        u: [-8.5, 0, 0],
+        v: [0, 0.8, 0],
+        radiance: [1_100, 1_100, 1_120],
+        hidden: true,
+      },
     ],
   },
 ];
