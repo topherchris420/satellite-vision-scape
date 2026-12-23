@@ -14,7 +14,7 @@ They are fiction. They stand for nothing about the real site.
 
 ## The car
 
-The car is modelled in Blender, by a program. `native/Mustang` holds about 4,300 lines of Python that build every part from curves and measurements taken off photographs: panels with real shut lines, lamps with bowls behind fluted lenses, pleated seats, stitched belts, the horse on the wheel caps. Nothing is downloaded and there are no image textures. Change a number, run it again, and there is a new car.
+The car is modelled in Blender, by a program. `native/Mustang` holds about 4,350 lines of Python that build every part from curves and measurements taken off photographs: panels with real shut lines, lamps with bowls behind fluted lenses, pleated seats, stitched belts, the horse on the wheel caps. Nothing is downloaded and there are no image textures. Change a number, run it again, and there is a new car.
 
 ```sh
 pip install bpy==5.3.1 scipy          # Blender as a Python module

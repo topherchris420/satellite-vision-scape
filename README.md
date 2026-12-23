@@ -42,7 +42,7 @@
 | --- | --- |
 | ![The white Mustang convertible with its white top up in the car park, the black-topped one behind it](docs/media/screens/mustang/lot.jpg) | ![Red pleated leather seats in low sun, the steering wheel throwing its shadow on them](docs/media/screens/mustang/cabin.jpg) |
 
-There are two Mustangs in the lot, both white over red. A program drew them: about 4,300 lines of Python that build every panel, lamp, stitch and pleat in Blender, with nothing downloaded. Now walk up and read the number plates. Each has something etched into it, just deep enough to catch the light.
+There are two Mustangs in the lot, both white over red. A program drew them: about 4,350 lines of Python that build every panel, lamp, stitch and pleat in Blender, with nothing downloaded. Now walk up and read the number plates. Each has something etched into it, just deep enough to catch the light.
 
 | 232,214 | 0 | 4.615 m | 1,200 |
 | :---: | :---: | :---: | :---: |

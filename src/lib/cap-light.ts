@@ -5,7 +5,7 @@
  *
  * Without a limit a glint off chrome can pass 65,504, the most a half-float picture holds.
  * That one pixel becomes infinite, bloom spreads it across the screen, and the screen goes
- * black. A Mustang whose reflections caught it stays that way until it next moves.
+ * black. A Mustang whose reflections caught it keeps it until they are drawn again.
  */
 export const MOST_LIGHT = 300;
 
