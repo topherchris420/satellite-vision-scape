@@ -5,6 +5,8 @@ import type { VehiclePhysics } from "../VehiclePhysics";
 import type { VehicleSpec } from "../VehicleSpec";
 import type { VehicleModel } from "../VehicleVisual";
 import { DIALS, STEERING } from "./body";
+import { ContactShade } from "./ContactShade";
+import { isPortable } from "@/lib/portable";
 import { Dents } from "../softbody/Dents";
 import { buildMustangGeometry, finish, toBody, type MustangGeometry, type MustangPiece } from "./geometry";
 import { finishesFor, glassMaterial, lampMaterial, paintMaterial, partMesh, solidMaterial } from "./materials";
@@ -25,7 +27,7 @@ const SPEED_FULL = 150 / 2.23694;
 /** What every Mustang is cut from, once its file has arrived. */
 let shared: Promise<MustangGeometry> | null = null;
 const geometry = (): Promise<MustangGeometry> => {
-  shared ??= loadModel("game").then(buildMustangGeometry);
+  shared ??= loadModel(isPortable() ? "phone" : "game").then(buildMustangGeometry);
   shared.catch(() => (shared = null));
   return shared;
 };
@@ -56,6 +58,7 @@ export class MustangVisual implements VehicleModel {
   private readonly headSprites: THREE.Sprite[] = [];
   private readonly tailSprites: THREE.Sprite[] = [];
   private readonly owned: THREE.BufferGeometry[] = [];
+  private readonly shade = new ContactShade();
   private readonly m = new THREE.Matrix4();
   private readonly q = new THREE.Quaternion();
   private bodies: [THREE.Mesh, MustangPiece][] = [];
@@ -141,7 +144,7 @@ export class MustangVisual implements VehicleModel {
     );
     plate.position.set(0, 0.7985, -2.1388);
     plate.rotation.y = Math.PI;
-    this.root.add(plate);
+    this.root.add(plate, this.shade.mesh);
   }
 
   update(physics: VehiclePhysics, doorOpen: readonly [number, number]): void {
@@ -175,6 +178,7 @@ export class MustangVisual implements VehicleModel {
       ); // prettier-ignore
       mesh.quaternion.setFromRotationMatrix(this.m).multiply(this.q.setFromAxisAngle(xAxis, w.spin));
     });
+    this.shade.update(this.root, physics.groundHeight);
     this.bend(physics);
   }
 
@@ -236,6 +240,7 @@ export class MustangVisual implements VehicleModel {
   dispose(): void {
     this.gone = true;
     for (const g of this.owned) g.dispose();
+    this.shade.dispose();
     this.owned.length = 0;
     for (const m of this.materials) m.dispose();
     this.root.removeFromParent();

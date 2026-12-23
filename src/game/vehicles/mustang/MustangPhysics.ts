@@ -51,6 +51,12 @@ export class MustangPhysics extends VehiclePhysics {
     this.car = new SoftCar(terrain);
   }
 
+  /** The ground under a point, as the tyres feel it. */
+  readonly groundHeight = (x: number, z: number): number => {
+    this.terrain.sample(x, z, this.groundAt);
+    return this.groundAt.height;
+  };
+
   /** Engine speed over the redline, for the engine note. */
   override get rpmFraction(): number {
     return clamp(this.car.rpm / REDLINE, 0, 1);

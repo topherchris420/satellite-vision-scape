@@ -87,9 +87,15 @@ def frame():
     ns = [m for _, m in A] + list(n) + [m for _, m in B_]
     out = [("paint", BODY, rings(ps, ns, False).both())]
     # Lining behind it, and the rubber the door glass closes against.
-    k = n1 + n2 - 3
-    q = [P[r][k:] - n[r][k:] * 0.019 for r in range(3, len(P))]
-    out.append(("black", BODY, rings(q, [-n[r][k:] for r in range(3, len(P))], False).both()))
+    k = 0
+    q = [P[r][k:] - n[r][k:] * 0.019 for r in range(len(P))]
+    # Round the back edge too and up under the top, so that no bare metal shows from the seats.
+    q += [P[-1][k:] - n[-1][k:] * 0.024 + d1[k:] * 0.013, P[-1][k:] - n[-1][k:] * 0.001 + d1[k:] * 0.017]
+    m = [-n[r][k:] for r in range(len(P))]
+    out.append(("black", BODY, rings(q, m + [d1[k:]] * 2, False).both()))
+    # A second, plain sheet against the metal: no daylight through a seam.
+    s = list(range(0, len(P), 3)) + ([] if (len(P) - 1) % 3 == 0 else [len(P) - 1])
+    out.append(("black", BODY, rings([P[r][k:] - n[r][k:] * 0.004 for r in s], [m[r] for r in s], False).both()))
     p, m, d = P[-1][n1 + 4 :], n[-1][n1 + 4 :], d1[n1 + 4 :]
     prof = rounded([(-0.030, -0.012), (0.011, -0.012), (0.0155, -0.018), (0.0165, -0.034), (-0.030, -0.036)], [0.001, 0.003, 0.005, 0.008, 0.004], 4)
     out.append(("rubber", BODY, sweep(p, prof, shut=True, frames=(d, m)).both()))
@@ -119,12 +125,13 @@ def windscreen():
     add("rubber", sweep(p, [(0.016, -0.014), (0.021, -0.004), (0.021, 0.010), (0.014, 0.019), (-0.004, 0.021), (-0.022, 0.018), (-0.026, 0.004), (-0.026, -0.012)], shut=True, frames=(unit(p - q), unit(screen(t, np.full_like(t, 0.985), -0.034) - p))))
     # Header latches, mirror and visors.
     for s in (1, -1):
-        add("chrome", box(screen(np.array(s * 0.62), np.array(0.93), -0.050), (0.018, 0.006, 0.022), 0.004, 2, tilt=-0.55))
-        v = lambda a, b, s=s: screen(s * (0.10 + 0.70 * a), 0.70 + 0.21 * b, -0.052)
+        add("black", box(screen(np.array(s * 0.62), np.array(1.03), -0.052), (0.020, 0.005, 0.017), 0.004, 2, tilt=-0.35))
+        # The visors are folded up, flat against the top behind the header.
+        v = lambda a, b, s=s: cloth(-0.034)(0.098 - 0.130 * np.asarray(b), s * (0.055 + 0.385 * np.asarray(a)))
         pad = rounded([(0, 0), (1, 0), (1, 1), (0, 1)], [0.10, 0.16, 0.10, 0.06], 6)
         o = 1 if surface(v, np.array([[0.5, 0.5]]))[1][0][1] > 0 else -1
         for k in (1, -1):
-            f = lambda a, b, k=k: v(a, b) + np.array([0.525, 0.851, 0]) * 0.007 * k
+            f = lambda a, b, k=k: v(a, b) + np.array([0.0, 1.0, 0]) * 0.007 * k
             add("boot", panel(f, pad, L(0.1, 0.9, 5), L(0.05, 0.95, 9), o * k, gap=0, radius=0.007, depth=0.0, scale=(0.42, 0.138), step=0.03))
     c = screen(np.array(0.0), np.array(0.80), -0.085)
     f = lambda a, b: np.stack([c[0] + 0.0 * a - 0.10 * b, c[1] + b, a], -1)

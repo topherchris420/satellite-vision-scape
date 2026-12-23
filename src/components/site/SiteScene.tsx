@@ -52,6 +52,10 @@ import { readDailyBreadReport, type FiledBakery } from "@/game/campaign/bakery";
 import { SignalAnomaly } from "@/components/game/hidden/SignalAnomaly";
 import type { HiddenCase } from "@/game/hidden/HiddenCase";
 import { browserStorage } from "@/game/afterhours/progress";
+import { MUSTANGS } from "@/game/vehicles/mustang/spec";
+import { canDraw } from "@/lib/can-draw";
+import { isPortable } from "@/lib/portable";
+import { NoGraphics } from "./NoGraphics";
 import {
   FPS_BOUNDS,
   RESOLUTION_STEPS,
@@ -336,8 +340,13 @@ export function SiteScene({ fieldEntry = null }: { fieldEntry?: string | null })
   // SSR starts without this information; mounting at desktop quality first can
   // exhaust a phone's GPU memory before the mobile media-query effect runs.
   const [deviceProfile, setDeviceProfile] = useState<"portable" | "desktop" | null>(null);
+  const [drawable, setDrawable] = useState(true);
   useEffect(() => {
-    const portable = window.innerWidth < 768 || window.matchMedia("(pointer: coarse)").matches;
+    if (!canDraw()) {
+      setDrawable(false);
+      return;
+    }
+    const portable = isPortable();
     if (portable) {
       setBudget({ tier: "low", step: 0 });
     } else {
@@ -493,6 +502,14 @@ export function SiteScene({ fieldEntry = null }: { fieldEntry?: string | null })
     session.start();
     game.setPaused(false);
     game.roam.startRace();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [game, session.start]);
+  const driveMustang = useCallback(() => {
+    if (!game) return;
+    game.unlockAudio();
+    session.start();
+    game.setPaused(false);
+    game.takeWheel(MUSTANGS.white.callsign);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [game, session.start]);
   const replayFreeRoamTrace = useCallback(
@@ -712,9 +729,10 @@ export function SiteScene({ fieldEntry = null }: { fieldEntry?: string | null })
         RESOLUTION_STEPS[budget.step];
   const enableAO = qualityTier !== "low";
 
+  if (!drawable) return <NoGraphics />;
   return (
     <div
-      className={`relative h-screen w-screen overflow-hidden bg-slate-900 ${captureClean ? "capture-clean" : ""}`}
+      className={`relative h-dvh w-screen overflow-hidden bg-slate-900 ${captureClean ? "capture-clean" : ""}`}
     >
       <HUD
         mode={mode}
@@ -758,6 +776,7 @@ export function SiteScene({ fieldEntry = null }: { fieldEntry?: string | null })
           onStartAfterHours={startAfterHours}
           onStartFreeRoam={startFreeRoam}
           onStartRace={startRace}
+          onDriveMustang={driveMustang}
           onReplayTrace={replayFreeRoamTrace}
           onLeaveFreeRoam={leaveFreeRoam}
           onCapture={session.start}
@@ -847,7 +866,12 @@ export function SiteScene({ fieldEntry = null }: { fieldEntry?: string | null })
       </aside>}
 
       {isMobile && ready && !freeRoamDone && (mode === "fly" || immersive) && (
-        <MobileControls mode={mode} combat={freeRoamOn && onFoot} aiming={freeRoam?.aiming ?? false} />
+        <MobileControls
+          mode={mode}
+          combat={freeRoamOn && onFoot}
+          aiming={freeRoam?.aiming ?? false}
+          view={!freeRoamOn}
+        />
       )}
 
       {alteredVisible && qualityTier === "low" && afterHours && (
@@ -882,7 +906,7 @@ export function SiteScene({ fieldEntry = null }: { fieldEntry?: string | null })
           className="relative mt-2 h-3 font-mono text-[8px] uppercase tracking-[.18em] text-white/40"
         />
         <p className="relative mt-5 max-w-xs px-6 text-center font-sans text-[12px] leading-relaxed text-white/55">
-          Next: race an AI agent&apos;s recorded run through this site, or walk it in your own time.
+          Next: take the Mustang out, race an AI agent&apos;s recorded run, or walk the site in your own time.
         </p>
       </div>
 

@@ -17,6 +17,7 @@ import { VehicleVisual } from "../src/game/vehicles/VehicleVisual";
 import { SoftSkin } from "../src/game/vehicles/softbody/SoftSkin";
 import type { MustangPhysics } from "../src/game/vehicles/mustang/MustangPhysics";
 import { bodyProfile, shellField } from "../src/game/vehicles/mustang/body";
+import { ContactShade, skyHidden } from "../src/game/vehicles/mustang/ContactShade";
 import { buildMustangGeometry, finish } from "../src/game/vehicles/mustang/geometry";
 import { finishesFor } from "../src/game/vehicles/mustang/materials";
 import { readModel } from "../src/game/vehicles/mustang/model";
@@ -224,6 +225,106 @@ describe("the Mustang in the game", () => {
   });
 });
 
+test("the phone's copy is the same car, with well under half the triangles", async () => {
+  const phone = await readModel(await Bun.file("public/assets/vehicles/mustang-phone.glb").arrayBuffer());
+  const parts = (m: typeof model) => [...new Set(m.map((p) => `${p.owner} ${p.material}`))].sort();
+  expect(parts(phone)).toEqual(parts(model));
+  const triangles = (m: typeof model) => m.reduce((n, p) => n + (p.index.length / 3) * (p.owner === "wheel" ? 4 : 1), 0);
+  expect(triangles(phone)).toBeLessThan(triangles(model) * 0.4);
+  // As long, as tall and as wide, to a few millimetres.
+  const reach = (m: typeof model) =>
+    [0, 1, 2].flatMap((k) => {
+      let [lo, hi] = [Infinity, -Infinity];
+      for (const p of m)
+        if (p.owner === "body")
+          for (let i = k; i < p.position.length; i += 3) [lo, hi] = [Math.min(lo, p.position[i]), Math.max(hi, p.position[i])];
+      return [lo, hi];
+    });
+  const full = reach(model);
+  reach(phone).forEach((x, i) => expect(Math.abs(x - full[i])).toBeLessThan(0.006));
+});
+
+test("the dark under the car is darkest at the tyres and lies on the ground", () => {
+  expect(skyHidden(0.757, 1.31)).toBeGreaterThan(0.95);
+  expect(skyHidden(0, 0)).toBeGreaterThan(0.9);
+  expect(skyHidden(1.5, 0)).toBeLessThan(0.2);
+  const root = new THREE.Group();
+  root.rotation.order = "YXZ";
+  const slope = (x: number, z: number) => 0.05 * x - 0.03 * z;
+  root.position.set(12, slope(12, -40), -40);
+  root.rotation.set(0.03, 0.8, 0.02);
+  const shade = new ContactShade();
+  root.add(shade.mesh);
+  shade.update(root, slope);
+  root.updateMatrixWorld(true);
+  const p = shade.mesh.geometry.getAttribute("position");
+  for (let i = 0; i < p.count; i++) {
+    const v = shade.mesh.localToWorld(new THREE.Vector3().fromBufferAttribute(p, i));
+    expect(v.y - slope(v.x, v.z)).toBeCloseTo(0.012, 4);
+  }
+  // In the air, or on its roof, it shades nothing.
+  root.position.y += 1;
+  shade.update(root, slope);
+  expect(shade.mesh.visible).toBe(false);
+  root.position.y -= 1;
+  root.rotation.z = Math.PI;
+  shade.update(root, slope);
+  expect(shade.mesh.visible).toBe(false);
+});
+
+describe("the short way into a Mustang", () => {
+  const roam = () => {
+    const game = new Game({ visuals: false });
+    game.setPaused(false);
+    return game;
+  };
+  const camera = new THREE.PerspectiveCamera();
+  const run = (game: Game, seconds: number) => {
+    for (let t = 0; t < seconds; t += 1 / 60) game.frame(1 / 60, { simulate: true, camera, establishing: false });
+  };
+
+  test("puts the player behind the wheel of the car they chose, without a key", () => {
+    for (const id of ["SN-1", "SN-2"]) {
+      const game = roam();
+      expect(game.takeWheel(id)).toBe(true);
+      // They are at the door, on their feet: the game still has to let them in.
+      expect(game.interaction.state).toBe(GameplayState.OnFoot);
+      run(game, 6);
+      expect(game.interaction.state).toBe(GameplayState.Driving);
+      expect(game.interaction.driven?.id).toBe(id);
+    }
+  });
+
+  test("a tap on the view button puts a touch player behind the driver's eyes, and back", () => {
+    const game = roam();
+    game.takeWheel("SN-1");
+    run(game, 6);
+    for (const inside of [true, false]) {
+      game.input.virtual.viewRequested = true;
+      run(game, 1);
+      expect(game.camera.firstPerson).toBe(inside);
+    }
+  });
+
+  test("asks once: getting out again leaves them on foot", () => {
+    const game = roam();
+    game.takeWheel("SN-1");
+    run(game, 6);
+    game.input.virtual.interactRequested = true;
+    run(game, 6);
+    expect(game.interaction.state).toBe(GameplayState.OnFoot);
+    run(game, 3);
+    expect(game.interaction.state).toBe(GameplayState.OnFoot);
+  });
+
+  test("is refused for a car that is not there, and in a scenario", () => {
+    const game = roam();
+    expect(game.takeWheel("SN-9")).toBe(false);
+    game.roam.startRace();
+    expect(game.takeWheel("SN-1")).toBe(false);
+  });
+});
+
 describe("the Mustangs' number plates", () => {
   test("each car carries a mark of its own, and it fits the sheet it is drawn on", () => {
     expect(MUSTANGS.white.mark).toBe("gengwu");
@@ -323,6 +424,29 @@ describe("the 4x4s' soft bodywork", () => {
     };
     expect(run(true)).toEqual(run(false));
   });
+});
+
+test("a helmeted driver fits under the soft top", () => {
+  const { driver } = MUSTANG_SPEC.seats;
+  const pose = new CharacterAnimator().update(1 / 60, {
+    speed: 0, grounded: true, airTime: 0, verticalVelocity: 0, turnRate: 0, seatWeight: 1, steer: 0,
+    seat: { pelvis: driver, cockpit: MUSTANG_SPEC.cockpit, turn: 0 },
+  }); // prettier-ignore
+  // Crown of the helmet, up the joints as CharacterVisual hangs them.
+  const crown = new THREE.Vector3(0, 0.224, -0.008)
+    .applyEuler(new THREE.Euler(pose.headPitch, 0, 0))
+    .add(new THREE.Vector3(0, 0.61, 0))
+    .applyEuler(new THREE.Euler(pose.spinePitch, 0, 0))
+    .add(new THREE.Vector3(driver[0], driver[1] + 0.08, driver[2]));
+  // The lowest of the car's roof within a hand's breadth of it. The model is x forward, z right.
+  let roof = Infinity;
+  for (const part of model)
+    for (let i = 0; i < part.position.length; i += 3) {
+      const [x, y, z] = [part.position[i], part.position[i + 1], part.position[i + 2]];
+      if (y > 1.2 && Math.hypot(x - crown.z, -z - crown.x) < 0.15) roof = Math.min(roof, y);
+    }
+  expect(roof).toBeLessThan(1.4);
+  expect(crown.y).toBeLessThan(roof - 0.005);
 });
 
 test("a seated driver's hands reach the steering wheel", () => {

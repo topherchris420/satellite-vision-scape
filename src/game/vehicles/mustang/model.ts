@@ -21,9 +21,13 @@ export interface ModelPart {
 
 export type MustangModel = ModelPart[];
 
-/** `game` has the triangles nobody would miss taken out; `studio` has them all. */
-export type ModelFile = "game" | "studio";
-const FILES: Record<ModelFile, string> = { game: "mustang.glb", studio: "mustang-studio.glb" };
+/** `studio` has every triangle, `game` lacks those nobody would miss, `phone` those a small screen hides. */
+export type ModelFile = "phone" | "game" | "studio";
+const FILES: Record<ModelFile, string> = {
+  phone: "mustang-phone.glb",
+  game: "mustang.glb",
+  studio: "mustang-studio.glb",
+};
 
 interface Gltf {
   nodes: { name: string; mesh: number; translation: number[]; scale: number[] }[];

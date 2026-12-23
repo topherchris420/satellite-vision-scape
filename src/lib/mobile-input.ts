@@ -15,6 +15,7 @@
 // Play-mode buttons:
 //   action   — held: jump on foot, handbrake while driving
 //   interact — one-shot: enter / exit vehicle, operate a barrier
+//   view     — one-shot: from behind, or through the character's own eyes (not in Free Roam)
 // Free Roam buttons:
 //   aim      — one-shot: raise or lower the sights (the latch is the game's input state, which
 //              drops it when the avatar cannot aim or someone else takes the controls)
@@ -27,6 +28,7 @@ export const mobileInput = {
   boost: false,
   action: false,
   interact: false,
+  view: false,
   aim: false,
   fire: false,
   firePulse: false,
@@ -46,6 +48,13 @@ export function mobileInputActive() {
 export function consumeMobileInteract(): boolean {
   const pressed = mobileInput.interact;
   mobileInput.interact = false;
+  return pressed;
+}
+
+/** Read and clear the one-shot request to change the view. */
+export function consumeMobileView(): boolean {
+  const pressed = mobileInput.view;
+  mobileInput.view = false;
   return pressed;
 }
 
@@ -70,6 +79,7 @@ export function resetMobileInput() {
   mobileInput.boost = false;
   mobileInput.action = false;
   mobileInput.interact = false;
+  mobileInput.view = false;
   mobileInput.aim = false;
   mobileInput.fire = false;
   mobileInput.firePulse = false;

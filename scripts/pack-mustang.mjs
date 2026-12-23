@@ -3,10 +3,11 @@
  *
  *   node scripts/pack-mustang.mjs mustang.glb
  *
- * Writes two files to public/assets/vehicles: mustang-studio.glb with every triangle, for
- * the path tracer, and mustang.glb for the game, with the triangles taken out that move the
- * surface by less than a millimetre and leave its reflections where they were. Positions are 16 bit, normals 12 bit octahedral,
- * and both files are compressed with meshoptimizer (EXT_meshopt_compression).
+ * Writes three files to public/assets/vehicles: mustang-studio.glb with every triangle, for
+ * the path tracer; mustang.glb for the game, with the triangles taken out that move the
+ * surface by less than a millimetre and leave its reflections where they were; and
+ * mustang-phone.glb, thinned as far as a screen a hand wide can hide. Positions are 16 bit,
+ * normals 12 bit octahedral, and all are compressed with meshoptimizer (EXT_meshopt_compression).
  */
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { MeshoptEncoder, MeshoptSimplifier } from "meshoptimizer";
@@ -25,6 +26,8 @@ const COARSE = {
  */
 const NORMAL_WEIGHT = 0.3;
 const SHADE_WEIGHT = 0.01;
+/** For phones: how much further everything may move, and what a turned normal costs there. */
+const PHONE = { reach: 3.5, normal: 0.06 };
 
 function read(path) {
   const file = readFileSync(path);
@@ -59,7 +62,8 @@ const LETTERING = { lo: [-2.4, 0.46, -0.3], hi: [-2.0, 0.58, 0.3] };
  */
 const WELD = 0.00005;
 
-function simplify(part, name) {
+function simplify(source, name, reach = 1, normal = NORMAL_WEIGHT) {
+  const part = { ...source };
   const n = part.position.length / 3;
   part.position = part.position.map((x) => Math.round(x / WELD) * WELD);
   const lock = new Uint8Array(n);
@@ -71,9 +75,9 @@ function simplify(part, name) {
     attributes.set(part.normal.subarray(i * 3, i * 3 + 3), i * 4);
     attributes[i * 4 + 3] = part.shade[i] / 255;
   }
-  const weights = [NORMAL_WEIGHT, NORMAL_WEIGHT, NORMAL_WEIGHT, SHADE_WEIGHT];
+  const weights = [normal, normal, normal, SHADE_WEIGHT];
   const [index] = MeshoptSimplifier.simplifyWithAttributes(
-    part.index, part.position, 3, attributes, 4, weights, lock, 0, COARSE[name] ?? FINE, ["ErrorAbsolute"],
+    part.index, part.position, 3, attributes, 4, weights, lock, 0, (COARSE[name] ?? FINE) * reach, ["ErrorAbsolute"],
   ); // prettier-ignore
   return { ...part, index };
 }
@@ -197,3 +201,4 @@ const map = (f) => ({
 });
 write("mustang-studio.glb", map((q) => q)); // prettier-ignore
 write("mustang.glb", map((q) => simplify(q, car.materials[q.material].name))); // prettier-ignore
+write("mustang-phone.glb", map((q) => simplify(q, car.materials[q.material].name, PHONE.reach, PHONE.normal))); // prettier-ignore

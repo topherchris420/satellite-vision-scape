@@ -54,11 +54,12 @@ export const MUSTANG_SPEC: VehicleSpec = {
   },
   // Left-hand drive: the driver is at +X.
   driverSide: 0,
-  seats: { driver: [0.36, 0.54, -0.18], passenger: [-0.36, 0.54, -0.18] },
+  // Sunk into the cushion: a helmet has to fit under the soft top.
+  seats: { driver: [0.36, 0.47, -0.12], passenger: [-0.36, 0.47, -0.12] },
   // Low and legs out, the way the car is sat in.
   cockpit: {
     wheel: { y: STEERING.hub[1], z: STEERING.hub[0], tilt: STEERING.tilt, radius: STEERING.radius },
-    recline: 0.24,
+    recline: 0.36,
     hip: 1.62,
     knee: 0.55,
     ankle: 0.2,

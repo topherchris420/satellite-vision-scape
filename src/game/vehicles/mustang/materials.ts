@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { capLight } from "@/lib/cap-light";
 import type { MustangTrim } from "./spec";
 import { DETAIL, SLOT, type Finishes } from "./geometry";
 
@@ -326,7 +327,8 @@ diffuseColor.a = max( mix( diffuseColor.a, 0.9, muEdge ), max( muCrack * 0.75, s
 // Glass reflects at full strength however clear it is: only the light from the
 // glass itself is weighted by its opacity, and the blend adds the reflection on top.
 vec3 muSpec = reflectedLight.directSpecular + reflectedLight.indirectSpecular;
-gl_FragColor = vec4( max( outgoingLight - muSpec, 0.0 ) * diffuseColor.a + muSpec, diffuseColor.a );`,
+gl_FragColor = vec4( max( outgoingLight - muSpec, 0.0 ) * diffuseColor.a + muSpec, diffuseColor.a );
+${capLight("gl_FragColor.rgb")}`,
       )
       .replace("#include <premultiplied_alpha_fragment>", "");
   });

@@ -77,35 +77,43 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
-      { title: "Satellite Vision Scape" },
+      { name: "theme-color", content: "#05090b" },
+      { name: "mobile-web-app-capable", content: "yes" },
+      { name: "apple-mobile-web-app-capable", content: "yes" },
+      { name: "apple-mobile-web-app-title", content: "Pine Gap" },
+      { name: "apple-mobile-web-app-status-bar-style", content: "black" },
+      { title: "Pine Gap" },
       {
         name: "description",
         content:
-          "Explore a historically anchored Pine Gap exterior reconstruction with free-fly and first-person camera modes.",
+          "Drive a Mustang through a playable 3D reconstruction of Pine Gap, and race an AI agent's recorded run. In your browser, with no account.",
       },
-      { property: "og:title", content: "Pine Gap — Public Reference Reconstruction" },
+      { property: "og:title", content: "Pine Gap, a playable reconstruction" },
       {
         property: "og:description",
         content:
-          "Explore a historically anchored Pine Gap exterior reconstruction with free-fly and first-person camera modes.",
+          "Drive a Mustang through a playable 3D reconstruction of Pine Gap, and race an AI agent's recorded run. In your browser, with no account.",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
-      { name: "twitter:title", content: "Pine Gap — Public Reference Reconstruction" },
+      { name: "twitter:title", content: "Pine Gap, a playable reconstruction" },
       {
         name: "twitter:description",
         content:
-          "Explore a historically anchored Pine Gap exterior reconstruction with free-fly and first-person camera modes.",
+          "Drive a Mustang through a playable 3D reconstruction of Pine Gap, and race an AI agent's recorded run. In your browser, with no account.",
       },
       {
         property: "og:image",
         content:
-          "https://geotwn.vercel.app/og-race.jpg",
+          "https://geotwn.vercel.app/og-drive.jpg",
       },
+      { property: "og:image:width", content: "1200" },
+      { property: "og:image:height", content: "630" },
+      { property: "og:image:alt", content: "A white Mustang convertible on a desert road, with a radome behind it" },
       {
         name: "twitter:image",
         content:
-          "https://geotwn.vercel.app/og-race.jpg",
+          "https://geotwn.vercel.app/og-drive.jpg",
       },
     ],
     links: [
@@ -114,7 +122,10 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
         href: appCss,
       },
       { rel: "stylesheet", href: "/fonts/jetbrains-mono.css" },
-      { rel: "icon", href: "/favicon.ico", type: "image/x-icon" },
+      { rel: "icon", href: "/favicon.ico", sizes: "48x48" },
+      { rel: "icon", href: "/icons/icon.svg", type: "image/svg+xml" },
+      { rel: "apple-touch-icon", href: "/icons/apple-touch-icon.png" },
+      { rel: "manifest", href: "/manifest.webmanifest" },
     ],
   }),
   shellComponent: RootShell,

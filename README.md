@@ -3,15 +3,90 @@
 <p align="center"><strong>What if the machine is certain, but wrong?</strong></p>
 
 <p align="center">
-  A playable reconstruction of Pine Gap, built on Satellite Vision Scape.<br />
-  Built by <a href="https://github.com/topherchris420">Christopher Woodyard</a> at <a href="https://vers3dynamics.com">Vers3Dynamics</a>.
+  <a href="docs/media/mustang-drive.mp4?raw=true">
+    <img src="docs/media/mustang-drive.gif" alt="Gameplay: the camera drops into the desert, the player opens the door of a white Mustang convertible with a red cabin, slides it between two workshops and runs flat out past the radomes, partly from behind the wheel." width="100%" />
+  </a>
+</p>
+
+<h2 align="center">A red desert. A white Mustang.<br />An AI with a time to beat.</h2>
+
+<p align="center">
+  All of it opens in a browser tab, on a computer or a phone.<br />
+  No download. No account. No key.
 </p>
 
 <p align="center">
   <a href="https://geotwn.vercel.app/"><strong>Play Pine Gap</strong></a> ·
+  <a href="https://geotwn.vercel.app/mustang"><strong>See the Mustang up close</strong></a> ·
   <a href="https://geotwn.vercel.app/?controller=mock"><strong>Watch the scripted baseline</strong></a> ·
   <a href="#recorded-runs"><strong>Inspect the evidence</strong></a> ·
   <a href="#run-locally"><strong>Run locally</strong></a>
+</p>
+
+<p align="center">
+  <sub>Click the film for the MP4. It is the real game at real speed: the player's own keys, physics and collisions, pressed by a script and filmed one frame at a time on software graphics.</sub><br />
+  <sub>Built by <a href="https://github.com/topherchris420">Christopher Woodyard</a> at <a href="https://vers3dynamics.com">Vers3Dynamics</a>, on Satellite Vision Scape.</sub>
+</p>
+
+---
+
+<h2 align="center">Take the wheel.</h2>
+
+<p align="center">
+  One click and you are at the driver's door.<br />
+  White paint, white top, red pleated leather, and a road that runs out past the domes.<br />
+  Press <code>B</code> and you are looking over the steering wheel.
+</p>
+
+| The one with the white top | Red all the way through |
+| --- | --- |
+| ![The white Mustang convertible with its white top up in the car park, the black-topped one behind it](docs/media/screens/mustang/lot.jpg) | ![Red pleated leather seats in low sun, the steering wheel throwing its shadow on them](docs/media/screens/mustang/cabin.jpg) |
+
+There are two Mustangs in the lot, both white over red. A program drew them: about 4,300 lines of Python that build every panel, lamp, stitch and pleat in Blender, with nothing downloaded. Now walk up and read the number plates. Each has something etched into it, just deep enough to catch the light.
+
+| 232,214 | 0 | 4.615 m | 1,200 |
+| :---: | :---: | :---: | :---: |
+| triangles in every car on a computer’s screen | image textures | from bumper to bumper, true to scale | times a second, the body is solved |
+
+<p align="center"><a href="docs/MUSTANG.md"><strong>How the car was made</strong></a></p>
+
+<h2 align="center">Come closer.</h2>
+
+<p align="center">
+  The studio follows light itself: through the windshield, off the red leather and back out again.<br />
+  Photon, a path tracer written for this one car, does it live on your graphics card.
+</p>
+
+| Noon | Golden hour |
+| --- | --- |
+| ![The white Mustang path traced at noon on an asphalt lot, with two radomes on the horizon](docs/media/screens/mustang/photon-noon.jpg) | ![The same car in low, warm sunlight](docs/media/screens/mustang/photon-golden-hour.jpg) |
+| ![The car at dusk with its headlamps lighting the ground ahead](docs/media/screens/mustang/photon-dusk-lamps.jpg) | ![The car in red metallic under softboxes](docs/media/screens/mustang/photon-studio-red-metallic.jpg) |
+| **Dusk, lamps on** | **Red metallic, under softboxes** |
+
+<p align="center">
+  <a href="https://geotwn.vercel.app/mustang"><strong>Open the studio</strong></a> · <a href="docs/MUSTANG_STUDIO.md"><strong>How the light works</strong></a><br />
+  <sub>Path tracing needs WebGPU. Without it, the page shows the game's own car and says so.</sub>
+</p>
+
+<h2 align="center">Hit something.</h2>
+
+<p align="center">
+  It stays hit. The Mustang has no rigid body underneath, only masses and beams that stretch, fold and snap.<br />
+  In the Proving Ground you can slow time down, then look at the frame you just bent.
+</p>
+
+<a href="docs/media/proving/crash.mp4?raw=true"><img src="docs/media/proving/crash.gif" alt="Proving Ground crash test: the test wagon drives along the headland bridge into the Crash Wall, catches fire, and the inspection view shows its deformed frame" width="100%" /></a>
+
+<p align="center">
+  <a href="https://geotwn.vercel.app/?chapter=san-fierro&mode=proving-ground"><strong>Crash something</strong></a> · <a href="docs/PROVING_GROUND.md"><strong>The physics of it</strong></a><br />
+  <sub>Shown: the Proving Ground's test wagon and Crash Wall.</sub>
+</p>
+
+<h2 align="center">1:44.5</h2>
+
+<p align="center">
+  That is the time to beat. Jev is an AI agent, and it set that time in this world,<br />
+  with your avatar, your vehicles and your rules. Its recorded run drives beside you while you try.
 </p>
 
 <p align="center">
@@ -19,16 +94,84 @@
     <img src="docs/media/jev-free-roam-live.gif" alt="Replay of a recorded Jev session: the avatar enters a utility vehicle and drives through the Pine Gap reconstruction to complete Borrowed Wheels." width="100%" />
   </a>
   <br />
-  <sub>Recorded Jev run · Borrowed Wheels · 3 October 2026 · replay rendered at 8× speed. Click for the MP4. This is a saved run, not a live inference feed.</sub>
+  <sub>Recorded Jev run · Borrowed Wheels · 3 October 2026 · replay rendered at 8× speed. Click for the MP4. This is a saved run, not a live inference feed. The time to beat comes from an <a href="docs/traces/jev-free-roam-borrowed-wheels-live-2026-09-30.json">earlier recorded run</a>.</sub>
 </p>
+
+<h2 align="center">Then the sun goes down.</h2>
+
+<p align="center">
+  After Hours starts with a coffee run. Do not spill it.<br />
+  Somewhere between the canteen and midnight, the radio starts counting.
+</p>
+
+| Keep it in the cup | Stay for midnight |
+| --- | --- |
+| ![Driving a 4x4 utility vehicle along the site road toward the radomes, with the coffee meter at 99% and the radio playing](docs/media/screens/driving.jpg) | ![The midnight transmission: illuminated radomes beneath a starry sky, with the procedural score's progress bar](docs/media/screens/concert.jpg) |
+
+<p align="center">On the radio: <strong><em>Green Machine</em> by Indigo People</strong>, original music written by Christopher Woodyard. <a href="docs/SOUNDTRACK.md">Soundtrack and credits</a></p>
+
+<h2 align="center">And there is a whole city next door.</h2>
+
+<p align="center">
+  In San Fierro, an AI called CERTAIN has flagged a family's vehicle. You decide whether to believe it.<br />
+  Five missions. Eight research assignments. Eighteen street jobs. Twenty hidden receipts.<br />
+  Any car on the street is yours, if you can live with the sirens.
+</p>
+
+| Downtown | Three stars |
+| --- | --- |
+| ![Downtown north of the plaza: office towers with ribbon windows, the Pacific Trust sign, palms and a parked runabout](docs/media/screens/san-fierro-streets/downtown.jpg) | ![Three stars: an officer aims from beside his cruiser as the screen edge flashes red and the armour bar drains above health](docs/media/screens/san-fierro-streets/police.jpg) |
+
+<p align="center"><a href="https://geotwn.vercel.app/?chapter=san-fierro&story=full"><strong>Play the San Fierro story</strong></a> · <a href="#chapter-i--san-fierro"><strong>Everything in the city</strong></a></p>
+
+<h2 align="center">Sixteen ways to start trouble.</h2>
+
+<p align="center">
+  Free Roam has races, deliveries, pursuits, stealth, a shooting range and a getaway.<br />
+  Give a friend your seed and they get your world, down to the last pedestrian.<br />
+  Or hand the controls to Jev, watch it drive, and take them back with one key.
+</p>
+
+<p align="center"><a href="docs/FREE_ROAM.md"><strong>All sixteen scenarios</strong></a></p>
+
+<h2 align="center">The desert lights itself.</h2>
+
+<p align="center">
+  Red ground glows under white domes. Sheds shade each other. Clouds have volume, and an HDR display gets the sun.<br />
+  Your device gets as much of it as it can carry, and a phone gets a version made for phones.
+</p>
+
+![Explore mode: an aerial view of the reconstructed site, radomes and buildings, with the data confidence panel](docs/media/screens/explore.jpg)
+
+<p align="center"><a href="docs/RENDERING.md"><strong>Light, sky and HDR</strong></a> · <a href="docs/PERFORMANCE.md"><strong>How fast it runs</strong></a></p>
+
+<h2 align="center">One world. One set of rules.<br />Human or machine.</h2>
+
+<p align="center">
+  Under the game is an instrument. You and the agent share the controls, the physics, the collisions and the task.<br />
+  The agent cannot declare itself finished: the world decides, and every decision it made can be exported and read.
+</p>
+
+<p align="center">
+  <a href="https://geotwn.vercel.app/thesis"><img src="docs/media/digital-twin-thesis.gif" alt="The animated introduction: how public imagery becomes a navigable digital twin." width="70%" /></a><br />
+  <sub>The digital twin thesis, animated. <a href="https://geotwn.vercel.app/thesis">Watch it full size</a> or <a href="docs/media/digital-twin-thesis.mp4?raw=true">as an MP4</a>.</sub>
+</p>
+
+<h2 align="center"><a href="https://geotwn.vercel.app/">Play Pine Gap</a></h2>
+
+<p align="center"><sub>The site is a reconstruction of its public exterior. The cars, the characters, the coffee and the concert are fiction. There are no interiors and no operational detail.</sub></p>
+
+---
+
+# The full guide
 
 **A game as an instrument for investigating uncertainty.** Satellite Vision Scape is the browser simulation technology underneath. Walk through a reconstruction of Pine Gap, get behind the wheel, deliver a coffee without spilling it, or follow a radio signal into a midnight concert. Then give an agent the same task and inspect what actually happened.
 
 A human and an agent share the world's controls, physics, collisions and task rules. The agent chooses an intention; local controllers carry it out; the simulation determines the outcome. Decisions, handovers and results become exportable traces.
 
-**Status:** experimental. One site, two task modes, recorded live-model sessions and scripted experiments. The agent receives structured observations and uses local movement controllers, so these runs measure decision-making within that setup—not human-equivalent perception or motor skill.
+**Status:** experimental. One site, two task modes, recorded live-model sessions and scripted experiments. The agent receives structured observations and uses local movement controllers, so these runs measure decision-making within that setup, not human-equivalent perception or motor skill.
 
-[What to play](#what-to-play) · [Pine Gap](#chapter-ii--pine-gap--browser-experience) · [Controls](#controls) · [How it works](#how-it-works) · [Recorded runs](#recorded-runs) · [Development](#development) · [Documentation](#documentation)
+[What to play](#what-to-play) · [San Fierro](#chapter-i--san-fierro) · [Pine Gap](#chapter-ii--pine-gap--browser-experience) · [Controls](#controls) · [How it works](#how-it-works) · [Recorded runs](#recorded-runs) · [Run locally](#run-locally) · [Development](#development) · [Documentation](#documentation)
 
 ## What to play
 
@@ -36,6 +179,7 @@ Everything runs in the browser, needs no account or key, and works on desktop an
 
 | Mode | What you do |
 | --- | --- |
+| **Drive the Mustang** | One click to the driver’s door of a white convertible with a red cabin. [About the car](docs/MUSTANG.md). |
 | **Race Jev** | Beat the recorded time of an AI agent on the same course, with the same physics. |
 | **After Hours** | Work a night shift, follow a radio signal and see how a midnight concert ends. |
 | **Free Roam** | Sixteen seeded scenarios that you, a scripted baseline or a live model can play, then replay and compare. |
@@ -50,7 +194,9 @@ There are two ways into **99.9% SURE**. [Open Pine Gap in a browser](https://geo
 
 Choose **Proving Ground** on the landing card or at Bayview in the city menu. Drive the 3.87 km headland circuit, evade two patrols or take the test wagon straight to a crash exercise. Try **Crash tests → Crash Wall**, hold W, press I to inspect the frame, then R to recover. [Controls, physics and measurements](docs/PROVING_GROUND.md) · [Crash recording](docs/media/proving/crash.mp4?raw=true)
 
-<a href="docs/media/proving/crash.mp4?raw=true"><img src="docs/media/proving/crash.gif" alt="Proving Ground crash test: the test wagon drives along the headland bridge into the Crash Wall, catches fire, and the inspection view shows its deformed frame" width="100%" /></a>
+| Pursuit on the headland span | The headland circuit |
+| --- | --- |
+| ![Two patrol trucks with red lights closing on the orange test wagon on the bridge at 89 mph](docs/media/proving/pursuit.jpg) | ![The test wagon at the checkered line, with the bridge and the bay ahead](docs/media/proving/coast.jpg) |
 
 **Browser edition.** [**Play Christopher’s San Fierro story**](https://geotwn.vercel.app/?chapter=san-fierro&story=full). Take on five connected missions and eight Vers3Dynamics research assignments, then carry your decisions into Pine Gap. The full story needs writable browser storage for its checkpoints. See the [campaign guide](docs/CAMPAIGN_BRIDGE.md) for the handoff.
 
@@ -62,7 +208,18 @@ Choose **Proving Ground** on the landing card or at Bayview in the city menu. Dr
 
 Choose **Daily Bread** from the city case to play Christopher's waterfront assignment. Follow Dawn Bread in the research wagon, interview the driver at Harbor Table, collect the signed receipt and file both findings at the lab. The chapter saves checkpoints in this browser. The radar marks the current objective in gold.
 
-**The streets are alive, and the city is big.** Daily Bread and the full San Fierro story share a working city about five times the size of the original avenue. Bayview Avenue runs along the docks on the bay and Market Avenue inland, with downtown towers to the north, warehouses to the south and a promenade on the bay. Traffic keeps right, pedestrians walk the sidewalks, and you can take any car. Step in front of one and pull the driver out. A wanted level brings police cruisers with sirens: at low levels officers run in to arrest you, and from three stars they shoot. Lose them or pay for a respray. You can fight with fists or the sidearm, collect health, armour, cash and ammunition, buy supplies at Harbor Outfitters, and jump the stunt ramps. Run Dawn Bread's **Morning Rounds** delivery job against the clock, and hunt twenty hidden receipts. Eight contacts offer **eighteen street jobs**. You can haul frozen stock before it thaws, run down a jamming van and ram sensor masts flat. Tail a flagged cab and photograph the handover, steal a cruiser and lose the police, or get a witness to safety. Repossess a car and wreck a cut-and-shut before it is sold. Jump a ramp, hold a speed and pull off a final stunt under pursuit for a film crew. Run taxi fares, race a rival cab, escort a strike fund truck past contractors who try to ram it, and hold a dock gate against the police. Walk up to a contact's ring and press E. The pause menu has a map of the whole city. Cash persists between visits. A filed case pays its fee and leaves the city open. See [San Fierro streets](docs/CITY_STREETS.md) for every rule. Add `&streets=quiet` to the address for the original empty street.
+**The streets are alive, and the city is big.** Daily Bread and the full San Fierro story share a working city about five times the size of the original avenue. Bayview Avenue runs along the docks on the bay and Market Avenue inland, with downtown towers to the north, warehouses to the south and a promenade on the bay.
+
+| In the city | What happens |
+| --- | --- |
+| **Traffic and people** | Traffic keeps right and pedestrians walk the sidewalks. You can take any car: step in front of one and pull the driver out. |
+| **Police** | A wanted level brings cruisers with sirens. At low levels officers run in to arrest you, and from three stars they shoot. Lose them or pay for a respray. |
+| **On foot** | Fight with fists or the sidearm, collect health, armour, cash and ammunition, buy supplies at Harbor Outfitters, and jump the stunt ramps. |
+| **Morning Rounds** | Run Dawn Bread's delivery job against the clock. |
+| **Twenty hidden receipts** | Find them. |
+| **Eighteen street jobs, from eight contacts** | Haul frozen stock before it thaws, run down a jamming van and ram sensor masts flat. Tail a flagged cab and photograph the handover, steal a cruiser and lose the police, or get a witness to safety. Repossess a car and wreck a cut-and-shut before it is sold. Jump a ramp, hold a speed and pull off a final stunt under pursuit for a film crew. Run taxi fares, race a rival cab, escort a strike fund truck past contractors who try to ram it, and hold a dock gate against the police. Walk up to a contact's ring and press `E`. |
+
+The pause menu has a map of the whole city. Cash persists between visits. A filed case pays its fee and leaves the city open. See [San Fierro streets](docs/CITY_STREETS.md) for every rule. Add `&streets=quiet` to the address for the original empty street.
 
 **Controls:** `WASD` or arrows to walk and drive, `Shift` to run, `E` to enter any car or use things, `Space` to handbrake, `G` to switch weapon, `Z` to punch or fire, `Q` (or right mouse) to aim, `R` to start or stop Morning Rounds, and drag to look. On a phone, use the on-screen pad, action, punch and fire buttons.
 
@@ -158,7 +315,7 @@ No native gameplay captures are verified for this edition yet. The script test h
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/media/screens/briefing.jpg" alt="The 99.9% SURE landing card over the Pine Gap reconstruction, offering Race Jev with a 1:44.5 time to beat." width="100%" /><br /><sub><b>Landing.</b> Race Jev, or pick another way to play.</sub></td>
+    <td width="50%"><img src="docs/media/screens/briefing.jpg" alt="The landing card over the Pine Gap reconstruction: Race Jev with a 1:44.5 time to beat, and Drive the Mustang with a picture of the car." width="100%" /><br /><sub><b>Landing.</b> Race Jev, take the Mustang, or pick another way to play.</sub></td>
     <td width="50%"><img src="docs/media/screens/free-roam.jpg" alt="Free Roam on foot in the compound car park, with the Borrowed Wheels objective, health and attention panels, minimap and radomes ahead." width="100%" /><br /><sub><b>Free Roam.</b> Borrowed Wheels, stage 1: the same avatar for human and agent.</sub></td>
   </tr>
   <tr>
@@ -244,7 +401,7 @@ These are Pine Gap's controls. San Fierro's are in [Chapter I](#chapter-i--san-f
 
 **Free Roam:** `Q` or right mouse aims; `Z` or left mouse fires; `F` also enters/exits vehicles. `J` requests Jev control and `K` enables Jev assist. See the [Free Roam guide](docs/FREE_ROAM.md) for modes and scenario rules.
 
-**Touch and performance:** touch controls provide movement, drag-to-look and action buttons. Phones and coarse-pointer devices start at Low quality before the 3D scene mounts, with reduced rendering resolution and shadows disabled. A WebGL-capable browser is required; performance still depends on the device. If the scene struggles, choose Low quality in the viewer.
+**Touch and performance:** touch controls provide movement, drag-to-look and action buttons, with an eye for the first-person view. Phones download a lighter Mustang. Phones and coarse-pointer devices start at Low quality before the 3D scene mounts, with reduced rendering resolution and shadows disabled. A WebGL-capable browser is required; performance still depends on the device. If the scene struggles, choose Low quality in the viewer.
 
 <details>
 <summary><strong>After Hours: radio, accessibility and saved progress</strong></summary>
@@ -341,6 +498,9 @@ Open the URL printed by Vite. If your environment cannot bind IPv6, use `bun run
 | `/?controller=random&seed=42` | Seeded random After Hours policy |
 | `/?agentHud=1` | Show the After Hours trace panel during human play |
 | `/?controller=replay` | Import an After Hours agent trace |
+| `/?chapter=san-fierro&mission=bakery` | Daily Bread |
+| `/?chapter=san-fierro&mode=proving-ground` | The Bayview Proving Ground |
+| `/mustang` | The Mustang, path traced in the browser |
 | `/thesis` | The digital-twin motion piece |
 
 ### Optional: run Jev
@@ -402,6 +562,7 @@ The short experiment is marked partial. Its explicit output directory keeps the 
 | Server-side Jev adapter | [`src/server/agent/`](src/server/agent/) |
 | 3D scene and play interfaces | [`src/components/site/`](src/components/site/) · [`src/components/game/`](src/components/game/) |
 | Historical manifest, terrain and spatial transforms | [`src/lib/`](src/lib/) |
+| The Mustang, modelled by a program in Blender | [`native/Mustang/`](native/Mustang/) |
 | Experiment definitions, runner and reports | [`experiments/`](experiments/) |
 | Capability probes and browser verification tools | [`evals/`](evals/) · [`scripts/`](scripts/) |
 
@@ -433,6 +594,8 @@ The simulation uses stylised vehicle dynamics and simplified collision geometry.
 | Jev configuration, recorded success and failure analysis | [Jev After Hours](docs/JEV_AFTER_HOURS.md) |
 | Seeded scenarios, shared actions, replay and comparison | [Free Roam](docs/FREE_ROAM.md) · [Acceptance review](docs/FREE_ROAM_ACCEPTANCE.md) |
 | San Fierro's traffic, police, wanted level, side jobs and wallet | [San Fierro streets](docs/CITY_STREETS.md) |
+| Crash tests, pursuit and the test wagon's soft frame | [Proving Ground](docs/PROVING_GROUND.md) |
+| How decisions travel from San Fierro to Pine Gap | [Campaign bridge](docs/CAMPAIGN_BRIDGE.md) |
 | How startup and frame rate were measured and what changed | [Performance](docs/PERFORMANCE.md) |
 | Global illumination, volumetric clouds and HDR output | [Light, sky and HDR](docs/RENDERING.md) |
 | The soft-bodied Mustangs and denting 4x4s | [The Mustangs](docs/MUSTANG.md) |
@@ -441,7 +604,8 @@ The simulation uses stylised vehicle dynamics and simplified collision geometry.
 | Prompt assists, capability probes and model comparisons | [Next-model method](docs/NEXT_MODEL.md) |
 | Proposed mathematical extension; not yet tested | [Research proposal](docs/MATH_RESEARCH.md) |
 | Hidden content: how it is found, saved and built (contains spoilers) | [Developer notes](docs/HIDDEN_CAMPAIGN.md) |
-| Terrain, spatial coordinates and data pipelines | [Terrain architecture](docs/TERRAIN_ARCHITECTURE.md) · [Spatial context](docs/SPATIAL_CONTEXT_ARCHITECTURE.md) · [Offline pipeline](docs/OFFLINE_TERRAIN_PIPELINE.md) |
+| Terrain, spatial coordinates and data pipelines | [Terrain architecture](docs/TERRAIN_ARCHITECTURE.md) · [Spatial context](docs/SPATIAL_CONTEXT_ARCHITECTURE.md) · [Offline pipeline](docs/OFFLINE_TERRAIN_PIPELINE.md) · [Layer providers](docs/LAYER_PROVIDERS.md) · [Time](docs/TEMPORAL_MODEL.md) · [Vertical datums](docs/VERTICAL_DATUMS.md) |
+| How the site was traced from public photographs | [Reconstruction](docs/image-reconstruction.md) · [Terrain provenance](docs/TERRAIN_PROVENANCE.md) |
 | Music and asset permissions | [Soundtrack](docs/SOUNDTRACK.md) · [Attributions](ATTRIBUTIONS.md) · [Data and licence notes](docs/ATTRIBUTION_AND_LICENSES.md) · [Notice](NOTICE) |
 
 **San Fierro runtimes:** the browser prototype needs no installed game. The [full CLEO edition](gta-sa-99-9-percent-sure/README.md) requires a separately installed GTA: San Andreas PC game; CLEO-to-browser save transfer is not implemented.

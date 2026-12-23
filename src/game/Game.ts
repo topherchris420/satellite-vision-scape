@@ -140,6 +140,8 @@ export class Game {
   focusHeading = 0;
 
   private accumulator = 0;
+  /** The car the player asked to be let straight into (see `takeWheel`). */
+  private boarding: string | null = null;
   private alpha = 1;
   private time: TimeOfDay = "day";
   private characterVisual: CharacterVisual | null;
@@ -285,6 +287,7 @@ export class Game {
    * by Free Roam scenarios so two runs of one seed begin identically.
    */
   resetForScenario(spawn: { x: number; z: number; yaw: number }): void {
+    this.boarding = null;
     this.interaction.reset();
     this.vehicleController.reset();
     this.world.reset();
@@ -348,10 +351,30 @@ export class Game {
 
   /** Put the player on foot at a spot and frame them from behind (a respawn). */
   teleportPlayer(x: number, z: number, yaw: number): void {
+    this.boarding = null;
     this.player.teleport(x, z, yaw);
     this.player.interpolate(1);
     this.updateFocus();
     this.camera.snapBehind(this.focus);
+  }
+
+  /**
+   * The short way into a parked car: stands the player at its driver's door and, as soon as
+   * the game offers to let them in, asks for it on their behalf, as pressing E there does.
+   */
+  takeWheel(id: string): boolean {
+    if (this.freeRoam.active || this.afterHours.active || this.controlSource() !== "human") return false;
+    if (this.interaction.state !== GameplayState.OnFoot) return false;
+    const v = this.vehicles.vehicles.find((q) => q.id === id);
+    if (!v) return false;
+    const { x, z, yaw } = v.physics;
+    // Two steps out from the door and one back, so that they walk up to it.
+    const out = (v.driverDoor === 0 ? 1 : -1) * (v.spec.collider.halfWidth + 1.5);
+    const along = v.spec.doors.hingeZ - 1.6;
+    const [c, s] = [Math.cos(yaw), Math.sin(yaw)];
+    this.teleportPlayer(x + out * c + along * s, z - out * s + along * c, yaw - Math.sign(out) * (Math.PI / 2 - 0.3));
+    this.boarding = id;
+    return true;
   }
 
   /** The player's character visual (null headless). */
@@ -613,6 +636,11 @@ export class Game {
       this.camera.setFirstPerson(!this.camera.firstPerson, this.focus);
     const dead = this.freeRoam.active && !this.freeRoam.alive;
     const locked = this.movementLocks.size > 0 || dead;
+    if (this.boarding) {
+      const { state, promptTarget } = this.interaction;
+      if (state !== GameplayState.OnFoot || this.freeRoam.active) this.boarding = null;
+      else if (promptTarget === this.boarding) input.virtual.interactRequested = true;
+    }
     this.interaction.update(dt, input, locked);
     this.afterHours.update(dt, input);
     this.freeRoam.update(dt, input);

@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { capLight } from "@/lib/cap-light";
 import { GI_HEIGHT_GROWTH, GI_HEIGHT_SCALE, GI_LAYERS } from "@/lib/gi/grid";
 import { GI_SLICES } from "@/lib/gi/pack";
 import { READ_GLSL } from "@/lib/gi/read";
@@ -363,6 +364,8 @@ export function installAtmosphereShaders() {
   chunks.fog_fragment = FOG_FRAGMENT;
   chunks.lights_pars_begin = chunks.lights_pars_begin + LIGHTS_PARS_ADDITION + GI_PARS;
   chunks.lights_fragment_end = GI_APPLY + chunks.lights_fragment_end;
+  // Every built-in material ends here: no surface may outshine the sun and black out the picture.
+  chunks.opaque_fragment = `${capLight("outgoingLight")}\n${chunks.opaque_fragment}`;
 
   const begin = chunks.lights_fragment_begin;
   const start = begin.indexOf("#if ( NUM_DIR_LIGHTS > 0 ) && defined( RE_Direct )");
