@@ -20,6 +20,7 @@ import { bodyProfile, shellField } from "../src/game/vehicles/mustang/body";
 import { buildMustangGeometry, finish } from "../src/game/vehicles/mustang/geometry";
 import { finishesFor } from "../src/game/vehicles/mustang/materials";
 import { readModel } from "../src/game/vehicles/mustang/model";
+import { PLATE_MARKS } from "../src/game/vehicles/mustang/plateMarks";
 import { MUSTANG_SPEC, MUSTANGS } from "../src/game/vehicles/mustang/spec";
 import { frGame, step } from "./freeroam-helpers";
 
@@ -220,6 +221,26 @@ describe("the Mustang in the game", () => {
         expect(piece.runs.reduce((n, r) => n + r.count, 0)).toBe(corners);
         expect(finish(piece, finishesFor(trim)).color.count).toBe(corners);
       }
+  });
+});
+
+describe("the Mustangs' number plates", () => {
+  test("each car carries a mark of its own, and it fits the sheet it is drawn on", () => {
+    expect(MUSTANGS.white.mark).toBe("gengwu");
+    expect(MUSTANGS.black.mark).toBe("monad");
+    for (const mark of Object.values(PLATE_MARKS)) {
+      const strokes = mark.match(/M[^Z]*Z/g) ?? [];
+      expect(strokes.join("")).toBe(mark);
+      expect(strokes.length).toBeGreaterThan(4);
+      const at = [...mark.matchAll(/(-?[\d.]+) (-?[\d.]+)/g)].map((q) => [Number(q[1]), Number(q[2])]);
+      for (const [x, y] of at) expect(x >= 0 && x <= 100 && y >= 0 && y <= 200).toBe(true);
+    }
+  });
+
+  test("the model's own plate, which the studio shows, is cut rather than printed", async () => {
+    const studio = await readModel(await Bun.file("public/assets/vehicles/mustang-studio.glb").arrayBuffer());
+    const cut = studio.find((p) => p.material === "etch");
+    expect(cut?.position.length).toBeGreaterThan(300);
   });
 });
 

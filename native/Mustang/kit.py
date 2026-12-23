@@ -181,7 +181,7 @@ def surface(fn, uv, e=2e-4):
     return p, unit(np.cross(du, dv)), unit(du), unit(dv)
 
 
-def panel(fn, outline, rows, cols, out=1, holes=(), gap=0.0042, radius=0.0028, depth=0.016, step=None, scale=(1, 1), hem=True, points=None, along=None, skirt=False, into=None, bare=None):
+def panel(fn, outline, rows, cols, out=1, holes=(), gap=0.0036, radius=0.0028, depth=0.016, step=None, scale=(1, 1), hem=True, points=None, along=None, skirt=False, into=None, bare=None, clear=None, open_=()):
     """
     A sheet-metal panel on a surface `fn(u, v)`, trimmed to an outline in (u, v), with
     its edges rolled over and turned in, so the gap beside it is a real gap.
@@ -191,9 +191,11 @@ def panel(fn, outline, rows, cols, out=1, holes=(), gap=0.0042, radius=0.0028, d
     points: where to put points inside, instead of rows and cols.
     skirt: paint only the first few millimetres of the edge. The rest, which sees no light in
     a real shut line, comes back as `mesh.skirt` for a black material.
+    open_: numbers of the outlines (1 is the first hole) whose sides stay paint all the way, as they can be seen.
     into: the way the sides run back, if not straight in from each point of the edge.
     bare: says of points whether the edge there goes no further than its rounding.
     along: lines of points to follow (a crease, a flare); the grid keeps clear of them.
+    clear: says of (u, v) points whether the grid should leave their place to those lines.
     """
     sc = np.asarray(scale, float)
     # Halving the lines keeps every crease row, because those come in close pairs.
@@ -204,7 +206,10 @@ def panel(fn, outline, rows, cols, out=1, holes=(), gap=0.0042, radius=0.0028, d
         if area(q) < 0:
             q = q[::-1]
         loops.append(inset(q, (gap / 2 + radius) * (1 if k == 0 else -1)))
-    keep = (np.array([(u, v) for v in rows for u in cols], float) if points is None else np.asarray(points, float)) * sc
+    keep = (np.array([(u, v) for v in rows for u in cols], float) if points is None else np.asarray(points, float))
+    if clear is not None:
+        keep = keep[~clear(keep)]
+    keep = keep * sc
     if along is not None:
         from scipy.spatial import cKDTree
         lines = np.concatenate([np.asarray(q, float) for q in along]) * sc
@@ -257,16 +262,17 @@ def panel(fn, outline, rows, cols, out=1, holes=(), gap=0.0042, radius=0.0028, d
             if bare is not None:
                 parts.append(rings(rings_p, rings_n))
                 stop = bare(b)
-                a0, a1 = rings_p[-1], rings_p[-1] + back * (0.0015 if skirt else depth)
+                a0, a1 = rings_p[-1], rings_p[-1] + back * (0.0030 if skirt else depth)
                 walls = [parts, skirts] if skirt else [parts]
                 for w, (g, h) in zip(walls, [(a0, a1), (a1, a1 + back * depth)]):
                     m = rings([g, h], [rings_n[-1]] * 2)
                     w.append(Mesh(m.p, m.n, m.f[~stop[m.f % len(q)].any(1)]))
                 continue
-            rings_p.append(rings_p[-1] + back * (0.0015 if skirt else depth))
+            dark = skirt and k not in open_
+            rings_p.append(rings_p[-1] + back * (0.0030 if dark else depth))
             rings_n.append(rings_n[-1])
             parts.append(rings(rings_p, rings_n))
-            if skirt:
+            if dark:
                 skirts.append(rings([rings_p[-1], rings_p[-1] + back * depth], [rings_n[-1]] * 2))
     m = merge(parts)
     m.skirt = merge(skirts) if skirts else None
@@ -295,6 +301,46 @@ def grid(fn, us, vs, out=1):
             a = j * w + i
             f += [(a, a + 1, a + w + 1), (a, a + w + 1, a + w)]
     return Mesh(p, n * out, f).fixed()
+
+
+def melt(a, b, k):
+    """The nearer of two distances, with the join between them filled to a radius of about k."""
+    h = np.maximum(k - np.abs(a - b), 0) / k
+    return np.minimum(a, b) - h * h * k / 4
+
+
+def blob(fn, lo, hi, step):
+    """The surface where fn(points) crosses zero (negative inside), as one smooth moulding."""
+    lo, hi = np.asarray(lo, float), np.asarray(hi, float)
+    size = np.ceil((hi - lo) / step).astype(int) + 1
+    at = lambda i: lo + np.asarray(i, float) * step
+    g = np.stack(np.meshgrid(*[np.arange(k) for k in size], indexing="ij"), -1)
+    d = fn(at(g.reshape(-1, 3))).reshape(size)
+    inside = d < 0
+    # One point in every cell the surface passes through, joined across every edge it cuts.
+    count = sum(inside[i : size[0] - 1 + i, j : size[1] - 1 + j, k : size[2] - 1 + k].astype(int) for i in (0, 1) for j in (0, 1) for k in (0, 1))
+    cells = np.argwhere((count > 0) & (count < 8))
+    index = np.full(size, -1)
+    index[tuple(cells.T)] = np.arange(len(cells))
+    p = at(cells + 0.5)
+    e = step * 0.05
+
+    def slope(q):
+        return np.stack([fn(q + np.eye(3)[k] * e) - fn(q - np.eye(3)[k] * e) for k in range(3)], -1) / (2 * e)
+
+    for _ in range(6):
+        s = slope(p)
+        p = p - (fn(p) / np.maximum((s * s).sum(-1), 1e-9))[:, None] * s
+    f = []
+    for a in range(3):
+        b, c = (a + 1) % 3, (a + 2) % 3
+        one = np.eye(3, dtype=int)
+        cut = np.argwhere(np.diff(inside, axis=a))
+        cut = cut[(cut[:, b] > 0) & (cut[:, c] > 0)]
+        q = [index[tuple((cut - one[b] * i - one[c] * j).T)] for i, j in ((0, 0), (1, 0), (1, 1), (0, 1))]
+        f += [np.stack([q[0], q[1], q[2]], -1), np.stack([q[0], q[2], q[3]], -1)]
+    f = np.concatenate(f)
+    return Mesh(p, unit(slope(p)), f[(f >= 0).all(1)]).fixed()
 
 
 def arc_steps(n):

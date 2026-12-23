@@ -131,10 +131,24 @@ def _section(x, v):
     return np.where((v > 0)[..., None], over, low)
 
 
+#: The line pressed into the side from the tail lamp to the front wheel, just under the belt. Four
+#: photographs, unrolled on to this surface, put it at the same heights to within a few millimetres.
+line_y = spline([(-2.05, 0.959), (-1.90, 0.955), (-1.60, 0.946), (-1.20, 0.9245), (-0.65, 0.8925), (0.0, 0.8640), (0.40, 0.8440), (0.70, 0.8285), (0.90, 0.8185), (1.20, 0.8030), (1.45, 0.7800), (1.60, 0.7610), (1.80, 0.7300)])
+
+
+def _pressed(x, y):
+    """How far the shoulder stands out over that line."""
+    h = y - line_y(x)
+    ends = smooth((x + 2.03) / 0.22) * smooth((1.68 - x) / 0.42)
+    return 0.0032 * ends * smooth((h + 0.0035) / 0.0075) * np.exp(-np.maximum(h, 0) / 0.034)
+
+
 def side(x, v, s=1):
     """Point on the body side. v runs up: metres below the shoulder (-), then 0 to SHOULDER over it."""
     x, v = np.broadcast_arrays(np.asarray(x, float), np.asarray(v, float))
-    return _section(x, v) * np.array([1, 1, s])
+    p = _section(x, v)
+    out = _pressed(x, p[..., 1])
+    return (p + np.stack([0 * x, 0.35 * out, out], -1)) * np.array([1, 1, s])
 
 
 def side_v(x, y):
@@ -190,6 +204,10 @@ def deck(s, t, sg=1):
     return np.stack([e[..., 0] + (m[..., 0] - e[..., 0]) * f, e[..., 1] + (m[..., 1] - e[..., 1]) * f, sg * t * e[..., 2]], -1)
 
 
+#: The headlamp's outline: (metres round the face from the middle of the car, height), read off two photographs.
+HEADLAMP = [(0.3130, 0.5985), (0.3140, 0.6055), (0.3180, 0.6130), (0.3250, 0.6220), (0.3455, 0.6470), (0.3790, 0.6705), (0.4180, 0.6875), (0.4560, 0.6975), (0.5120, 0.7065), (0.5780, 0.7120), (0.6400, 0.7120), (0.7300, 0.7090), (0.8450, 0.7015), (0.9110, 0.6910), (0.9460, 0.6800), (0.9620, 0.6710), (0.9740, 0.6550), (0.9740, 0.6250), (0.9660, 0.6040), (0.9540, 0.5935), (0.9250, 0.5910), (0.8600, 0.5880), (0.8080, 0.5850), (0.7480, 0.5810), (0.6840, 0.5795), (0.6200, 0.5795), (0.5600, 0.5805), (0.4450, 0.5810), (0.3450, 0.5835), (0.3300, 0.5852), (0.3215, 0.5876), (0.3158, 0.5922)]
+
+
 # -- Bumpers: a profile carried round a plan line ----------------------------------
 # Plan of the outermost line of each bumper, from the centre to the wheel arch.
 # Half the car: x against z, by distance along the line.
@@ -213,11 +231,81 @@ def round_plan(plan, u, s=1):
 # and along its sides. All start above what shows and end in the lip under the car.
 _front_mid = path([(-0.128, 0.720), (-0.114, 0.690), (-0.098, 0.655), (-0.080, 0.620), (-0.064, 0.590), (-0.049, 0.563), (-0.033, 0.540), (-0.018, 0.522), (-0.007, 0.507), (-0.001, 0.490), (0.0, 0.468), (-0.002, 0.440), (-0.007, 0.412), (-0.014, 0.385), (-0.022, 0.355), (-0.031, 0.322), (-0.041, 0.296), (-0.056, 0.273), (-0.080, 0.255), (-0.115, 0.246), (-0.160, 0.243)])
 _front_end = path([(-0.040, 0.720), (-0.024, 0.690), (-0.012, 0.655), (-0.0045, 0.620), (-0.001, 0.590), (0.0, 0.563), (0.0, 0.540), (0.0, 0.522), (0.0, 0.507), (0.0, 0.490), (0.0, 0.468), (-0.001, 0.440), (-0.003, 0.412), (-0.005, 0.385), (-0.008, 0.355), (-0.012, 0.322), (-0.016, 0.296), (-0.024, 0.273), (-0.038, 0.254), (-0.060, 0.244), (-0.100, 0.241)])
-_rear_mid = path([(-0.160, 0.7330), (-0.115, 0.7315), (-0.080, 0.7265), (-0.056, 0.7150), (-0.0405, 0.6960), (-0.030, 0.674), (-0.0185, 0.648), (-0.0075, 0.622), (-0.001, 0.600), (0.0, 0.580), (-0.0025, 0.556), (-0.007, 0.531), (-0.011, 0.507), (-0.0115, 0.484), (-0.0085, 0.462), (-0.0055, 0.440), (-0.006, 0.420), (-0.0105, 0.402), (-0.020, 0.382), (-0.037, 0.361), (-0.065, 0.342), (-0.105, 0.330), (-0.160, 0.326)])
+_rear_mid = path([(-0.160, 0.7150), (-0.115, 0.7148), (-0.080, 0.7136), (-0.0610, 0.7105), (-0.0515, 0.7058), (-0.0465, 0.7000), (-0.0425, 0.6930), (-0.0375, 0.6850), (-0.0305, 0.6720), (-0.0180, 0.6480), (-0.0085, 0.6280), (-0.0030, 0.6130), (-0.0005, 0.598), (0.0, 0.580), (-0.0025, 0.556), (-0.007, 0.531), (-0.011, 0.507), (-0.0115, 0.484), (-0.0085, 0.462), (-0.0055, 0.440), (-0.006, 0.420), (-0.0105, 0.402), (-0.020, 0.382), (-0.037, 0.361), (-0.065, 0.342), (-0.105, 0.330), (-0.160, 0.326)])
 _rear_end = path([(-0.064, 0.7600), (-0.046, 0.7420), (-0.033, 0.7220), (-0.022, 0.7020), (-0.013, 0.6820), (-0.007, 0.662), (-0.003, 0.642), (-0.001, 0.620), (0.0, 0.600), (0.0, 0.580), (-0.0015, 0.556), (-0.004, 0.531), (-0.007, 0.507), (-0.0085, 0.484), (-0.009, 0.462), (-0.009, 0.440), (-0.010, 0.420), (-0.0125, 0.402), (-0.0165, 0.382), (-0.022, 0.361), (-0.030, 0.340), (-0.045, 0.316), (-0.070, 0.300)])
 
 
-def bumper(front, s=1):
+_u = np.linspace(0, 1, 1500)
+#: The front cover's upper pad ends in a ledge that stands out over the band below it. Its height, by
+#: distance along the plan line, was read off a photograph from the front corner.
+ledge_y = spline([(float(np.interp(z, front_plan(_u)[:, 1], _u)), y) for z, y in ((0.0, 0.5000), (0.342, 0.5005), (0.557, 0.4980), (0.709, 0.4955), (0.788, 0.5030), (0.838, 0.5160), (0.873, 0.5290))])
+
+
+def _ledge(u, y, z):
+    """How far the front cover stands in from its profile, under the ledge (and out, just over it)."""
+    h = ledge_y(np.minimum(u, 0.93)) - y
+    under = 0.0100 * smooth((h + 0.0022) / 0.0046) * (1 - 0.92 * smooth((h - 0.030) / 0.095))
+    # The flat pad for a front plate.
+    pad = 0.0042 * smooth((0.140 - np.abs(z)) / 0.007) * smooth((h - 0.004) / 0.008) * smooth((y - 0.386) / 0.010)
+    over = 0.0030 * np.exp(-(((h + 0.012) / 0.017) ** 2))
+    return (under - pad) * (1 - 0.35 * smooth((u - 0.80) / 0.15)) - over
+
+
+def _hollow():
+    """
+    Round the headlamp the cover sinks from a soft fold back to the edge of the glass. Returns that
+    edge, as (distance along the cover, height), and how far in the cover has to go at each point of it.
+    """
+    q = path(HEADLAMP + HEADLAMP[:1])(np.linspace(0, 1, 300))
+    k = next(i for i, p in enumerate(q) if p[0] > 0.405)
+    e = next(i for i, p in enumerate(q) if p[0] > 0.90 and p[1] < 0.5935)
+    q = np.r_[q[k::-1], q[: e - 1 : -1]]
+    glass = nose(q[:, 0] / nose_plan.length, q[:, 1])
+    at, depth = [], []
+    for g in glass:
+        u, v = bumper_uv(True, float(g[2]), float(g[1]), whole=False)
+        b = bumper(True, whole=False)(u, v)
+        n = round_plan(front_plan, np.array(u))[1]
+        at.append((u * front_plan.length, g[1]))
+        depth.append((b - g)[[0, 2]] @ n - 0.0010)
+    return np.array(at), np.array(depth)
+
+
+def _sink(u, y, z):
+    """How far in the cover goes at a place on it."""
+    global _HOLLOW
+    if _HOLLOW is None:
+        at, depth = _hollow()
+        keep = np.linspace(0, len(at) - 1, 40).round().astype(int)
+        _HOLLOW = at[keep], depth[keep]
+    at, depth = _HOLLOW
+    q = np.stack([u * front_plan.length, y], -1).reshape(-1, 2)
+    far = np.full(len(q), np.inf)
+    deep = np.zeros(len(q))
+    # Most of the cover is nowhere near.
+    near = ((q > at.min(0) - 0.11) & (q < at.max(0) + 0.11)).all(1)
+    if near.any():
+        p = q[near][:, None]
+        a, b = at[:-1], at[1:] - at[:-1]
+        k = np.clip(((p - a) * b).sum(-1) / (b * b).sum(-1), 0, 1)
+        d = ((p - a - k[..., None] * b) ** 2).sum(-1)
+        w = 1 / (d + 4e-5) ** 2
+        deep[near] = ((depth[:-1] + (depth[1:] - depth[:-1]) * k) * w).sum(-1) / w.sum(-1)
+        far[near] = np.sqrt(d.min(-1))
+    t = np.minimum(far.reshape(u.shape) / (0.034 + 0.010 * smooth((0.36 - z) / 0.05)), 5)
+    return deep.reshape(u.shape) * 0.055 * np.log1p(np.exp((1 - t) / 0.055))
+
+
+_HOLLOW = None
+#: Height of the crease along the top of the rear cover.
+REAR_CREASE = 0.6880
+
+
+#: What each cover's top edge still has to go in to lie flush with the panel over it, by x.
+_flush = {True: spline([(1.45, 0.0), (1.63, 0.0010), (1.70, 0.0006), (1.80, 0.0030), (1.90, 0.0050), (1.95, 0.0031), (2.00, 0.0), (2.60, 0.0)]), False: spline([(-2.60, 0.0), (-1.84, 0.0), (-1.80, 0.0026), (-1.74, 0.0088), (-1.65, 0.0096), (-1.53, 0.0024), (-1.40, 0.0)])}
+
+
+def bumper(front, s=1, whole=True):
     """Surface of a bumper cover: u along the plan line from the middle, v down the profile."""
     plan, mid, end = (front_plan, _front_mid, _front_end) if front else (rear_plan, _rear_mid, _rear_end)
     sg = 1 if front else -1
@@ -230,15 +318,28 @@ def bumper(front, s=1):
         q = mid(v) * (1 - w) + end(v) * w
         # The top edge tucks in to meet the wing and the quarter panel.
         tuck = 0.0135 * smooth((x - 1.66) / 0.20) * smooth((q[..., 1] - (0.535 if front else 0.60)) / 0.06)
+        own = x > 1.45
+        tuck = tuck + np.where(own, _flush[front](p[..., 0]), 0) * smooth((q[..., 1] - (0.545 if front else 0.605)) / 0.045)
+        if front:
+            step = _ledge(np.abs(u), q[..., 1], p[..., 1])
+            if whole:
+                step = step + _sink(np.abs(u), q[..., 1], p[..., 1])
+            q = q - np.stack([step, 0 * step], -1)
+        else:
+            # A crease under the top edge, over which the cover stands a little proud. The edge dips for the plate's panel.
+            y = q[..., 1]
+            out = 0.0024 * smooth((y - REAR_CREASE + 0.0011) / 0.0022)
+            dip = 0.0066 * smooth((0.2030 - np.abs(p[..., 1])) / 0.014) * smooth((y - 0.7000) / 0.0145)
+            q = q + np.stack([out, -dip], -1)
         z = p[..., 1] + n[..., 1] * (q[..., 0] - tuck)
         return np.stack([p[..., 0] + n[..., 0] * q[..., 0], q[..., 1], np.where(u < 0, -z, z) * s], -1)
 
     return fn
 
 
-def bumper_uv(front, z, y):
+def bumper_uv(front, z, y, whole=True):
     """Where on a bumper cover a given z and height lie."""
-    fn, plan = bumper(front), front_plan if front else rear_plan
+    fn, plan = bumper(front, whole=whole), front_plan if front else rear_plan
     u = np.interp(abs(z), plan(np.linspace(0, 1, 900))[:, 1], np.linspace(0, 1, 900)) if z else 0.0
     vs = np.linspace(0, 1, 500)
     v = 0.5
@@ -246,7 +347,9 @@ def bumper_uv(front, z, y):
         q = fn(np.full(500, u), vs)
         v = float(np.interp(-y, -q[:, 1], vs))
         at = float(np.interp(v, vs, q[:, 2]))
-        u = float(np.clip(u + (abs(z) - at) / plan.length, 0, 1))
+        was, u = u, float(np.clip(u + (abs(z) - at) / plan.length, 0, 1))
+        if abs(u - was) < 2e-7:
+            break
     return (u if z >= 0 else -u), v
 
 
@@ -303,7 +406,35 @@ def at_x(face, x, y, lo, hi):
 
 
 # -- Soft top ----------------------------------------------------------------------------
-roof_mid = spline([(0.205, 1.340), (0.10, 1.363), (-0.03, 1.376), (-0.18, 1.3925), (-0.40, 1.3835), (-0.61, 1.4020), (-0.82, 1.3720), (-0.96, 1.3560), (-1.04, 1.3440), (-1.08, 1.3260), (-1.13, 1.2930), (-1.22, 1.2400), (-1.32, 1.1880), (-1.42, 1.1440), (-1.52, 1.1130), (-1.60, 1.0940), (-1.672, 1.0830), (-1.74, 1.076)])
+#: Its three bows: where each one crosses the car.
+BOWS = (-0.165, -0.625, -1.045)
+
+
+def _stretched():
+    """The middle line of cloth pulled tight: a crisp ridge at each bow, hanging a little in between."""
+    ends = [(0.205, 1.340), (0.110, 1.3625), (BOWS[0], 1.3965), (BOWS[1], 1.4010), (BOWS[2], 1.3425)]
+    hang = [0.0010, 0.0060, 0.0100, 0.0095]
+    x = np.arange(0.205, -1.045, -0.002)
+    y = np.interp(-x, [-q[0] for q in ends], [q[1] for q in ends])
+    for (a, _), (b, _), h in zip(ends, ends[1:], hang):
+        t = np.clip((x - a) / (b - a), 0, 1)
+        y -= 4 * h * t * (1 - t)
+    # Over the last bow it turns down the back window to the belt.
+    back = spline([(-1.00, 1.3462), (-1.045, 1.3425), (-1.085, 1.3290), (-1.13, 1.3035), (-1.22, 1.2475), (-1.32, 1.1925), (-1.42, 1.1455), (-1.52, 1.1130), (-1.60, 1.0940), (-1.672, 1.0830), (-1.74, 1.076)])
+    x = np.r_[x, np.arange(-1.045, -1.745, -0.002)]
+    y = np.r_[y, back(x[len(y) :])]
+    x = np.r_[np.arange(0.305, 0.206, -0.002), x]
+    y = np.r_[1.340 - (x[: len(x) - len(y)] - 0.205) * 0.24, y]
+    # The bows are rails about as thick as a thumb, so the ridges are that round.
+    k = np.exp(-0.5 * (np.arange(-20, 21) * 0.002 / 0.0085) ** 2)
+    y = np.convolve(np.pad(y, 20, mode="edge"), k / k.sum(), "valid")
+    keep = slice(4, None, 5)
+    return spline(list(zip(x[keep], y[keep])))
+
+
+roof_mid = _stretched()
+#: The same line without the bows, for the part of the cloth that hangs below the shoulders.
+_roof_calm = spline([(0.205, 1.340), (0.05, 1.369), (-0.165, 1.386), (-0.40, 1.3930), (-0.625, 1.3895), (-0.85, 1.3700), (-1.045, 1.3390), (-1.13, 1.3010), (-1.22, 1.2475), (-1.32, 1.1925), (-1.42, 1.1455), (-1.52, 1.1130), (-1.60, 1.0940), (-1.672, 1.0830), (-1.74, 1.076)])
 #: The top of the black moulding it meets, running round the back of the car.
 belt_y = spline([(-1.80, 1.084), (-1.672, 1.0830), (-1.64, 1.0790), (-1.59, 1.0720), (-1.544, 1.0630), (-1.463, 1.0470), (-1.37, 1.0330), (-1.26, 1.0215), (-1.14, 1.0120), (-0.90, 0.9900), (-0.63, 0.969), (0.0, 0.930), (0.65, 0.915)])
 belt_z = spline([(-1.672, 0.0), (-1.669, 0.10), (-1.655, 0.205), (-1.627, 0.32), (-1.590, 0.435), (-1.544, 0.548), (-1.500, 0.625), (-1.450, 0.682), (-1.37, 0.732), (-1.26, 0.768), (-1.14, 0.7865), (-0.90, 0.797), (-0.63, 0.799), (0.0, 0.798), (0.65, 0.796)])
@@ -322,7 +453,10 @@ def roof(x, w, s=1):
     q = _shape(a) * (1 - k) + _shape_rear(a) * k
     f = smooth((x + 0.16) / 0.30)[..., None]
     q = q * (1 - f) + _shape_front(a) * f
-    c, b, z = roof_mid(x), belt_y(x), np.maximum(belt_z(x), 0)
+    b, z = belt_y(x), np.maximum(belt_z(x), 0)
+    # The bows end at the shoulders.
+    top = smooth((q[..., 1] - 0.62) / 0.30)
+    c = _roof_calm(x) * (1 - top) + roof_mid(x) * top
     y = b + (c - b) * q[..., 1]
     # Narrower towards the windscreen.
     pinch = 1 - 0.042 * smooth((x + 0.25) / 0.45) * smooth((0.98 - a) / 0.3)

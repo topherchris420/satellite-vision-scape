@@ -1,5 +1,6 @@
 import type { VehicleSpec, VehicleVariant } from "../VehicleSpec";
 import { DOOR, DRIVER_EYE, STEERING, WHEEL } from "./body";
+import type { PlateMark } from "./plateMarks";
 
 /**
  * The Mustang as the rest of the game needs to know it. Its handling comes from the
@@ -80,6 +81,8 @@ const RED = [0.36, 0.014, 0.018] as const;
 
 export interface MustangVariant extends VehicleVariant {
   trim: MustangTrim;
+  /** What is etched into its number plate, between the letters and the digits. */
+  mark: PlateMark;
 }
 
 export const MUSTANGS: Record<"white" | "black", MustangVariant> = {
@@ -90,6 +93,7 @@ export const MUSTANGS: Record<"white" | "black", MustangVariant> = {
     canvas: "#e6e5e1",
     rear: "open",
     trim: { paint: [0.8, 0.805, 0.79], leather: RED, roof: [0.7, 0.695, 0.67] },
+    mark: "gengwu",
   },
   /** The same car under a black top. */
   black: {
@@ -98,5 +102,6 @@ export const MUSTANGS: Record<"white" | "black", MustangVariant> = {
     canvas: "#1a1a1b",
     rear: "open",
     trim: { paint: [0.8, 0.805, 0.79], leather: RED, roof: [0.018, 0.018, 0.02] },
+    mark: "monad",
   },
 };

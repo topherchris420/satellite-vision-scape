@@ -10,6 +10,7 @@ import { buildMustangGeometry, finish, toBody, type MustangGeometry, type Mustan
 import { finishesFor, glassMaterial, lampMaterial, paintMaterial, partMesh, solidMaterial } from "./materials";
 import { loadModel } from "./model";
 import { MustangPhysics } from "./MustangPhysics";
+import { PLATE_MARKS } from "./plateMarks";
 import { BODY_NODES } from "./SoftCar";
 import type { MustangVariant } from "./spec";
 
@@ -136,9 +137,9 @@ export class MustangVisual implements VehicleModel {
     for (const n of this.needles) n.castShadow = false;
     const plate = new THREE.Mesh(
       lib.sharedGeometry("mustang-plate", () => new THREE.PlaneGeometry(0.3, 0.148)),
-      lib.plate(`PNY ${this.variant.callsign.replace(/\D/g, "").padStart(3, "0")}`),
+      lib.etchedPlate("PNY", this.variant.callsign.replace(/\D/g, "").padStart(3, "0"), PLATE_MARKS[this.variant.mark]),
     );
-    plate.position.set(0, 0.7985, -2.1385);
+    plate.position.set(0, 0.7985, -2.1388);
     plate.rotation.y = Math.PI;
     this.root.add(plate);
   }

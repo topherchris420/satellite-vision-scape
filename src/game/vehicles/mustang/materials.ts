@@ -19,7 +19,8 @@ export function finishesFor(trim: MustangTrim): Finishes {
     chrome: f([0.86, 0.87, 0.88], 0.07, 1),
     badge: f([0.012, 0.035, 0.22], 0.2),
     tail_red: f([0.55, 0.02, 0.02], 0.25),
-    plate: f([0.62, 0.7, 0.78], 0.4),
+    plate: f([0.74, 0.735, 0.7], 0.4),
+    etch: f([0.56, 0.555, 0.525], 0.55),
     mirror: f([0.9, 0.91, 0.92], 0.015, 1),
     // Wheels.
     alloy: f([0.7, 0.71, 0.73], 0.27, 0.92, DETAIL.brushed),

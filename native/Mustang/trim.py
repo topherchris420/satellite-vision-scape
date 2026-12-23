@@ -7,6 +7,7 @@ from kit import *
 L = np.linspace
 BODY, LEFT, RIGHT = -1, 7, 8
 BOLD = "/usr/share/fonts/opentype/inter/InterDisplay-Bold.otf"
+WIDE = "/usr/share/fonts/opentype/inter/Inter-SemiBold.otf"
 
 
 def shift(c, i, d):
@@ -184,12 +185,20 @@ def belt():
     """The black mouldings: one along each door, one round the base of the roof."""
     out = []
     prof = [(0.0055, -0.010), (0.0085, -0.004), (0.0080, 0.005), (0.0035, 0.0135), (-0.004, 0.0170), (-0.013, 0.0165), (-0.020, 0.011), (-0.022, 0.0), (-0.022, -0.030), (-0.002, -0.030)]
-    x = L(0.700, -0.628, arc_steps(34))
+    x = L(0.664, -0.628, arc_steps(34))
     p = np.stack([x, S.gap_y(x), S.gap_z(x)], -1)
     d = np.gradient(p, axis=0)
     a = unit(np.stack([-d[:, 2], 0 * x, d[:, 0]], -1))
     a *= np.sign(a[:, 2:])
     m = sweep(p, prof, shut=True, frames=(a, np.tile([0, 1.0, 0], (len(x), 1))))
+
+    def thin(q):
+        """Under the mirror it is only the thin lip of its seal."""
+        k = 1 - 0.72 * S.smooth((q[:, 0] - 0.36) / 0.10)
+        y, z = S.gap_y(q[:, 0]), S.gap_z(q[:, 0])
+        return np.stack([q[:, 0], np.where(q[:, 1] > y, y + (q[:, 1] - y) * k, q[:, 1]), np.where(q[:, 2] > z, z + (q[:, 2] - z) * k, q[:, 2])], -1)
+
+    m = m.map(thin)
     out += [("rubber", RIGHT, m), ("rubber", LEFT, m.mirror())]
     # Along both quarters and across behind the window, in one piece.
     x = np.r_[L(-0.636, -1.32, arc_steps(22)), L(-1.35, -1.56, arc_steps(22))]
@@ -244,6 +253,10 @@ ARCHED = [(-0.600, 1.2680), (-0.673, 1.2520), (-0.730, 1.2270), (-0.781, 1.1940)
 PANE = [(-1.112, 0.0), (-1.115, 0.150), (-1.121, 0.280), (-1.131, 0.380), (-1.147, 0.450), (-1.178, 0.498), (-1.225, 0.526), (-1.290, 0.542), (-1.360, 0.5490), (-1.428, 0.5530), (-1.4400, 0.5440), (-1.453, 0.480), (-1.464, 0.390), (-1.472, 0.270), (-1.477, 0.140), (-1.478, 0.0)]
 
 
+#: Where the last bow ends at the shoulder, (x, w).
+KNUCKLE = (-1.060, 0.405)
+
+
 def on_roof(pts, by="z"):
     """(x, w) on the cloth from (x, z) or (x, height)."""
     f = S.roof_w if by == "z" else S.roof_at
@@ -259,12 +272,19 @@ def cloth(out=0.0):
         n = unit(np.cross(S.roof(x + e, w) - S.roof(x - e, w), S.roof(x, w + e) - S.roof(x, w - e)))
         n = n * np.where((n * np.stack([0 * x, np.ones_like(x), 0.6 * np.sign(w)], -1)).sum(-1, keepdims=True) < 0, -1, 1)
         a = np.abs(w)
-        # Drawn in between the bows, and in soft folds where the back corner is pulled down to the belt.
-        sag = -0.0045 * np.sin(np.clip((x + 0.18) / -0.43, 0, 1) * np.pi) ** 2 - 0.0035 * np.sin(np.clip((x + 0.61) / -0.42, 0, 1) * np.pi) ** 2
-        sag = sag * S.smooth((0.62 - a) / 0.25)
-        corner = np.exp(-(((x + 1.13) / 0.20) ** 2)) * S.smooth((a - 0.50) / 0.18) * S.smooth((1.0 - a) / 0.22)
-        fold = corner * (0.0022 * np.sin(62 * (x + 0.62 * a)) + 0.0012 * np.sin(97 * (x + 0.30 * a) + 1.3))
-        return p + n * (out + sag + fold)[..., None]
+        # Behind the second bow the shoulder is drawn hollow, up to a knuckle where the last bow ends;
+        # from that a soft crease runs down to the belt.
+        t = np.clip((x - S.BOWS[1]) / (KNUCKLE[0] - S.BOWS[1]), 0, 1)
+        hollow = -0.0085 * np.sin(np.pi * t) ** 1.5 * np.exp(-(((a - 0.420) / 0.085) ** 2))
+        hollow -= 0.0035 * np.sin(np.pi * np.clip((x - S.BOWS[0]) / (S.BOWS[1] - S.BOWS[0]), 0, 1)) ** 1.5 * np.exp(-(((a - 0.430) / 0.075) ** 2))
+        low = np.clip((a - KNUCKLE[1]) / 0.55, 0, 1)
+        line = KNUCKLE[0] - 0.060 * low
+        knuckle = 0.0095 * np.exp(-(((x - KNUCKLE[0]) / 0.060) ** 2) - ((a - KNUCKLE[1]) / 0.060) ** 2)
+        crease = 0.0070 * np.exp(-(((x - line) / (0.032 + 0.080 * low)) ** 2)) * S.smooth((a - KNUCKLE[1]) / 0.06) * (1 - low) ** 0.8
+        # One faint pull runs forward from the knuckle towards the quarter window.
+        far = np.clip((x - KNUCKLE[0] - 0.02) / 0.17, 0, 1)
+        pull = -0.0030 * np.exp(-(((a - 0.440 - 0.30 * far) / 0.022) ** 2)) * np.sin(np.pi * far) ** 1.2
+        return p + n * (out + hollow + knuckle + crease + pull)[..., None]
     return fn
 
 
@@ -306,7 +326,9 @@ def soft_top():
     pane = on_roof(B.curve(PANE[:10], 40) + B.curve(PANE[10:], 26))
     pane = pane + [(x, -w) for x, w in pane[::-1][1:-1]]
     ws = np.unique(np.r_[L(-0.55, 0.55, 25), L(0.57, 0.985, 26), -L(0.57, 0.985, 26)])
-    xs = np.r_[np.arange(0.18, -1.05, -0.028), np.arange(-1.05, -1.60, -0.018), np.arange(-1.605, -1.655, -0.009)]
+    near = [b + d for b in S.BOWS[:2] for d in (-0.036, -0.024, -0.015, -0.008, 0.0, 0.008, 0.015, 0.024, 0.036)]
+    xs = np.r_[np.arange(0.18, -0.96, -0.028), np.arange(-0.965, -1.60, -0.018), np.arange(-1.605, -1.655, -0.009)]
+    xs = np.sort(np.r_[near, [x for x in xs if min(abs(x - b) for b in S.BOWS[:2]) > 0.046]])[::-1]
     up = 1 if surface(cloth(), np.array([[-0.4, 0.2]]))[1][0][1] > 0 else -1
     add("vinyl", panel(cloth(), whole, ws, xs, up, holes=[pane], gap=0.0, radius=0.0045, depth=0.006, step=0.013))
     # The lining, dark, a finger's breadth inside.
@@ -326,9 +348,13 @@ def soft_top():
         q = np.array(B.curve(pts, arc_steps(60)))
         add("vinyl", sweep(cloth(lift)(q[:, 0], q[:, 1]), circle(r, 6), shut=True, up=(0.02, 1, 0.01)).both())
 
-    # Welded seams: along the shoulders to the window's corners, on down beside it, and across the header.
-    seam(on_roof([(0.078, 0.470), (-0.10, 0.485), (-0.40, 0.490), (-0.70, 0.492), (-0.94, 0.494), (-1.05, 0.497), (-1.150, 0.500)]))
-    seam(on_roof([(-1.042, 0.497), (-1.046, 0.35), (-1.047, 0.18), (-1.047, 0.0)]), 0.0013)
+    # Welded seams: along the shoulders to the knuckles, from there to the window, and a flat strip over each bow.
+    seam([(0.078, 0.410), (-0.05, 0.416), (S.BOWS[0], 0.412), (-0.28, 0.419), (-0.40, 0.422), (-0.52, 0.416), (S.BOWS[1], 0.402), (-0.72, 0.413), (-0.84, 0.424), (-0.95, 0.421), (-1.020, 0.411), KNUCKLE])
+    seam([KNUCKLE, (-1.066, 0.385), (-1.068, 0.340), (-1.066, 0.260), (-1.064, 0.130), (-1.064, 0.0)], 0.0013)
+    for x, end in ((S.BOWS[0], 0.475), (S.BOWS[1], 0.455)):
+        q = L(-end, end, arc_steps(70))
+        xx = np.full_like(q, x) - 0.040 * S.smooth((np.abs(q) - 0.26) / 0.20)
+        add("vinyl", sweep(cloth(0.0002)(xx, q), rounded([(-0.0085, -0.0010), (0.0085, -0.0010), (0.0078, 0.0011), (-0.0078, 0.0011)], 0.0005, 2), shut=True, up=(0.02, 1, 0.01)))
     # A second skin round the window, as the pane is sewn into its own frame of cloth.
     rim2 = inset(dense(np.array(pane), 0.02), -0.0085)
     k = np.argmin(rim2[:, 0])
@@ -358,64 +384,60 @@ def soft_top():
     c = q.mean(0)
     add("glass", glazing(f(q[:, 0], q[:, 1]), np.concatenate([f(*(c + (q - c) * k).T) for k in (0.7, 0.35)]), 2, [(i, j) for i in range(3) for j in range(4) if i + j <= 3]).both())
     # The first bow and the header rail, seen from inside.
-    for x, r in ((-0.18, 0.011), (-0.61, 0.013), (-1.03, 0.013)):
+    for x, r in zip(S.BOWS, (0.011, 0.013, 0.013)):
         q = L(-0.60, 0.60, arc_steps(30))
         add("black", sweep(cloth(-0.034)(np.full_like(q, x), q), rounded([(-r * 1.3, -r * 0.5), (r * 1.3, -r * 0.5), (r * 1.3, r * 0.5), (-r * 1.3, r * 0.5)], 0.003, 2), shut=True, up=(0, 1, 0.01)))
     return out
 
 
+def _pod(p):
+    """Door mirror housing: a flattened dome behind the glass that runs down into a broad foot on the door."""
+    x, y, z = p.T
+
+    def egg(c, r, k=2.0):
+        q = np.abs(np.stack([(x - c[0]) / r[0], (y - c[1]) / r[1], (z - c[2]) / r[2]], -1))
+        m = np.maximum((q**k).sum(-1), 1e-9) ** (1 / k)
+        # Close to a true distance near the surface.
+        g = np.linalg.norm(q ** (k - 1) / np.array(r) / m[:, None] ** (k - 1), axis=-1)
+        return (m - 1) / np.maximum(g, 1e-6)
+
+    # The outer end droops a little.
+    y = y + 0.10 * np.maximum(z - 0.90, 0)
+    dome = egg((0.358, 0.968, 0.900), (0.084, 0.0635, 0.0890), 2.25)
+    # Inboard it narrows to a fin that lies along the plate and thins out towards its front corner.
+    face = np.interp(p[:, 1], [0.904, 0.98, 1.075], [0.792, 0.760, 0.718])
+    fin = egg((0.430, 0.9270, 0.768), (0.190, 0.0385, 0.0430), 2.0)
+    neck = egg((0.406, 0.9370, 0.822), (0.060, 0.0400, 0.0620), 2.2)
+    d = melt(melt(fin, neck, 0.055), dome, 0.055)
+    # The plate that fills the corner of the window, up along the pillar.
+    flat = p[:, :2]
+    edge = distance(flat, PLATE) * np.where(within(flat, PLATE), -1, 1)
+    plate = -melt(-edge, -np.maximum(z - face, face - 0.014 - z), 0.006)
+    d = melt(d, plate, 0.026)
+    # Flat underneath, where it stands on the door, and cut square for the glass with a rounded rim.
+    d = -melt(-d, p[:, 1] - 0.8985, 0.004)
+    return -melt(-d, x - 0.3370, 0.016)
+
+
+PLATE = np.array([(0.362, 0.890), (0.675, 0.890), (0.557, 0.981), (0.404, 1.065), (0.369, 1.070)])
+
+
 def mirrors():
-    """Black door mirrors: a pod on a sail at the front corner of the window."""
-    # Sections from the inner end to the outer end: x front, x back, y bottom, y top.
-    sec = [(0.798, 0.470, 0.392, 0.930, 0.990), (0.816, 0.482, 0.366, 0.912, 1.018), (0.842, 0.488, 0.348, 0.899, 1.038), (0.880, 0.482, 0.340, 0.893, 1.046), (0.920, 0.458, 0.339, 0.898, 1.038), (0.946, 0.420, 0.344, 0.916, 1.016)]
-    vs = []
-    for z, xf, xb, y0, y1 in sec:
-        ym = (y0 + y1) / 2
-        h = (y1 - y0) / 2
-        vs += [(xb, y0 + h * 0.10, z), (xb + (xf - xb) * 0.45, y0, z), (xf - 0.012, y0 + h * 0.32, z), (xf, ym, z), (xf - 0.016, y1 - h * 0.32, z), (xb + (xf - xb) * 0.45, y1, z), (xb, y1 - h * 0.10, z), (xb, ym, z)]
-    fs = []
-    k = 8
-    for i in range(len(sec) - 1):
-        for j in range(k):
-            a, b = i * k + j, i * k + (j + 1) % k
-            fs.append((a, b, b + k, a + k))
-    e = (len(sec) - 1) * k
-    fs += [(e + 0, e + 1, e + 2, e + 7), (e + 2, e + 3, e + 4, e + 7), (e + 4, e + 5, e + 6, e + 7), (0, 7, 2, 1), (2, 7, 4, 3), (4, 7, 6, 5)]
-    cr = {}
-    for i in range(len(sec) - 1):
-        for j in (0, 6):
-            if i > 0:
-                cr[(i * k + j, (i + 1) * k + j)] = 0.75
-    for a, b in ((e + 0, e + 7), (e + 6, e + 7), (k + 0, k + 7), (k + 6, k + 7)):
-        cr[tuple(sorted((a, b)))] = 0.7
-    pod = subdivided(vs, fs, cr, 3 if DETAIL > 0.7 else 2)
+    """Black door mirrors, each one moulding from its glass to the plate at the front corner of the window."""
+    fine = 0.0056 / min(DETAIL, 1.4) if DETAIL > 0.7 else 0.0105
+    pod = blob(_pod, (0.325, 0.880, 0.690), (0.690, 1.085, 1.000), fine)
     out = [("black", RIGHT, pod), ("black", LEFT, pod.mirror())]
-    # Glass, aimed a little inwards.
-    f = lambda z, y: np.stack([0.3385 - 0.02 * (z - 0.87) + 0.0 * y, y, z], -1)
-    o = rounded([(0.816, 0.914), (0.920, 0.912), (0.929, 1.020), (0.818, 1.026)], 0.024, 6)
-    n = 1 if surface(f, np.array([[0.87, 0.97]]))[1][0][0] < 0 else -1
-    g = panel(f, o, L(0.92, 1.02, 4), L(0.825, 0.92, 4), n, gap=0, radius=0.002, depth=0.004, step=0.01)
-    ring = panel(lambda z, y: f(z, y) + [0.0025, 0, 0], inset(dense(o, 0.008), -0.007), L(0.92, 1.02, 4), L(0.825, 0.92, 4), n, holes=[o], gap=0, radius=0.002, depth=0.006, step=0.01)
+    # Glass, aimed a little inwards, sunk in its rim.
+    f = lambda z, y: np.stack([0.3362 - 0.02 * (z - 0.90) + 0.0 * y, y, z], -1)
+    t = L(0, 2 * np.pi, 48, False)
+    c, s_ = np.cos(t), np.sin(t)
+    o = np.stack([0.8985 + 0.0775 * np.sign(c) * np.abs(c) ** 0.86, 0.9655 + 0.0525 * np.sign(s_) * np.abs(s_) ** 0.88 - 0.05 * (0.0775 * c)], -1)
+    n = 1 if surface(f, np.array([[0.90, 0.97]]))[1][0][0] < 0 else -1
+    g = panel(f, o, L(0.92, 1.02, 6), L(0.825, 0.97, 8), n, gap=0, radius=0.0015, depth=0.003, step=0.008)
+    rim = np.stack([np.full(len(o), 0.3368), o[:, 1], o[:, 0]], -1)
+    ring = sweep(rim, circle(0.0024, 8), closed=True, shut=True, up=(1, 0, 0))
     out += [("mirror", RIGHT, g), ("mirror", LEFT, g.mirror()), ("black", RIGHT, ring), ("black", LEFT, ring.mirror())]
-    # The sail: a triangular plate up the base of the pillar.
-    p = lambda a, b: np.stack([a, b, np.interp(b, [0.904, 0.98, 1.069], [0.790, 0.758, 0.720]) + 0.002], -1)
-    o = rounded([(0.375, 0.905), (0.664, 0.905), (0.556, 0.981), (0.462, 1.031), (0.418, 1.022)], [0.008, 0.01, 0.02, 0.012, 0.03], 5)
-    q = panel(p, o, L(0.92, 1.03, 6), L(0.39, 0.65, 12), 1, gap=0, radius=0.004, depth=0.016, step=0.02)
-    foot = subdivided(*_loft([(0.752, 0.500, 0.400, 0.915, 0.990), (0.785, 0.494, 0.392, 0.918, 0.988), (0.822, 0.480, 0.382, 0.925, 0.996)]), {}, 2)
-    out += [("black", RIGHT, q), ("black", LEFT, q.mirror()), ("black", RIGHT, foot), ("black", LEFT, foot.mirror())]
     return out
-
-
-def _loft(sec):
-    vs, fs = [], []
-    for z, xf, xb, y0, y1 in sec:
-        vs += [(xb, y0, z), (xf, y0, z), (xf, y1, z), (xb, y1, z)]
-    for i in range(len(sec) - 1):
-        for j in range(4):
-            a, b = i * 4 + j, i * 4 + (j + 1) % 4
-            fs.append((a, b, b + 4, a + 4))
-    e = len(vs) - 4
-    return vs, fs + [(3, 2, 1, 0), (e, e + 1, e + 2, e + 3)]
 
 
 # -- Lettering -----------------------------------------------------------------------
@@ -445,15 +467,20 @@ def badges():
     # The boot lock beside the plate.
     y, z = 0.8290, 0.2150
     x = float(S.deck(B.deck_s(y=y, t=z / 0.70), z / 0.70)[0]) + 0.036 * float(S.smooth((0.291 - z) / 0.112))
-    k = turn(lathe([(0.0001, 0.001), (0.006, 0.0012), (0.0066, 0.0030), (0.0126, 0.0036), (0.0148, 0.0015), (0.0148, -0.012)], n=30), "z", np.pi / 2).move((x, y, z))
-    add("chrome", k)
-    add("void", box((x - 0.0015, y, z), (0.001, 0.0048, 0.0011), 0.0005, 1))
-    # Pressed into the rear bumper.
-    t = text("MUSTANG", 0.050, 0.0010, 0.0012, BOLD, spacing=1.22, res=3)
-    k = np.array([0.725 / np.ptp(t.p[:, 0]), 0.0385 / np.ptp(t.p[:, 1]), 1])
+    # It sits square on the slope there.
+    lie = lambda m: turn(m, "y", -0.40).move((x, y, z))
+    add("chrome", lie(turn(lathe([(0.0001, 0.001), (0.006, 0.0012), (0.0066, 0.0030), (0.0126, 0.0036), (0.0148, 0.0015), (0.0148, -0.012)], n=30), "z", np.pi / 2)))
+    add("void", lie(box((-0.0015, 0, 0), (0.001, 0.0048, 0.0011), 0.0005, 1)))
+    # Pressed into the rear bumper: a film over the paint, thinner than the paint is, that is lit as a
+    # hollow would be. Its slopes keep their place and lean the other way.
+    t = text("MUSTANG", 0.050, 0.0004, 0.0019, WIDE, spacing=1.14, res=3)
+    k = np.array([0.534 / np.ptp(t.p[:, 0]), 0.0370 / np.ptp(t.p[:, 1]), 0.30])
     t = Mesh(t.p * k, unit(t.n / k), t.f)
     t.p[:, 1] -= (t.p[:, 1].max() + t.p[:, 1].min()) / 2
-    add("paint", t.map(lambda p: _on_bumper(p, False, 0.5085)))
+    flat = lambda n: unit(np.stack([-1.15 * n[:, 0], -1.15 * n[:, 1], np.maximum(n[:, 2], 0.55)], -1))
+    front = t.n[:, 2] > -0.05
+    t = Mesh(t.p, np.where(front[:, None], flat(t.n), t.n), t.f[front[t.f].all(1)])
+    out.append(("paint", BODY, _pressed_in(t, 0.5085)))
     return out
 
 
@@ -471,6 +498,22 @@ def _on_deck(p, z0, y0):
     n = np.stack([d[:, 1], -d[:, 0], 0 * z], -1)
     n *= -np.sign(n[:, :1])
     return np.stack([c[:, 0], c[:, 1], z], -1) + n * p[:, 2:]
+
+
+def _pressed_in(t, y0):
+    """Lays lettering on the rear bumper, its normals turned with the surface."""
+    q = Mesh(_on_bumper(t.p, False, y0), t.n, t.f)
+    e = 1e-3
+    base = t.p * [1, 1, 0]
+    a = unit(_on_bumper(base + [e, 0, 0], False, y0) - _on_bumper(base, False, y0))
+    b = unit(_on_bumper(base + [0, e, 0], False, y0) - _on_bumper(base, False, y0))
+    c = np.cross(a, b)
+    q.n = unit(a * t.n[:, :1] + b * t.n[:, 1:2] + c * t.n[:, 2:])
+    # Triangles run the way the surface faces.
+    p0, p1, p2 = (q.p[q.f[:, i]] for i in range(3))
+    wrong = (np.cross(p1 - p0, p2 - p0) * c[q.f[:, 0]]).sum(1) < 0
+    q.f = np.where(wrong[:, None], q.f[:, ::-1], q.f)
+    return q
 
 
 _BUMP = {}
@@ -497,13 +540,17 @@ def _on_bumper(p, front, y0):
 
 # -- Spoiler, aerial ----------------------------------------------------------------------
 #: Half the wing: z, leading and trailing edge, height of the underside, thickness.
-WING = [(0.000, -1.905, -2.090, 1.0750, 0.0500), (0.150, -1.903, -2.088, 1.0745, 0.0498), (0.300, -1.896, -2.081, 1.0730, 0.0490), (0.420, -1.885, -2.070, 1.0700, 0.0478), (0.520, -1.870, -2.050, 1.0650, 0.0462), (0.610, -1.850, -2.018, 1.0575, 0.0435), (0.690, -1.826, -1.970, 1.0465, 0.0385), (0.745, -1.806, -1.920, 1.0360, 0.0320), (0.780, -1.798, -1.872, 1.0280, 0.0235), (0.797, -1.808, -1.838, 1.0265, 0.0120)]
+WING = [(0.000, -1.905, -2.090, 1.0750, 0.0500), (0.150, -1.903, -2.088, 1.0745, 0.0498), (0.300, -1.896, -2.081, 1.0730, 0.0490), (0.420, -1.885, -2.070, 1.0700, 0.0478), (0.520, -1.870, -2.050, 1.0650, 0.0465), (0.610, -1.850, -2.018, 1.0580, 0.0445), (0.690, -1.829, -1.975, 1.0490, 0.0415), (0.745, -1.814, -1.938, 1.0415, 0.0385), (0.806, -1.800, -1.895, 1.0335, 0.0345)]
 
 
 def spoiler():
     tab = np.array(WING)
     fs = [S.spline(list(zip(tab[:, 0], tab[:, k]))) for k in range(1, 5)]
-    zc = L(0, 1, arc_steps(34)) ** 0.8 * 0.797
+    # The ends are rounded off like a fingertip.
+    end, tip0 = float(tab[-1, 0]), 0.748
+    bend = np.sin(L(0, np.arcsin(0.990), arc_steps(12)))
+    zc = np.r_[L(0, 1, arc_steps(26)) ** 0.85 * tip0, tip0 + (end - tip0) * bend[1:]]
+    round_ = np.sqrt(np.clip(1 - np.clip((zc - tip0) / (end - tip0), 0, 1) ** 2, 0, 1))
     # Round the section, from the trailing edge over the top to the nose and back underneath: (chord, thickness).
     prof = S.path([(1.000, 0.42), (0.988, 0.72), (0.950, 0.93), (0.88, 1.00), (0.75, 0.99), (0.55, 0.91), (0.35, 0.76), (0.18, 0.57), (0.06, 0.38), (0.0, 0.16), (0.03, 0.02), (0.12, -0.02), (0.35, 0.00), (0.60, 0.00), (0.85, 0.00), (0.965, 0.03), (0.994, 0.17), (1.000, 0.42)])
     q = prof(L(0, 1, arc_steps(34)))
@@ -511,6 +558,8 @@ def spoiler():
     lines = []
     for c, h in q:
         a, b, y, t = (f(zc) for f in fs)
+        m = a * 0.52 + b * 0.48
+        a, b, y, t = m + (a - m) * round_, m + (b - m) * round_, y + t * (1 - round_) * 0.48, t * round_
         lines.append(np.stack([a + (b - a) * c, y + t * h, zc], -1))
     P = np.array(lines)
     full = np.concatenate([P[:, ::-1] * [1, 1, -1], P[:, 1:]], 1)
@@ -573,32 +622,40 @@ def underside():
     # Dark skins a little way inside the panels, so gaps look into shadow.
     add("void", grid(lambda s, t: S.hood(s, t) - np.array([0.030, 0.026, 0]), L(0.16, 0.86, 14), L(-1.03, 1.03, 15), -1))
     add("void", grid(lambda s, t: S.deck(s, t) - np.array([-0.018, 0.024, 0]), L(0.06, 0.55, 14), L(-1.03, 1.03, 13), 1))
-    for lo, hi in ((-0.86, 0.89), ):
+    for lo, hi in ((-0.80, 0.84), ):
         x, y = L(lo, hi, 24), L(0.24, 0.70, 10)
         P = np.array([np.stack([x, np.full_like(x, q), S.side_z(x, q) - 0.050], -1) for q in y])
         add("void", rings(list(P), [np.tile([0, 0, 1.0], (24, 1))] * 10, False).both())
     # Wheel wells, following the openings.
-    for path_, inner in ((S.FRONT_ARCH, 0.42), (S.REAR_ARCH, 0.46)):
+    for path_, inner, sill in ((S.FRONT_ARCH, 0.42, -1), (S.REAR_ARCH, 0.46, 1)):
         ring_ = np.array(B.ring(path_, 0.004, 0.25))
         mid = np.array([ring_[:, 0].mean(), 0.33])
-        zs = S.side_z(ring_[:, 0], np.minimum(ring_[:, 1], 0.70)) - 0.016
+        # It stops at the sill, which has an end of its own.
+        ring_ = ring_[(ring_[:, 1] > 0.294) | ((ring_[:, 0] - mid[0]) * sill < 0)]
+        zs = S.side_z(ring_[:, 0], np.minimum(ring_[:, 1], 0.70)) - 0.006
         big = mid + (ring_ - mid) * 1.045
-        ps = [np.c_[ring_, zs], np.c_[big, zs - 0.045], np.c_[big, np.full(len(big), inner)]]
+        ps = [np.c_[ring_, zs], np.c_[big, zs - 0.045]]
+        if sill > 0:
+            # Behind, the cabin comes out over the tyre: the well steps down close round the tread.
+            tight = mid + unit(ring_ - mid) * 0.347
+            ps += [np.c_[big, np.full(len(big), 0.706)], np.c_[tight, np.full(len(big), 0.704)]]
+            big = tight
+        ps.append(np.c_[big, np.full(len(big), inner)])
         n = unit(np.c_[mid - ring_, 0 * zs])
-        add("void", rings(ps, [n] * 3, False).both())
+        add("void", rings(ps, [n] * len(ps), False).both())
         wall = Mesh(np.r_[ps[-1], [[*mid, inner]]], np.tile([0, 0, 1.0], (len(big) + 1, 1)), [(i, i + 1, len(big)) for i in range(len(big) - 1)]).fixed()
         add("void", wall.both())
     # Behind the bumpers, and the black lip under the front one.
     add("void", box((2.02, 0.42, 0), (0.12, 0.15, 0.66), 0.05, 2))
     add("void", box((-1.98, 0.50, 0), (0.10, 0.19, 0.66), 0.05, 2))
-    u = L(-0.70, 0.70, arc_steps(40))
+    u = L(-0.83, 0.83, arc_steps(48))
     q = S.bumper(True)(u, np.full_like(u, 0.965))
-    q[:, 1] = 0.236
-    q[:, 0] -= 0.030
-    q[:, 2] *= 0.96
+    q[:, 1] = 0.232
+    q[:, 0] -= 0.110 * (1 - 0.7 * S.smooth((np.abs(u) - 0.55) / 0.25))
+    q[:, 2] *= 0.955
     add("black", sweep(q, [(-0.003, -0.022), (0.003, -0.022), (0.006, 0.020), (-0.006, 0.020)], shut=True))
     # Floor, sills, subframe rails, tank, axle.
-    add("void", box((-0.05, 0.235, 0), (0.86, 0.020, 0.70), 0.01, 1))
+    add("void", box((-0.02, 0.235, 0), (0.80, 0.020, 0.70), 0.01, 1))
     add("void", box((1.40, 0.330, 0), (0.60, 0.05, 0.42), 0.03, 2))
     add("void", box((-1.62, 0.36, 0), (0.42, 0.08, 0.50), 0.05, 2))
     x = L(-0.80, 0.90, 12)
@@ -609,15 +666,20 @@ def underside():
         add("steel", tube([(0.55, 0.235, s * 0.22), (-0.6, 0.215, s * 0.24), (-0.95, 0.24, s * 0.30)], 0.030, 12))
         add("black", tube([(1.31, 0.322, s * 0.44), (1.31, 0.322, s * 0.62)], 0.05, 14))
         add("steel", tube([(1.31, 0.23, s * 0.36), (1.31, 0.235, s * 0.64)], 0.022, 10))
-        # Silencer and tail pipe, sweeping out behind the wheel.
-        add("steel", tube([(-0.95, 0.24, s * 0.30), (-1.10, 0.44, s * 0.40), (-1.35, 0.46, s * 0.42), (-1.62, 0.36, s * 0.48), (-1.86, 0.315, s * 0.56), (-2.03, 0.305, s * 0.600)], 0.027, 14))
-        tip = lathe([(0.0265, -0.02), (0.0265, 0.13), (0.0290, 0.215), (0.0300, 0.2175), (0.0302, 0.2150), (0.0302, 0.10), (0.0300, 0.0), (0.0285, -0.02)], n=30)
-        tip = Mesh(tip.p, -tip.n, tip.f).fixed()
-        ang = turn(turn(tip, "z", np.pi / 2 + 0.10), "y", -s * 0.24)
-        add("chrome", ang.move((-1.985, 0.300, s * 0.628)))
-        inner = lathe([(0.0262, 0.05), (0.0262, 0.20)], n=20)
-        inner = Mesh(inner.p, -unit(inner.n * [1, 0, 1]), inner.f).fixed()
-        add("void", turn(turn(inner, "z", np.pi / 2 + 0.10), "y", -s * 0.24).move((-1.985, 0.300, s * 0.628)))
+        # Silencer and tail pipe, sweeping out behind the wheel to a polished tip, cut upright.
+        add("steel", tube([(-0.95, 0.24, s * 0.30), (-1.10, 0.44, s * 0.40), (-1.35, 0.46, s * 0.42), (-1.60, 0.38, s * 0.50), (-1.80, 0.305, s * 0.600), (-1.92, 0.290, s * 0.626), (-1.99, 0.290, s * 0.627)], 0.0265, 14))
+        wall = lathe([(0.0278, -0.02), (0.0278, 0.16), (0.0280, 0.222), (0.0291, 0.2245), (0.0304, 0.2230), (0.0308, 0.2190), (0.0305, 0.200), (0.0302, 0.100), (0.0300, 0.0), (0.0270, -0.02)], n=36)
+        away = unit(wall.p * [1, 0, 1])
+        inside = np.hypot(wall.p[:, 0], wall.p[:, 2]) < 0.0285
+        if ((wall.n * away).sum(1)[~inside]).mean() < 0:
+            wall = Mesh(wall.p, -wall.n, wall.f).fixed()
+        dark = inside & (wall.p[:, 1] < 0.215)
+        lean = lambda m: Mesh(np.stack([m.p[:, 0], m.p[:, 1] + 0.30 * m.p[:, 0] * S.smooth((m.p[:, 1] - 0.10) / 0.10), m.p[:, 2]], -1), m.n, m.f)
+        place = lambda m: turn(lean(m), "z", np.pi / 2).move((-1.980, 0.290, s * 0.627))
+        add("chrome", place(Mesh(wall.p, wall.n, wall.f[~dark[wall.f].all(1)])))
+        add("void", place(Mesh(wall.p, wall.n, wall.f[dark[wall.f].all(1)])))
+        plug = lathe([(0.0278, 0.05), (0.0001, 0.05)], n=20)
+        add("void", place(plug).both())
     return out
 
 

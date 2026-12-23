@@ -51,8 +51,21 @@ function read(path) {
   return { pieces, materials: doc.materials };
 }
 
-function simplify(part, error) {
+/** The name across the back bumper is pressed 0.4 mm deep: thinned like the rest it would break up. */
+const LETTERING = { lo: [-2.4, 0.46, -0.3], hi: [-2.0, 0.58, 0.3] };
+/**
+ * Points closer than this are one point. Panels that meet do so to a rounding error, and
+ * the simplifier would thin each side of such a seam its own way and leave slits.
+ */
+const WELD = 0.00005;
+
+function simplify(part, name) {
   const n = part.position.length / 3;
+  part.position = part.position.map((x) => Math.round(x / WELD) * WELD);
+  const lock = new Uint8Array(n);
+  if (name === "paint")
+    for (let i = 0; i < n; i++)
+      lock[i] = [0, 1, 2].every((k) => part.position[i * 3 + k] > LETTERING.lo[k] && part.position[i * 3 + k] < LETTERING.hi[k]) ? 1 : 0;
   const attributes = new Float32Array(n * 4);
   for (let i = 0; i < n; i++) {
     attributes.set(part.normal.subarray(i * 3, i * 3 + 3), i * 4);
@@ -60,7 +73,7 @@ function simplify(part, error) {
   }
   const weights = [NORMAL_WEIGHT, NORMAL_WEIGHT, NORMAL_WEIGHT, SHADE_WEIGHT];
   const [index] = MeshoptSimplifier.simplifyWithAttributes(
-    part.index, part.position, 3, attributes, 4, weights, null, 0, error, ["ErrorAbsolute"],
+    part.index, part.position, 3, attributes, 4, weights, lock, 0, COARSE[name] ?? FINE, ["ErrorAbsolute"],
   ); // prettier-ignore
   return { ...part, index };
 }
@@ -183,4 +196,4 @@ const map = (f) => ({
   pieces: car.pieces.map((p) => ({ ...p, parts: p.parts.map((q) => reorder(f(q))) })),
 });
 write("mustang-studio.glb", map((q) => q)); // prettier-ignore
-write("mustang.glb", map((q) => simplify(q, COARSE[car.materials[q.material].name] ?? FINE))); // prettier-ignore
+write("mustang.glb", map((q) => simplify(q, car.materials[q.material].name))); // prettier-ignore

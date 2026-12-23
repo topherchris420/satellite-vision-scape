@@ -119,7 +119,7 @@ def tyre():
     side = [(0.2030, 0.0800), (0.2062, 0.0852), (0.2100, 0.0880), (0.2165, 0.0893), (0.2200, 0.0905), (0.2225, 0.0932), (0.2320, 0.0982), (0.2450, 0.1020), (0.2600, 0.1040), (0.2740, 0.1036), (0.2860, 0.1012), (0.2905, 0.1012), (0.2922, 0.0992), (0.3020, 0.0940), (0.3095, 0.0888)]
     # The profile runs so that each wall faces away from the tyre.
     parts = [lathe([(r, s * z) for r, z in side[::-s]], to, n=arc_steps(110), crease=0.95) for s in (1, -1)]
-    # Tread, cut into blocks. Around: 64 pitches; across: four straight grooves.
+    # Tread, cut into blocks. Around: 78 pitches; across: four straight grooves.
     crown = lambda z: 0.3270 - 0.0012 * (np.abs(z) / 0.06) ** 2 - 0.0165 * np.clip((np.abs(z) - 0.0655) / 0.0235, 0, 1) ** 1.8
     gd = 0.0072
     zs = [(-0.0888, 0), (-0.0815, 0), (-0.0730, 0), (-0.0650, 0), (-0.0565, 0)]
@@ -128,8 +128,8 @@ def tyre():
         if c < -0.03:
             zs += [(-0.033, 0)]
     zs = zs + [(0.0, 0)] + [(-z, d) for z, d in zs[::-1]]
-    N = 64
-    sub = [(0.0, 0), (0.80, 0), (0.83, 1), (0.97, 1)]
+    N = 78
+    sub = [(0.0, 0), (0.84, 0), (0.87, 1), (0.97, 1)]
     th, cut = [], []
     for k in range(N):
         for f, c in sub:
@@ -140,7 +140,7 @@ def tyre():
     for z, d in zs:
         # Slots slant across the shoulders; the centre rib is nearly solid.
         slant = 0.055 * np.sign(z) * np.clip(np.abs(z) - 0.02, 0, 1) / 0.077
-        depth = np.where(cut > 0, 0.0055 if abs(z) > 0.055 else (0.0030 if abs(z) > 0.02 else 0.0008), 0.0)
+        depth = np.where(cut > 0, 0.0040 if abs(z) > 0.055 else (0.0030 if abs(z) > 0.02 else 0.0008), 0.0)
         depth = np.maximum(depth, gd * d)
         r = crown(z) - depth
         a = th + slant

@@ -77,7 +77,9 @@ const SURFACES: Record<string, PhotonMaterial> = {
   chrome: plain([0.55, 0.556, 0.554], 0.05, { metalness: 1 }),
   badge: plain([0.012, 0.035, 0.22], 0.25, { coat: 1, coatRoughness: 0.03 }),
   tail_red: plain([0.55, 0.02, 0.02], 0.3, { coat: 1, coatRoughness: 0.03 }),
-  plate: plain([0.62, 0.7, 0.78], 0.4),
+  plate: plain([0.74, 0.735, 0.7], 0.4),
+  // Bare where the plate is cut into: the same colour, a little duller.
+  etch: plain([0.56, 0.555, 0.525], 0.55),
   mirror: plain([0.88, 0.89, 0.9], 0.01, { metalness: 1 }),
   // Cast aluminium, painted silver and clear coated.
   alloy: plain([0.6, 0.61, 0.63], 0.34, { metalness: 0.9, coat: 1, coatRoughness: 0.08 }),

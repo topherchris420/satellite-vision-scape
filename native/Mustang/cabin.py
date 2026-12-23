@@ -819,5 +819,31 @@ def carpet():
     return out
 
 
+def outside_wells(mat, owner, m):
+    """Without what lies inside the rear wheel wells, where only someone behind the wheel could see it."""
+
+    def lost(p):
+        r = np.hypot(p[:, 0] + 1.263, p[:, 1] - 0.33)
+        a = np.abs(p[:, 2])
+        return (a > 0.47) & (r < 0.350) | (a > 0.702) & (r < 0.40)
+
+    p, n, f = m.p, m.n, m.f
+    for _ in range(4):
+        # Quarter the triangles that lie partly inside, unless they are small.
+        k = np.stack([lost(p[f].mean(1)), *(lost(p[f[:, i]]) for i in range(3))])
+        size = np.max([np.linalg.norm(p[f[:, i]] - p[f[:, i - 1]], axis=1) for i in range(3)], 0)
+        cut = k.any(0) & ~k.all(0) & (size > 0.012)
+        if not cut.any():
+            break
+        a, b, c = f[cut].T
+        o, w = len(p), len(a)
+        p = np.r_[p, (p[a] + p[b]) / 2, (p[b] + p[c]) / 2, (p[c] + p[a]) / 2]
+        n = np.r_[n, unit(n[a] + n[b]), unit(n[b] + n[c]), unit(n[c] + n[a])]
+        ab, bc, ca = (o + w * i + np.arange(w) for i in range(3))
+        f = np.r_[f[~cut], np.c_[a, ab, ca], np.c_[ab, b, bc], np.c_[ca, bc, c], np.c_[ab, bc, ca]]
+    return mat, owner, Mesh(p, n, f[~lost(p[f].mean(1))])
+
+
 def build():
-    return front_seat(1) + front_seat(-1) + rear_seat() + steering() + column() + dashboard() + console() + door_cards() + sides() + carpet()
+    lining = rear_seat() + sides()
+    return front_seat(1) + front_seat(-1) + [outside_wells(*q) for q in lining] + steering() + column() + dashboard() + console() + door_cards() + carpet()

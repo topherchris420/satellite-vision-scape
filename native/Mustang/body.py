@@ -24,8 +24,8 @@ def rows():
 
 # -- Lamp outlines ---------------------------------------------------------------------
 # Each is (metres round the face from the middle of the car, height), read off two photographs.
-HEADLAMP = [(0.3055, 0.5925), (0.3120, 0.6060), (0.3235, 0.6225), (0.3455, 0.6470), (0.3790, 0.6705), (0.4180, 0.6875), (0.4560, 0.6975), (0.5120, 0.7065), (0.5780, 0.7120), (0.6400, 0.7120), (0.7300, 0.7090), (0.8450, 0.7015), (0.9110, 0.6910), (0.9460, 0.6800), (0.9620, 0.6710), (0.9740, 0.6550), (0.9740, 0.6250), (0.9660, 0.6040), (0.9540, 0.5935), (0.9250, 0.5910), (0.8600, 0.5880), (0.8080, 0.5850), (0.7480, 0.5810), (0.6840, 0.5795), (0.6200, 0.5795), (0.5600, 0.5805), (0.4450, 0.5810), (0.3450, 0.5820), (0.3170, 0.5850)]
-TAIL_PANEL = [(0.4110, 0.7655), (0.4140, 0.8170), (0.4205, 0.8605), (0.4310, 0.8940), (0.4500, 0.9210), (0.4800, 0.9365), (0.5180, 0.9425), (0.5800, 0.9425), (0.6820, 0.9380), (0.7450, 0.9270), (0.8020, 0.9070), (0.8370, 0.8835), (0.8710, 0.8460), (0.9150, 0.7870), (0.9600, 0.7205)]
+HEADLAMP = S.HEADLAMP
+TAIL_PANEL = [(0.4110, 0.7655), (0.4140, 0.8170), (0.4205, 0.8605), (0.4310, 0.8940), (0.4500, 0.9210), (0.4800, 0.9365), (0.5180, 0.9425), (0.5800, 0.9425), (0.6990, 0.9370), (0.7450, 0.9270), (0.8020, 0.9070), (0.8370, 0.8835), (0.8710, 0.8460), (0.9150, 0.7870), (0.9600, 0.7205)]
 JOINT, FOOT = 8, len(TAIL_PANEL) - 1
 
 nose_m = S.metric(S.nose, S.nose_plan)
@@ -41,8 +41,25 @@ def face_xy(face, pts):
 SILL = 0.291
 DOOR_REAR = [(-0.632, 0.951), (-0.642, 0.897), (-0.649, 0.840), (-0.652, 0.782), (-0.6522, 0.722), (-0.6495, 0.660), (-0.6435, 0.599), (-0.6350, 0.538), (-0.6245, 0.479), (-0.6130, 0.420), (-0.6010, 0.357), (-0.5930, 0.322)]
 DOOR_FRONT = [(0.6630, 0.896), (0.6900, 0.879), (0.7120, 0.857), (0.7340, 0.811), (0.7435, 0.753), (0.7465, 0.694), (0.7472, 0.633), (0.7472, 0.572), (0.7463, 0.511), (0.7450, 0.449), (0.7410, 0.388), (0.7320, 0.338)]
-SCOOP = [(-0.876, 0.636), (-0.864, 0.6455), (-0.780, 0.6440), (-0.697, 0.6410), (-0.6775, 0.624), (-0.666, 0.537), (-0.6525, 0.467), (-0.6700, 0.4445), (-0.716, 0.4525), (-0.768, 0.4840), (-0.821, 0.5270), (-0.856, 0.5800)]
-SLOT = [(-0.8260, 0.6100), (-0.8060, 0.5790), (-0.7800, 0.5450), (-0.7530, 0.5150), (-0.7270, 0.4910)]
+SCOOP = [(-0.8800, 0.6300), (-0.8797, 0.6375), (-0.8765, 0.6433), (-0.8700, 0.6465), (-0.8600, 0.6470), (-0.8350, 0.6463), (-0.8000, 0.6454), (-0.7650, 0.6445), (-0.7300, 0.6436), (-0.7050, 0.6430), (-0.6950, 0.6410), (-0.6880, 0.6365), (-0.6845, 0.6290), (-0.6820, 0.6150), (-0.6770, 0.5820), (-0.6715, 0.5450), (-0.6660, 0.5080), (-0.6605, 0.4700), (-0.6588, 0.4550), (-0.6605, 0.4450), (-0.6660, 0.4395), (-0.6760, 0.4382), (-0.6940, 0.4410), (-0.7150, 0.4478), (-0.7355, 0.4572), (-0.7570, 0.4700), (-0.7770, 0.4852), (-0.7980, 0.5055), (-0.8180, 0.5290), (-0.8360, 0.5535), (-0.8530, 0.5790), (-0.8680, 0.6045)]
+SLOT = [(-0.8262, 0.6130), (-0.8175, 0.5880), (-0.7975, 0.5560), (-0.7710, 0.5235), (-0.7350, 0.4905)]
+
+
+def pressed(x0, x1):
+    """Rows of points that follow the line pressed into the side, as (x, v)."""
+    x = np.arange(x0, x1, 0.022)
+    v = side_v(x, S.line_y(x))
+    # Set off square to the line, so the mesh between the rows is not skewed.
+    m = np.gradient(v, x)
+    c = 1 / np.sqrt(1 + m * m)
+    n = np.stack([-m * c, c], -1)
+    return [np.stack([x, v], -1) + n * ((side_v(x, S.line_y(x) + d) - v) * c)[:, None] for d in (-0.013, -0.0045, -0.0010, 0.0015, 0.0055, 0.014, 0.028)]
+
+
+def by_the_line(q):
+    """Whether (x, v) lies in the strip those rows cover."""
+    h = side(q[:, 0], q[:, 1])[:, 1] - S.line_y(q[:, 0])
+    return (h > -0.021) & (h < 0.040) & (q[:, 0] < 1.70)
 
 
 def door_line(pts, foot):
@@ -85,34 +102,34 @@ def panels():
     o = front + rear[::-1] + [(x, SHOULDER + 0.004) for x in L(-0.62, 0.65, 40)]
     handle = rounded(on_side([(-0.522, 0.762), (-0.522, 0.812), (-0.352, 0.812), (-0.352, 0.762)]), [0.022, 0.010, 0.010, 0.022], 8)
     lock = np.array(on_side([(-0.568 + 0.0125 * np.cos(t), 0.792 + 0.0125 * np.sin(t)) for t in L(0, 2 * np.pi, 20, False)]))
-    out["door"] = panel(side, o, rs, np.arange(-0.70, 0.80, 0.030), holes=[handle, lock], depth=0.020, skirt=True)
+    out["door"] = panel(side, o, rs, np.arange(-0.70, 0.80, 0.030), holes=[handle, lock], depth=0.020, skirt=True, open_=(1,), along=pressed(-0.70, 0.80), clear=by_the_line)
 
     # Front wing: door, cowl, bonnet gap, lamp, bumper seam, wheel, sill.
     lamp = curve(HEADLAMP, 200)
     u = np.array(lamp)
     outer = [q for q in lamp if q[0] > 0.655 and (q[1] > 0.64 or q[0] > 0.955)]
-    line = on_side(face_xy(nose_m, outer[::4]))
+    line = on_side(face_xy(nose_m, outer[::2]))
     line = [q for q in line if q[0] < 2.088]
     arch = [(float(x), float(y)) for x, y in S.FRONT_ARCH(L(0, 1, arc_steps(60)))]
     arch = [q for q in arch if q[1] > SILL and not (q[0] > 1.3 and q[1] < 0.6035)]
     top = [(x, SHOULDER) for x in np.r_[np.arange(0.70, 2.07, 0.03), 2.094]]
-    seam = on_side([(1.915, 0.5990), (1.85, 0.6010), (1.75, 0.6020), (1.65, 0.6025)])
-    o = front[::-1] + top + line + seam + on_side(arch[::-1]) + on_side([(0.88, SILL), (0.77, SILL)])
+    seam = on_side([(x, 0.6003 + 0.0022 * float(S.smooth((1.915 - x) / 0.25))) for x in L(1.915, 1.65, 26)])
+    o = front[::-1] + top + line + seam + on_side(arch[::-1]) + on_side([(0.9045, SILL), (0.77, SILL)])
     cols = np.r_[np.arange(0.62, 0.90, 0.030), np.arange(0.90, 1.70, 0.022), np.arange(1.70, 2.12, 0.016)]
-    out["wing"] = panel(side, o, rs, cols, depth=0.024, along=[np.array(on_side(ring(S.FRONT_ARCH, k, SILL))) for k in (0.004, 0.012, 0.022)], skirt=True)
+    out["wing"] = panel(side, o, rs, cols, depth=0.024, along=[np.array(on_side(ring(S.FRONT_ARCH, k, SILL))) for k in (0.004, 0.012, 0.022)] + pressed(0.62, 1.70), skirt=True, clear=by_the_line)
 
     # Quarter panel: door to tail lamp. The scoop is one piece let into it.
     edge = on_side(face_xy(tail_m, curve(TAIL_PANEL[JOINT:], 40)))
     arch = [(float(x), float(y)) for x, y in S.REAR_ARCH(L(0, 1, arc_steps(60)))]
     arch = [q for q in arch if q[1] > SILL and not (q[0] < -1.3 and q[1] < 0.6570)]
     seam = on_side(curve([(-1.861, 0.7170), (-1.838, 0.6950), (-1.800, 0.6745), (-1.740, 0.6635), (-1.65, 0.6590), (-1.505, 0.6570)], 24))
-    o = rear + on_side([(-0.68, SILL), (-0.80, SILL)]) + on_side(arch[::-1]) + seam[::-1] + edge[::-1] + [(x, SHOULDER) for x in np.r_[-2.0505, np.arange(-2.035, -0.64, 0.028)]]
-    scoop = on_side(curve(SCOOP + SCOOP[:1], 70)[:-1])
+    o = rear + on_side([(-0.68, SILL), (-0.8746, SILL)]) + on_side(arch[::-1]) + seam[::-1] + edge[::-1] + [(x, SHOULDER) for x in np.r_[-2.0680, -2.0645, -2.0590, -2.0505, np.arange(-2.035, -0.64, 0.028)]]
+    scoop = on_side(curve(SCOOP + SCOOP[:1], 110)[:-1])
     fuel = np.array(on_side([(-1.766 + 0.079 * np.cos(t), 0.781 + 0.079 * np.sin(t)) for t in L(0, 2 * np.pi, 64, False)]))
     cols = np.sort(np.r_[np.arange(-0.60, -0.90, -0.026), np.arange(-0.90, -1.66, -0.022), np.arange(-1.66, -2.09, -0.018)])
-    lips = [np.array(on_side(ring(S.REAR_ARCH, k, SILL))) for k in (0.004, 0.012, 0.022)]
-    out["quarter"] = panel(side, o, rs, cols, holes=[scoop, fuel], depth=0.004, along=lips, skirt=True)
-    out["quarter_left"] = panel(side, o, rs, cols, holes=[scoop], depth=0.004, along=lips, skirt=True)
+    lips = [np.array(on_side(ring(S.REAR_ARCH, k, SILL))) for k in (0.004, 0.012, 0.022)] + pressed(-2.05, -0.62)
+    out["quarter"] = panel(side, o, rs, cols, holes=[scoop, fuel], depth=0.004, along=lips, skirt=True, clear=by_the_line)
+    out["quarter_left"] = panel(side, o, rs, cols, holes=[scoop], depth=0.004, along=lips, skirt=True, clear=by_the_line)
     out["fuel"] = panel(side, fuel, rs, np.arange(-1.85, -1.68, 0.018), depth=0.012, skirt=True)
 
     def hollow(x, v):
@@ -123,10 +140,10 @@ def panels():
     d = np.gradient(c, axis=0)
     d /= np.linalg.norm(d, axis=1)[:, None]
     # The line the hollow is measured from lies along the slot's rear edge.
-    wide = 0.0105 * np.sin(np.linspace(0.15, np.pi - 0.05, 30)) ** 0.6
+    wide = 0.0085 * np.sin(np.linspace(0.15, np.pi - 0.05, 30)) ** 0.6
     slot = np.r_[c + d[:, ::-1] * [1, -1] * 0.0006, (c - d[:, ::-1] * [1, -1] * wide[:, None])[::-1]]
     fine = 0.0065
-    out["scoop"] = panel(hollow, scoop, np.arange(-0.36, -0.08, fine), np.arange(-0.90, -0.64, fine), holes=[on_side(slot)], depth=0.012, gap=0.0040, radius=0.0022, step=0.006, skirt=True)
+    out["scoop"] = panel(hollow, scoop, np.arange(-0.36, -0.08, fine), np.arange(-0.90, -0.64, fine), holes=[on_side(slot)], depth=0.012, gap=0.0026, radius=0.0020, step=0.006, skirt=True)
 
     # Bonnet. Its nose follows the top of the grille and of the lamps.
     out["bonnet"], out["vents"] = bonnet()
@@ -188,7 +205,7 @@ def bonnet():
     ts = np.unique(np.r_[-r, L(-0.55, 0.55, 23), r])
     ss = np.r_[L(0.02, 0.70, 32), L(0.715, 0.998, 34)]
     fn = lambda s, t: hood(s, t)
-    b = panel(fn, o, ts, ss, out=-1, scale=(1.5, 0.62), holes=[vent, vent * [1, -1]], depth=0.018, radius=0.0036, skirt=True)
+    b = panel(fn, o, ts, ss, out=-1, scale=(1.5, 0.62), holes=[vent, vent * [1, -1]], depth=0.018, radius=0.0030, gap=0.0030, skirt=True)
 
     def bulge(s, t):
         p = hood(s, t)
@@ -201,7 +218,7 @@ def bonnet():
     c = vent.mean(0)
     hole = np.array([hood_uv(vx - 0.034 + 0.035 * np.cos(a), vz + 0.004 + 0.0085 * np.sin(a) - 0.004 * np.cos(a)) for a in L(0, 2 * np.pi, 30, False)])
     grid_s, grid_t = L(vent[:, 0].min(), vent[:, 0].max(), 34), L(vent[:, 1].min(), vent[:, 1].max(), 18)
-    v = panel(bulge, vent, grid_t, grid_s, out=-1, scale=(1.5, 0.62), holes=[hole], depth=0.010, gap=0.0024, radius=0.0014, step=0.006, skirt=True)
+    v = panel(bulge, vent, grid_t, grid_s, out=-1, scale=(1.5, 0.62), holes=[hole], depth=0.010, gap=0.0010, radius=0.0010, step=0.006, skirt=True)
     return b, v
 
 
@@ -219,7 +236,7 @@ def lid_edge():
     """Where the boot lid meets the lamp panel: (z, height) from the joint down to the bumper."""
     p = tail_m(np.array([q[0] for q in TAIL_PANEL[: JOINT + 1]] + []), np.array([q[1] for q in TAIL_PANEL[: JOINT + 1]]))
     pts = [(float(z), float(y)) for _, y, z in p][::-1]
-    return curve(pts + [(0.4115, 0.7220)], 60)
+    return curve(pts, 50) + [(0.4115, 0.7450), (0.4115, 0.7168)]
 
 
 def bootlid():
@@ -233,16 +250,16 @@ def bootlid():
         return s, t
 
     rear = [uv(z, y) for z, y in ed]
-    bottom = [uv(z, y) for z, y in ((0.30, 0.7215), (0.205, 0.7215), (0.192, 0.7180), (0.182, 0.7120), (0.0, 0.7115))]
+    bottom = [uv(z, y) for z, y in ((0.30, 0.7165), (0.208, 0.7165), (0.196, 0.7120), (0.184, 0.7045), (0.0, 0.7040))]
     top = [(deck_s(x=-1.655 + 0.068 * float(S.smooth((t - 0.30) / 0.45)), t=t), t) for t in L(0, 0.994, 18)]
-    sides = [(deck_s(x=x, t=1.0), 1.0) for x in np.r_[np.arange(-1.68, -2.02, -0.03), -2.045]] + [(deck_s(y=y, t=0.995), 0.995) for y in (0.985, 0.968, 0.952)]
+    sides = [(deck_s(x=x, t=1.0), 1.0) for x in np.r_[np.arange(-1.68, -2.02, -0.03), -2.045]] + [(deck_s(y=y, t=0.995), 0.995) for y in (0.985, 0.968, 0.952, 0.943)]
     half = top + sides + rear + bottom
     o = half + [(s, -t) for s, t in half[::-1][1:-1]]
     zs = lambda z: z / 0.695
     stop = rounded([uv(z, y) for z, y in ((-0.131, CHMSL - 0.0105), (-0.118, CHMSL + 0.0115), (0.118, CHMSL + 0.0115), (0.131, CHMSL - 0.0105))], [0.006, 0.020, 0.020, 0.006])
     sc = (float(np.linalg.norm(np.diff(deck(L(0, 1, 400), 0.0), axis=0), axis=1).sum()), 0.70)
     # The licence plate's own panel, across the middle of the lid.
-    app = [(0.0, 0.9200), (0.150, 0.9190), (0.262, 0.9150), (0.300, 0.9070), (0.3240, 0.8880), (0.3335, 0.8550), (0.3355, 0.8200), (0.3340, 0.7700), (0.3310, 0.7215)]
+    app = [(0.0, 0.9200), (0.150, 0.9190), (0.262, 0.9150), (0.300, 0.9070), (0.3240, 0.8880), (0.3335, 0.8550), (0.3355, 0.8200), (0.3340, 0.7700), (0.3310, 0.7165)]
     app = curve(app, 40)
     ah = [uv(z, y) for z, y in app] + bottom[1:]
     plate = np.array(ah + [(s, -t) for s, t in ah[::-1][1:-1]])
@@ -250,35 +267,29 @@ def bootlid():
     ss = np.r_[L(0.05, 0.62, 24), L(0.635, 0.998, 40)]
     fn = lambda s, t: deck(s, t)
     # The lid comes away round the panel: cut it out of the outline from below.
-    k = np.argmin(np.abs(np.array(app)[:, 1] - 0.7215))
-    cut = half[: len(top) + len(sides) + len(rear)] + [uv(0.3315, 0.7215)] + [uv(z, y) for z, y in app[::-1]][1:]
+    cut = half[: len(top) + len(sides) + len(rear)] + [uv(0.3315, 0.7165)] + [uv(z, y) for z, y in app[::-1]][1:]
     lid = cut + [(s, -t) for s, t in cut[::-1][1:-1]]
     a = panel(fn, lid, ts, ss, out=1, holes=[stop], scale=sc, depth=0.018, radius=0.0034, skirt=True)
-    # In it, a hollow with sloping ends and a sharp brow over the plate.
+    # In it, a hollow with sloping ends and a sharp brow over the plate. The panel runs down into it,
+    # and is slit along the brow, where it would have to jump.
     h = PLATE["top"]
-    brow = [uv(z, y) for z, y in ((0.286, 0.7225), (0.286, h - 0.022), (0.262, h), (0.0, h))]
-    notch = [uv(z, y) for z, y in ((0.0, h), (0.150, h), (0.250, h), (0.279, h - 0.010), (0.290, h - 0.036), (0.291, 0.800), (0.2905, 0.7215))]
-    around = [uv(z, y) for z, y in app] + notch[::-1]
-    b = panel(fn, around + [(s, -t) for s, t in around[::-1][1:-1]], ts, ss, out=1, scale=sc, depth=0.004, gap=0.0036, radius=0.0026, skirt=True)
+    sag = lambda z: 0.036 * S.smooth((0.291 - np.abs(z)) / 0.112)
 
-    def pan(z, y):
-        """Floor of the hollow."""
-        r = np.stack([deck(np.array([uv(0.0, q)[0] for q in np.atleast_1d(y)]), 0.0)], 0)
-        return r
+    def sunk(s, t):
+        q = deck(s, t)
+        return q + np.stack([sag(q[..., 2]) * (1 - S.smooth((q[..., 1] - h + 0.0045) / 0.0015)), 0 * q[..., 0], 0 * q[..., 0]], -1)
 
-    yy = np.r_[L(0.7115, h - 0.004, 14), h + 0.004]
-    zz = np.r_[L(0, 0.170, 8), L(0.176, 0.292, 14)]
-    base = np.array([[deck(*uv(z, y))[0] for z in zz] for y in yy])
-    dip = 0.036 * S.smooth((0.291 - zz) / 0.112)
-    P = np.stack([base + dip, np.repeat(yy[:, None], len(zz), 1), np.repeat(zz[None], len(yy), 0)], -1)
-    n = np.cross(np.gradient(P, axis=1), np.gradient(P, axis=0))
-    n = unit(n) * np.where(unit(n)[..., :1] > 0, -1, 1)
-    w = len(zz)
-    f = [(j * w + i, j * w + i + 1, j * w + w + i + 1) for j in range(len(yy) - 1) for i in range(w - 1)] + [(j * w + i, j * w + w + i + 1, j * w + w + i) for j in range(len(yy) - 1) for i in range(w - 1)]
-    floor = Mesh(P.reshape(-1, 3), n.reshape(-1, 3), f).fixed().both()
+    slit = [uv(z, h - 0.0035 + up) for z, up in [(z, 0.0002) for z in L(-0.270, 0.270, 24)] + [(z, -0.0002) for z in L(0.270, -0.270, 24)]]
+    fine = np.r_[L(0.165, 0.300, 18), L(0.183, 0.205, 6)] / 0.70
+    b = panel(sunk, plate, np.unique(np.r_[ts, fine, -fine]), ss, out=1, holes=[slit], scale=sc, depth=0.010, gap=0.0036, radius=0.0026, skirt=True)
+    zz = np.r_[L(0, 0.170, 8), L(0.176, 0.286, 14)]
+    dip, w = sag(zz), len(zz)
+    # What shows of the panel's back through the slit.
+    rows_ = [np.stack([[deck(*uv(z, y))[0] for z in zz] + dip + 0.0035, np.full(w, y), zz], -1) for y in (h - 0.022, h - 0.010, h + 0.003)]
+    floor = rings(rows_, [np.tile([-1.0, 0, 0], (w, 1))] * 3, False).both()
     # The brow's underside, from the lip back to the floor.
     e0 = np.array([deck(*uv(z, h + 0.002)) for z in zz])
-    e1 = np.stack([e0[:, 0] + dip + 0.002, np.full(w, h + 0.002), zz], -1)
+    e1 = np.stack([e0[:, 0] + dip + 0.004, np.full(w, h + 0.002), zz], -1)
     under = rings([e0, e1], [np.tile([0, -1.0, 0], (w, 1))] * 2, False).both()
     m = b + floor + under
     m.skirt = b.skirt
@@ -299,10 +310,12 @@ def both_ways(half):
 
 #: The grille's mouth and the openings under the bumper, (z, height) on the front cover, and
 #: the edges, further in, that the paint rolls back to.
-MOUTH = [(0.0, 0.5660), (0.050, 0.5670), (0.106, 0.5690), (0.148, 0.5725), (0.190, 0.5800), (0.221, 0.5915), (0.2487, 0.6105), (0.2716, 0.6325), (0.2880, 0.6580), (0.2980, 0.6870)]
-GRILLE = [(0.0, 0.6190), (0.050, 0.6195), (0.100, 0.6210), (0.143, 0.6240), (0.178, 0.6310), (0.206, 0.6405), (0.231, 0.6530), (0.251, 0.6660), (0.268, 0.6790), (0.280, 0.6900)]
-INTAKE = [(0.0, 0.3830), (0.160, 0.3830), (0.300, 0.3835), (0.3980, 0.3840), (0.4080, 0.3780), (0.4010, 0.3600), (0.3800, 0.3380), (0.3480, 0.3170), (0.3070, 0.3060), (0.2500, 0.3010), (0.1400, 0.2975), (0.0, 0.2960)]
-FOG = [(0.4640, 0.3850), (0.5700, 0.3860), (0.6600, 0.3880), (0.6920, 0.3870), (0.6900, 0.3700), (0.6660, 0.3510), (0.6390, 0.3355), (0.5980, 0.3240), (0.5400, 0.3280), (0.4800, 0.3370), (0.4560, 0.3480), (0.4480, 0.3650), (0.4500, 0.3800)]
+MOUTH = [(0.0, 0.5660), (0.050, 0.5670), (0.106, 0.5690), (0.148, 0.5725), (0.190, 0.5800), (0.221, 0.5915), (0.2487, 0.6105), (0.2716, 0.6325), (0.2880, 0.6580), (0.2975, 0.6835)]
+GRILLE = [(0.0, 0.6190), (0.050, 0.6195), (0.100, 0.6210), (0.143, 0.6240), (0.178, 0.6310), (0.206, 0.6405), (0.231, 0.6530), (0.251, 0.6660), (0.268, 0.6760), (0.2790, 0.6835)]
+INTAKE = [(0.0, 0.3790), (0.160, 0.3790), (0.300, 0.3795), (0.3980, 0.3800), (0.4100, 0.3740), (0.4040, 0.3570), (0.3820, 0.3370), (0.3480, 0.3170), (0.3070, 0.3060), (0.2500, 0.3010), (0.1400, 0.2975), (0.0, 0.2960)]
+FOG = [(0.4640, 0.3800), (0.5700, 0.3805), (0.6550, 0.3810), (0.6780, 0.3780), (0.6810, 0.3640), (0.6640, 0.3460), (0.6350, 0.3320), (0.5950, 0.3240), (0.5400, 0.3270), (0.4850, 0.3350), (0.4580, 0.3450), (0.4480, 0.3600), (0.4500, 0.3750)]
+#: The mouth of the lamp pocket, at the outer end of that hollow.
+POCKET = [(0.5230, 0.3785), (0.5800, 0.3790), (0.6440, 0.3795), (0.6680, 0.3770), (0.6710, 0.3660), (0.6570, 0.3530), (0.6310, 0.3440), (0.5950, 0.3400), (0.5560, 0.3420), (0.5290, 0.3490), (0.5170, 0.3570), (0.5140, 0.3650), (0.5160, 0.3740)]
 
 
 def on_cover(front, pts):
@@ -310,20 +323,27 @@ def on_cover(front, pts):
     return [(0.0 if z == 0 else u, v) for (u, v), (z, _) in zip(q, pts)]
 
 
+def level_rows(front, us, height, off):
+    """Lines of points along a cover, `off` metres below a line whose height is given for each u."""
+    v = L(0, 1, 400)
+    y = S.bumper(front)(np.abs(us)[:, None], v[None, :])[..., 1]
+    return [np.array([(u, float(np.interp(h - at, -y[i], v))) for i, (u, at) in enumerate(zip(us, np.broadcast_to(height, us.shape)))]) for h in off]
+
+
 def front_cover():
     end = float(np.interp(-1.60, -S.front_plan(L(0, 1, 2000))[:, 0], L(0, 1, 2000)))
     vy = lambda u, y: float(np.interp(-y, -S.bumper(True)(np.full(400, u), L(0, 1, 400))[:, 1], L(0, 1, 400)))
     # Top edge: the mouth, up between grille and lamp, along under the lamp, back along the wing.
     lamp = [q for q in curve(HEADLAMP, 300)]
-    k = int(np.argmin([abs(q[0] - 0.40) + 5 * max(0, 0.66 - q[1]) for q in lamp]))
-    inner = [q for q in lamp if q[0] < 0.405 and q[1] > 0.586]
-    inner = sorted(inner, key=lambda q: -q[1])
-    lower = sorted([q for q in lamp if q[1] < 0.5935 and q[0] > 0.30], key=lambda q: q[0])
-    pts = nose_m(np.array([q[0] for q in inner + lower]), np.array([q[1] for q in inner + lower]))
-    up = on_cover(True, [(0.2980, 0.6870), (0.330, 0.6850), (0.372, 0.6835)] + [(float(p[2]), float(p[1])) for p in pts[::3]])
+    # Down round its inner corner, then outwards along its foot.
+    k = next(i for i, q in enumerate(lamp) if q[0] > 0.405)
+    e = next(i for i, q in enumerate(lamp) if q[0] > 0.90 and q[1] < 0.5935)
+    ring_ = lamp[k::-1] + lamp[: e - 1 : -1]
+    pts = nose_m(np.array([q[0] for q in ring_]), np.array([q[1] for q in ring_]))
+    up = on_cover(True, [(0.2975, 0.6835), (0.330, 0.6845), (0.372, 0.6835)] + [(float(p[2]), float(p[1])) for p in pts[::2]])
     # Behind the lamp the seam runs level to the wheel.
     u1 = up[-1][0]
-    back = [(u, vy(u, 0.5985 + 0.004 * S.smooth((u - u1) / 0.08))) for u in L(u1 + 0.006, end, 12)]
+    back = [(u, vy(u, 0.5982 + 0.0022 * S.smooth((u - u1) / 0.12))) for u in L(u1 + 0.006, end, 26)]
     arch = [(float(x), float(y)) for x, y in S.FRONT_ARCH(L(0.5, 1, arc_steps(60))) if y < 0.600]
     ux = lambda x: float(np.interp(-x, -S.front_plan(L(0, 1, 2000))[:, 0], L(0, 1, 2000)))
     side_ = [(ux(x), vy(ux(x), y)) for x, y in arch if y > 0.262]
@@ -333,9 +353,20 @@ def front_cover():
     intake = on_cover(True, INTAKE)
     holes = [both_ways(intake), fog, [(-u, v) for u, v in fog]]
     us = np.r_[L(0, 0.30, 12), L(0.32, 0.75, 34), L(0.77, 0.99, 14)]
+    # Finer where the plate pad's sides stand up.
+    pad = float(np.interp(0.1365, S.front_plan(L(0, 1, 900))[:, 1], L(0, 1, 900)))
+    us = np.r_[[u for u in us if abs(u - pad) > 0.008], pad + np.array([-0.0050, -0.0020, 0.0, 0.0020, 0.0050])]
     us = np.unique(np.r_[-us, us])
     vs = np.r_[L(0.02, 0.30, 14), L(0.31, 0.46, 18), L(0.47, 0.99, 34)]
-    return cover(True, both_ways(half), holes, vs, us, depth=0.014, gap=0.0002, radius=0.0050, step=0.011, skirt=True, bare=lambda p: ((p[:, 1] < 0.3815) & (p[:, 0] > 2.0)) | ((np.abs(p[:, 2]) < 0.294) & (p[:, 1] > 0.5)))
+    # Rows that follow the ledge.
+    line = level_rows(True, us, S.ledge_y(np.minimum(np.abs(us), 0.93)), (0.030, 0.016, 0.0080, 0.0025, 0.0008, -0.0008, -0.0026, -0.0070, -0.0130, -0.0240))
+    fn = S.bumper(True)
+
+    def clear(q):
+        h = S.ledge_y(np.minimum(np.abs(q[:, 0]), 0.93)) - fn(q[:, 0], q[:, 1])[:, 1]
+        return (h > -0.040) & (h < 0.032)
+
+    return cover(True, both_ways(half), holes, vs, us, along=line, clear=clear, depth=0.014, gap=0.0002, radius=0.0050, step=0.011, skirt=True, bare=lambda p: ((p[:, 1] < 0.3815) & (p[:, 0] > 2.0)) | ((np.abs(p[:, 2]) < 0.294) & (p[:, 1] > 0.5)) | ((np.abs(p[:, 2]) < 0.42) & (p[:, 1] > 0.670)))
 
 
 def roll(front, edge, inner, back, n=9):
@@ -366,21 +397,34 @@ def roll(front, edge, inner, back, n=9):
 def openings():
     """What lies inside the front cover's holes."""
     paint = roll(True, MOUTH, GRILLE, 0.034).both()
-    # The intake's floor climbs to a narrow slit under the bumper, split by one thin post.
-    paint += roll(True, INTAKE[4:], [(0.3320, 0.3800), (0.3270, 0.3770), (0.3100, 0.3720), (0.2850, 0.3680), (0.2500, 0.3650), (0.2000, 0.3630), (0.1000, 0.3610), (0.0, 0.3600)], 0.080).both()
-    x = float(S.bumper(True)(*S.bumper_uv(True, 0, 0.383))[0])
-    paint += box((x - 0.045, 0.366, 0), (0.030, 0.026, 0.0052), 0.004)
-    void = box((x - 0.150, 0.366, 0), (0.070, 0.045, 0.40), 0.004)
-    f = FOG[3:] + FOG[:1]
-    paint += roll(True, f, [(0.6480, 0.3840), (0.6460, 0.3730), (0.6330, 0.3610), (0.6150, 0.3540), (0.5880, 0.3500), (0.5450, 0.3510), (0.5000, 0.3540), (0.4830, 0.3580), (0.4740, 0.3660), (0.4720, 0.3760), (0.4760, 0.3850)], 0.036).both()
-    black = Mesh()
-    for y in L(0.350, 0.392, 6):
-        p = [S.bumper(True)(*S.bumper_uv(True, z, 0.385)) - np.array([0.044, 0, 0]) for z in L(0.455, 0.665, 8)]
-        line = np.array(p) * [1, 0, 1] + [0, y, 0]
-        black += sweep(line, rounded([(-0.004, -0.0022), (0.004, -0.0022), (0.004, 0.0022), (-0.004, 0.0022)], 0.0015, 2), shut=True)
-        line = line - [0.010, 0, 0]
-        void += sweep(line, [(-0.001, -0.007), (0.001, -0.007), (0.001, 0.007), (-0.001, 0.007)], shut=True).both()
-    return [("paint", paint), ("black", black.both()), ("void", void)]
+    # The intake's floor climbs to a narrow slit under the bumper, split by one post that flares at both ends.
+    paint += roll(True, INTAKE[4:], [(0.3150, 0.3770), (0.3080, 0.3750), (0.2950, 0.3725), (0.2750, 0.3710), (0.2450, 0.3700), (0.2000, 0.3692), (0.1000, 0.3685), (0.0, 0.3680)], 0.085).both()
+    x = float(S.bumper(True)(*S.bumper_uv(True, 0, 0.379))[0])
+    post = []
+    for y, w in ((0.3300, 0.0120), (0.3400, 0.0072), (0.3500, 0.0055), (0.3600, 0.0055), (0.3700, 0.0070), (0.3790, 0.0120), (0.3850, 0.0200)):
+        o = rounded([(-0.026, -w), (0.026, -w * 0.75), (0.026, w * 0.75), (-0.026, w)], min(w * 0.7, 0.006), 3)
+        lean = 0.030 * (y - 0.330) / 0.05
+        post.append(np.stack([x - 0.060 + lean + o[:, 0], np.full(len(o), y), o[:, 1]], -1))
+    post = np.array(post)
+    c = post.mean(1, keepdims=True)
+    paint += rings(list(post), list(unit((post - c) * [1, 0, 3.0])))
+    void = box((x - 0.170, 0.366, 0), (0.070, 0.045, 0.40), 0.004)
+    # The hollow beside it runs out to a pocket with a lamp in it.
+    paint += roll(True, FOG[3:] + FOG[:1], POCKET[3:] + POCKET[:1], 0.030).both()
+    black, glass, silver = Mesh(), Mesh(), Mesh()
+    mouth = np.array(curve(POCKET + POCKET[:1], arc_steps(50))[:-1])
+    p = np.array([S.bumper(True)(*S.bumper_uv(True, z, 0.379)) for z in mouth[:, 0]])
+    p = np.stack([p[:, 0] - 0.031, mouth[:, 1], mouth[:, 0]], -1)
+    back = p - [0.050, 0, 0]
+    mid = p.mean(0)
+    black += rings([p, back], [unit((mid - p) * [0, 1, 1])] * 2)
+    face = lambda k, d: mid + (p - mid) * [1.0, k, k] - [d, 0, 0]
+    lens = [face(k, d) for k, d in ((0.02, 0.0165), (0.4, 0.0170), (0.75, 0.0185), (0.985, 0.0220))]
+    glass += rings(lens, [np.tile(unit([1.0, 0, 0.15]), (len(p), 1))] * 4)
+    silver += rings([q - [0.004 + 0.020 * (1 - k * k), 0, 0] for q, k in zip(lens, (0.02, 0.4, 0.75, 0.985))], [unit(np.array([1.0, 0, 0]) + (mid - p) * 6 * k) for k in (0.02, 0.4, 0.75, 0.985)])
+    void += box((float(back[:, 0].min()) - 0.004, 0.360, float(mid[2])), (0.010, 0.040, 0.075), 0.004).both()
+    out = [("lens_smoke", glass.both()), ("reflector", silver.both())]
+    return [("paint", paint), ("black", black.both()), ("void", void)] + out
 
 
 VALANCE = 0.4060
@@ -392,8 +436,9 @@ def rear_cover():
     ux = lambda x: float(np.interp(x, px[:, 0], lengths))
     fn = S.bumper(False)
     vy = lambda u, y: float(np.interp(-y, -fn(np.full(400, u), L(0, 1, 400))[:, 1], L(0, 1, 400)))
-    top = [(u, 0.012) for u in L(0, ux(-2.16), 20)] + [(u, vy(u, float(np.interp(-u, [-ux(-1.905), -ux(-2.13)], [0.7175, 0.7290])))) for u in L(ux(-2.13), ux(-1.905), 10)]
-    seam = curve([(-1.880, 0.7060), (-1.838, 0.6900), (-1.800, 0.6715), (-1.740, 0.6605), (-1.65, 0.6560), (-1.530, 0.6540)], 22)
+    lift = float(fn(ux(-2.15), 0.012)[1])
+    top = [(u, 0.012) for u in L(0, ux(-2.16), 20)] + [(u, vy(u, float(np.interp(-u, [-ux(-1.905), -ux(-2.13)], [0.7185, lift - 0.0004])))) for u in L(ux(-2.13), ux(-1.905), 10)]
+    seam = curve([(-1.880, 0.7100), (-1.838, 0.6935), (-1.800, 0.6750), (-1.740, 0.6640), (-1.65, 0.6595), (-1.530, 0.6575)], 22)
     arch = [(float(x), float(y)) for x, y in S.REAR_ARCH(L(0, 0.5, arc_steps(60))) if y < 0.650][::-1]
     behind = [(ux(x), vy(ux(x), y)) for x, y in seam + arch if y > 0.318]
     foot = [(u, 0.965) for u in L(ux(-1.67), ux(-2.05), 12)]
@@ -402,32 +447,42 @@ def rear_cover():
     lowuv = [S.bumper_uv(False, z, y) for z, y in low] + [(ux(-2.17), 0.985)]
     half = top + behind + foot + lowuv[::-1]
     us = np.r_[L(0, 0.30, 14), L(0.32, 0.66, 32), L(0.68, 0.99, 18)]
+    # Finer where the top edge dips under the number plate.
+    dip = [float(np.interp(z, S.rear_plan(L(0, 1, 900))[:, 1], L(0, 1, 900))) for z in (0.186, 0.190, 0.194, 0.198, 0.203)]
+    us = np.r_[[u for u in us if min(abs(u - d) for d in dip) > 0.006], dip]
     us = np.unique(np.r_[-us, us])
     vs = np.r_[L(0.01, 0.40, 26), L(0.415, 0.99, 34)]
-    m = cover(False, both_ways(half), [], vs, us, depth=0.014, gap=0.0036, radius=0.0034, step=0.011, skirt=True)
+    line = level_rows(False, us, S.REAR_CREASE, (0.020, 0.0100, 0.0040, 0.0011, 0.0, -0.0011, -0.0045, -0.0100, -0.0140, -0.0175, -0.0205))
+    rise = lambda q: S.REAR_CREASE - fn(q[:, 0], q[:, 1])[:, 1]
+    clear = lambda q: (rise(q) < 0.026) & (rise(q) > -0.024)
+    m = cover(False, both_ways(half), [], vs, us, along=line, clear=clear, depth=0.014, gap=0.0036, radius=0.0030, step=0.011, skirt=True)
     under = lowuv + [(u, 0.99) for u in L(ux(-2.17), 0, 14)][1:]
     v = cover(False, both_ways(under), [], vs, us, depth=0.012, gap=0.0040, radius=0.0030, step=0.012, skirt=True)
     return m, v
 
 
 def rocker():
-    """The moulded skirt under the door, turned up ahead of it towards the front wheel."""
-    x = np.r_[L(-0.866, -0.80, 5), L(-0.75, 0.70, arc_steps(16)), L(0.74, 0.905, arc_steps(12))]
-    rise = 0.112 * S.smooth((x - 0.765) / 0.135) ** 1.6
-    prof = [(-0.060, 0.296), (-0.0420, 0.2945), (-0.0220, 0.2905), (-0.0085, 0.2830), (-0.0015, 0.2720), (0.0, 0.2580), (-0.0020, 0.2440), (-0.0085, 0.2300), (-0.0200, 0.2200), (-0.0400, 0.2145), (-0.0900, 0.2120)]
-    face = np.interp(x, [-0.87, -0.6, 0.0, 0.70, 0.80, 0.905], [0.8775, 0.8760, 0.8705, 0.8640, 0.8655, 0.8740])
+    """The moulded skirt under the door. It ends flush with the wheels' openings."""
+    x = np.r_[-0.872, -0.8705, -0.867, -0.861, -0.851, -0.825, -0.790, L(-0.75, 0.80, arc_steps(18)), L(0.835, 0.878, arc_steps(4)), 0.890, 0.897, 0.9015, 0.9035]
+    prof = [(-0.060, 0.2915), (-0.0400, 0.2912), (-0.0200, 0.2900), (-0.0080, 0.2850), (-0.0015, 0.2740), (0.0, 0.2600), (-0.0015, 0.2460), (-0.0070, 0.2320), (-0.0180, 0.2215), (-0.0380, 0.2150), (-0.0900, 0.2120)]
+    face = np.interp(x, [-0.87, -0.6, 0.0, 0.70, 0.80, 0.905], [0.8775, 0.8760, 0.8705, 0.8640, 0.8630, 0.8640])
+    # The end is turned round a small radius, and its foot is swept back.
+    turn_ = np.clip(np.maximum((x - 0.8875) / 0.016, (-0.856 - x) / 0.016), 0, 1)
+    face = face - 0.013 * (1 - np.sqrt(1 - turn_**2))
+    last = S.smooth((x - 0.70) / 0.20) - S.smooth((-0.70 - x) / 0.15)
     ps = []
     for o, y in prof:
-        up = np.clip((y - 0.230) / 0.055, 0, 1)
-        # Where it turns up it follows the wheel opening's edge.
-        ps.append(np.stack([x + 0.0 * up, y + rise * up, face + o * (1 - 0.35 * np.clip(rise / 0.11, 0, 1) * up)], -1))
+        back = 0.0045 + 0.030 * np.clip((0.262 - y) / 0.050, 0, 1) ** 2
+        ps.append(np.stack([x - back * last, np.full_like(x, y), face + o], -1))
     ps = np.array(ps)
     d1, d2 = np.gradient(ps, axis=1), np.gradient(ps, axis=0)
     n = unit(np.cross(d1, d2))
     n *= np.where(n[..., 2:].mean() < 0, -1, 1)
     m = rings(list(ps), list(n), False)
     for at, sg in ((0, -1), (-1, 1)):
-        m = m + fan(ps[:, at], (sg, 0, 0))
+        # A flat end, from the outside in to the floor.
+        e = ps[:, at]
+        m = m + rings([e, np.c_[e[:, 0], np.clip(e[:, 1], 0.222, 0.289), np.full(len(e), 0.770)]], [np.tile([sg, 0, 0.0], (len(e), 1))] * 2, False).both()
     return m
 
 

@@ -1,6 +1,7 @@
 """Headlamps, grille, tail lamps and the number plate."""
 import numpy as np
 import body
+import marks
 import surf as S
 from kit import *
 
@@ -109,17 +110,28 @@ def cut(poly, line, side, gap=0.0):
     return np.array(head + [np.array([at(v), v]) for v in y] + tail)
 
 
+def soften(poly, r=0.0030):
+    """An outline with its corners worn round; straight runs stay where they are."""
+    q = dense(np.asarray(poly, float), 0.0012)
+    step = float(np.linalg.norm(np.diff(q, axis=0), axis=1).mean())
+    n = int(3 * r / step)
+    k = np.exp(-0.5 * (np.arange(-n, n + 1) * step / r) ** 2)
+    k /= k.sum()
+    wrap = np.concatenate([q[-n:], q, q[:n]])
+    return np.stack([np.convolve(wrap[:, i], k, "valid") for i in (0, 1)], -1)[::3]
+
+
 def headlamps():
     out = []
     add = lambda mat, m: out.append((mat, BODY, m.both()))
     whole = np.array(curve(body.HEADLAMP + body.HEADLAMP[:1], 150)[:-1])
     # The glass sits lower than the bonnet's edge and closer to the bumper's.
     drop = lambda p: np.stack([p[:, 0], p[:, 1] - 0.0085 * S.smooth((p[:, 1] - 0.60) / 0.07)], -1)
-    glass = drop(inset(dense(whole, 0.004), 0.0050))
-    main, side = cut(glass, DIVIDE, -1, 0.0030), cut(glass, DIVIDE, 1, 0.0030)
+    glass = drop(inset(dense(whole, 0.004), 0.0040))
+    main, side = (soften(cut(glass, DIVIDE, k, 0.0030), 0.0046) for k in (-1, 1))
     for poly in (main, side):
         window = inset(poly, 0.0062)
-        add("lens_rim", shell(front, poly, -0.004, holes=[window], depth=0.026, radius=0.0042, gap=0.0, step=0.007))
+        add("lens_rim", shell(front, poly, -0.004, holes=[window], depth=0.026, radius=0.0026, gap=0.0, step=0.005))
         add("lens", shell(front, window, -0.0038, depth=0.002, radius=0.0004, gap=0.0, hem=False, du=0.013, dv=0.013, step=0.007))
     # A deep black channel round the set.
     ring = [inset(p, 0.0020) for p in (main, side)]
@@ -127,15 +139,16 @@ def headlamps():
     # Fine upright ribs on the back of the glass, a bowl behind.
     win = inset(main, 0.0050)
     add("flute", flutes(front, win, 0.0052, 0.0013, 0.0095, rows=7, per=4, margin=0.0))
-    add("reflector", flutes(front, main, 0.0300, 0.0010, 0.024, bowl=0.070, rows=16, per=5, margin=0.0))
+    # The fluted glass draws the bowl out into upright stripes, so the bowl is pressed that way.
+    add("reflector", flutes(front, main, 0.0104, 0.0016, 0.024, bowl=0.060, rows=14, per=5, margin=0.0))
     clear, amber = cut(side, AMBER, -1, 0.0), cut(side, AMBER, 1, 0.0)
     add("flute", flutes(front, inset(clear, 0.003), 0.0048, 0.0012, 0.0090, rows=6, margin=0.0))
-    add("reflector", flutes(front, clear, 0.0135, 0.0050, 0.020, along="x", bowl=0.018, rows=9, margin=0.0))
-    add("amber", flutes(front, amber, 0.0100, 0.0016, 0.0085, along="y", rows=9, margin=0.0, bowl=0.006))
+    add("reflector", flutes(front, inset(clear, 0.0025), 0.0150, 0.0060, 0.020, along="x", bowl=0.016, rows=9, margin=0.0))
+    add("amber", flutes(front, inset(amber, 0.0030), 0.0052, 0.0013, 0.0085, along="y", rows=9, margin=0.0, bowl=0.010))
     c = np.array([0.470, 0.632])
     add("bulb", bulb(front, *c, 0.088, 0.0080, 0.040))
     add("chrome", bulb(front, *c, 0.050, 0.0100, 0.014))
-    add("amber_bulb", bulb(front, 0.725, 0.645, 0.036, 0.0125, 0.024))
+    add("amber_bulb", bulb(front, 0.712, 0.645, 0.034, 0.0170, 0.020))
     return out
 
 
@@ -150,25 +163,46 @@ def grille():
     for z in L(-0.27, 0.27, 19):
         black += box((2.193 - 0.55 * z * z, 0.645, z), (0.009, 0.056, 0.0012), 0.0008, 1)
     void += box((2.120, 0.640, 0.0), (0.012, 0.075, 0.36), 0.004, 1)
-    void += box((2.145, 0.7000, 0.0), (0.040, 0.003, 0.29), 0.002, 1)
+    void += box((2.130, 0.6960, 0.0), (0.045, 0.002, 0.27), 0.001, 1)
     out += [("black", BODY, black), ("void", BODY, void)]
-    h = horse(0.163, 0.0045)
+    h = horse(0.163, 0.0032, 0.0034)
     h = turn(turn(h, "y", np.pi / 2), "z", 0.22)
     out.append(("chrome", BODY, h.move((2.2330, 0.6520, -0.002))))
-    out.append(("black", BODY, box((2.216, 0.647, 0.0), (0.016, 0.004, 0.010), 0.002, 1)))
+    out.append(("black", BODY, box((2.214, 0.6625, 0.0), (0.016, 0.004, 0.010), 0.002, 1)))
     return out
 
 
-#: A galloping horse, nose to the left, drawn for this model; about 1 long.
-HORSE = [(-0.500, 0.030), (-0.488, 0.012), (-0.462, 0.020), (-0.436, 0.040), (-0.405, 0.046), (-0.380, 0.030), (-0.352, -0.004), (-0.330, -0.034), (-0.302, -0.058), (-0.318, -0.078), (-0.350, -0.092), (-0.386, -0.098), (-0.398, -0.128), (-0.386, -0.160), (-0.366, -0.164), (-0.368, -0.136), (-0.352, -0.124), (-0.306, -0.120), (-0.262, -0.112), (-0.240, -0.126), (-0.262, -0.150), (-0.292, -0.176), (-0.304, -0.206), (-0.284, -0.212), (-0.262, -0.190), (-0.222, -0.162), (-0.186, -0.130), (-0.166, -0.098), (-0.100, -0.096), (-0.030, -0.086), (0.030, -0.074), (0.066, -0.092), (0.100, -0.126), (0.140, -0.148), (0.186, -0.158), (0.222, -0.184), (0.246, -0.182), (0.240, -0.160), (0.206, -0.138), (0.164, -0.122), (0.150, -0.100), (0.178, -0.082), (0.218, -0.092), (0.262, -0.112), (0.300, -0.146), (0.326, -0.148), (0.322, -0.124), (0.288, -0.092), (0.246, -0.062), (0.226, -0.032), (0.222, 0.004), (0.236, 0.034), (0.280, 0.040), (0.330, 0.026), (0.380, 0.020), (0.440, 0.034), (0.500, 0.062), (0.450, 0.064), (0.410, 0.060), (0.376, 0.070), (0.320, 0.084), (0.262, 0.084), (0.206, 0.072), (0.150, 0.070), (0.090, 0.058), (0.020, 0.046), (-0.050, 0.044), (-0.110, 0.054), (-0.140, 0.080), (-0.170, 0.116), (-0.206, 0.140), (-0.250, 0.150), (-0.300, 0.146), (-0.330, 0.160), (-0.336, 0.138), (-0.370, 0.118), (-0.410, 0.090), (-0.452, 0.066), (-0.486, 0.050)]
+#: A galloping horse, nose to the left, its legs gathered under it; drawn on a sheet of 1,265 by 480 dots.
+HORSE = [(22, 1612), (30, 1585), (55, 1545), (82, 1505), (108, 1474), (134, 1455), (140, 1425), (146, 1402), (160, 1420), (172, 1438), (205, 1430), (240, 1418), (262, 1428), (300, 1414), (324, 1424), (366, 1412), (392, 1424), (440, 1412), (438, 1432), (470, 1445), (530, 1462), (585, 1462), (640, 1450), (700, 1446), (752, 1456), (800, 1480), (850, 1514), (896, 1536), (922, 1536), (930, 1500), (944, 1466), (972, 1448), (1016, 1445), (1070, 1458), (1130, 1470), (1184, 1464), (1240, 1440), (1240, 1488), (1204, 1520), (1150, 1536), (1086, 1528), (1030, 1522), (1006, 1540), (982, 1572), (944, 1584), (900, 1578), (878, 1588), (854, 1632), (812, 1676), (762, 1704), (716, 1720), (716, 1744), (696, 1778), (668, 1780), (664, 1758), (630, 1762), (596, 1770), (560, 1786), (588, 1810), (614, 1842), (590, 1852), (552, 1834), (508, 1806), (470, 1830), (446, 1854), (412, 1852), (424, 1826), (466, 1796), (440, 1770), (400, 1758), (352, 1760), (318, 1766), (290, 1746), (298, 1712), (314, 1672), (312, 1640), (288, 1604), (252, 1570), (214, 1548), (196, 1568), (164, 1588), (134, 1600), (112, 1624), (92, 1652), (62, 1666), (34, 1650)]
+#: Between the forelegs, and under the belly.
+HORSE_GAPS = [[(336, 1672), (328, 1712), (334, 1734), (380, 1734), (402, 1726), (372, 1692)], [(464, 1662), (520, 1660), (580, 1650), (628, 1628), (624, 1676), (600, 1712), (556, 1744), (510, 1772), (476, 1738), (458, 1698)]]
 
 
-def horse(length, depth):
-    """The emblem lying in (x, y), facing +z."""
-    o = np.array(HORSE) * length
-    q = np.array(smooth_line(np.r_[o, o[:1]], 3))[:-1]
-    dome = lambda u, v: np.stack([u, v, 0 * u + depth], -1)
-    return panel(dome, q, np.arange(-0.03, 0.03, 0.006), np.arange(-0.09, 0.09, 0.006), depth=depth, gap=0.0, radius=0.0007, step=0.0022)
+def horse(length, depth, relief=0.0):
+    """The emblem lying in (x, y), facing +z; `relief` is how far its middle swells."""
+    k = length / 1220
+    line = lambda pts: np.array(smooth_line(np.r_[(q := (np.array(pts, float) - [631, 1625]) * [k, -k]), q[:1]], 3))[:-1]
+    o, gaps = line(HORSE), [line(g) for g in HORSE_GAPS] if length > 0.05 else []
+
+    if relief:
+        from scipy.ndimage import gaussian_filter, map_coordinates
+
+        # The swelling, softened so that no ridge runs down the middle of a leg.
+        c = length / 260
+        x, y = np.arange(-0.56 * length, 0.56 * length, c), np.arange(-0.24 * length, 0.24 * length, c)
+        q = np.stack(np.meshgrid(x, y), -1).reshape(-1, 2)
+        t = np.clip(np.min([distance(q, r) for r in [o, *gaps]], 0) * within(q, o) / (length * 0.062), 0, 1)
+        field = gaussian_filter(np.sqrt(1 - (1 - t) ** 2).reshape(len(y), len(x)), 1.6)
+
+    def dome(u, v):
+        u, v = np.broadcast_arrays(np.asarray(u, float), np.asarray(v, float))
+        h = np.full(u.shape, float(depth))
+        if relief:
+            h = h + relief * map_coordinates(field, [(v - y[0]) / c, (u - x[0]) / c], order=1, mode="nearest")
+        return np.stack([u, v, h], -1)
+
+    g = length / (52 if relief else 27)
+    return panel(dome, o, np.arange(-0.22, 0.22, g / length) * length, np.arange(-0.56, 0.56, g / length) * length, holes=gaps, depth=depth, gap=0.0, radius=min(0.0007, length * 0.005), step=length / (95 if relief else 60))
 
 
 def badge(c, a, b, tilt=0.0, facing="x"):
@@ -214,10 +248,10 @@ def on_bumper(front_, z, y, out=0.0):
 def tail_lamps():
     out = []
     add = lambda mat, m: out.append((mat, BODY, m.both()))
-    bars = [np.array(curve(b + b[:1], 90)[:-1]) for b in BARS]
+    bars = [soften(curve(b + b[:1], 240)[:-1], 0.0040)[::2] for b in BARS]
     # The painted panel they are let into.
-    whole = body.TAIL_PANEL + [(0.8868, 0.7205), (0.7829, 0.7212), (0.7136, 0.7222), (0.6317, 0.7236), (0.5403, 0.7262), (0.4144, 0.7285)]
-    m = shell(rear, whole, 0.0, holes=bars, depth=0.010, radius=0.0030, gap=0.0036, du=0.018, dv=0.014, step=0.0075)
+    whole = body.TAIL_PANEL + [(0.8868, 0.7195), (0.7829, 0.7195), (0.7136, 0.7200), (0.6317, 0.7210), (0.5403, 0.7230), (0.4144, 0.7250)]
+    m = shell(rear, whole, 0.0, holes=bars, depth=0.010, radius=0.0026, gap=0.0022, du=0.018, dv=0.014, step=0.0075)
     add("paint", m)
     n = S.tail_plan.length
     back = [(0.4060, 0.7180), (n * 0.985, 0.7180), (0.8800, 0.8600), (0.8050, 0.9180), (0.6900, 0.9460), (0.4700, 0.9460), (0.4200, 0.9150)]
@@ -229,10 +263,10 @@ def tail_lamps():
     for k, bar in enumerate(bars):
         holes = [t, b] if k == 2 else []
         add("lens_red", shell(rear, inset(bar, 0.0016), -0.0010, holes=holes, depth=0.012, radius=0.0030, gap=0.0, du=0.014, dv=0.011, step=0.0065))
-        add("reflector_red", flutes(rear, bar, 0.0068, 0.0018, 0.013, bowl=0.016, rows=7, margin=-0.001))
+        add("reflector_red", flutes(rear, bar, 0.0068, 0.0009, 0.011, bowl=0.012, rows=7, margin=-0.001))
     for q in (t, b):
-        add("lens_smoke", shell(rear, q, -0.0012, depth=0.003, radius=0.0006, gap=0.0, du=0.012, dv=0.006, hem=False, step=0.006))
-        add("reflector", flutes(rear, q, 0.0056, 0.0020, 0.0085, rows=5, margin=-0.002))
+        add("flute", shell(rear, inset(q, -0.0010), -0.0014, depth=0.003, radius=0.0006, gap=0.0, du=0.012, dv=0.006, hem=False, step=0.006))
+        add("reflector", flutes(rear, inset(q, -0.0022), 0.0062, 0.0008, 0.0085, rows=5, margin=-0.002))
     out.extend(stop_lamp())
     out.extend(markers())
     out.extend(plate())
@@ -249,14 +283,15 @@ def stop_lamp():
     fn = lambda u, v: S.deck(along(-np.asarray(v, float)), np.asarray(u, float) / 0.70)
     lens = lambda off: (lambda u, v: fn(u, v) + np.array([off, 0, 0]))
     out = [("lens_red", BODY, panel(lens(0.0015), inset(o, 0.0015), np.arange(y - 0.01, y + 0.012, 0.005), np.arange(-0.13, 0.13, 0.02), out=-1, depth=0.012, gap=0.0, radius=0.0025, step=0.006))]
-    u = L(-0.129, 0.129, arc_steps(90))
-    zig = 0.012 + 0.0022 * np.abs(np.sin(u / 0.0075 * np.pi))
-    a, b = fn(u, np.full_like(u, y - 0.0125)), fn(u, np.full_like(u, y + 0.0125))
-    zig = zig + 0.004
-    ps = [a + np.stack([zig, 0 * u, 0 * u], -1), b + np.stack([zig, 0 * u, 0 * u], -1)]
-    g = np.gradient(zig, u)
-    nn = unit(np.stack([-np.ones_like(u), 0 * u, g], -1))
-    out.append(("reflector_red", BODY, rings(ps, [nn, nn], False)))
+    # Behind the glass a bright red back, finely ribbed, that closes it off all round.
+    u = L(-0.1345, 0.1345, arc_steps(90))
+    rows = []
+    for v, d in ((-0.0150, 0.0045), (-0.0125, 0.0070), (-0.0060, 0.0095), (0.0, 0.0105), (0.0060, 0.0095), (0.0125, 0.0070), (0.0160, 0.0045)):
+        rows.append(fn(u, np.full_like(u, y + v)) + np.stack([d + 0.0010 * np.abs(np.sin(u / 0.0075 * np.pi)), 0 * u, 0 * u], -1))
+    rows = np.array(rows)
+    nn = unit(np.cross(np.gradient(rows, axis=1), np.gradient(rows, axis=0)))
+    nn *= np.where(nn[..., :1] > 0, -1, 1)
+    out.append(("reflector_red", BODY, rings(list(rows), list(nn), False)))
     return out
 
 
@@ -288,9 +323,21 @@ def markers():
 
 def plate():
     out = []
-    m = box((0, 0, 0), (0.0012, 0.0762, 0.1524), 0.001, 1)
+    m = box((0.0004, 0, 0), (0.0008, 0.0762, 0.1524), 0.0006, 1)
     at = lambda m: m.move((-2.1370, 0.7985, 0.0))
     out.append(("chrome", BODY, at(ring_frame(0.1545, 0.0785, 0.0050, 0.004))))
+    # Its face, with a mark cut 0.4 mm into it: what each car wears is in marks.py.
+    v, face, floor, rim = marks.cut("gengwu", 0.066, 0.1522, 0.0760)
+    lay = lambda q, x: np.stack([np.full(len(q), x), q[:, 1], q[:, 0]], -1)
+    back = np.tile([-1.0, 0, 0], (len(v), 1))
+    m = m + Mesh(lay(v, -0.0010), back, face).fixed()
+    e = v[rim[:, 1]] - v[rim[:, 0]]
+    e = unit(np.stack([np.zeros(len(e)), e[:, 0], -e[:, 1]], -1))
+    a, b = lay(v[rim[:, 0]], -0.0010), lay(v[rim[:, 1]], -0.0010)
+    n, sink = len(a), np.array([0.0004, 0, 0])
+    k = np.arange(n)
+    wall = Mesh(np.r_[a, b, b + sink, a + sink], np.tile(e, (4, 1)), np.r_[np.c_[k, k + n, k + 2 * n], np.c_[k, k + 2 * n, k + 3 * n]]).fixed()
+    out.append(("etch", BODY, at(Mesh(lay(v, -0.0006), back, floor).fixed() + wall)))
     out.append(("plate", BODY, at(m)))
     out.append(("chrome", BODY, at(merge([turn(lathe([(0.0001, 0.0035), (0.004, 0.003), (0.0048, 0.0)], n=10), "z", np.pi / 2).move((-0.0015, y, z)) for y in (0.063,) for z in (-0.089, 0.089)]))))
     # A plain blue oval on the right of the lid.
