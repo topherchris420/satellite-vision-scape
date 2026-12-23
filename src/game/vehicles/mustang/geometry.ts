@@ -31,6 +31,8 @@ export interface MustangPiece {
   runs: { material: string; count: number }[];
   /** Point the piece turns about, car space. */
   pivot: Vec3;
+  /** For each corner of the paint, which comes first, whether what is under it is plastic. */
+  plastic: Uint8Array;
 }
 
 export interface MustangGeometry {
@@ -52,6 +54,46 @@ const slotOf = (material: string) =>
   : CLEAR.has(material) ? SLOT.glass
   : LAMPS.has(material) ? SLOT.lamp
   : SLOT.solid; // prettier-ignore
+
+/**
+ * The panels under the paint that are not steel: bumper covers and what is set into them,
+ * sills and the boot spoiler. Every panel is a shell of its own, so where a shell lies on
+ * the car says which it is. Car space.
+ */
+export function plasticPanels({ position, index }: Pick<ModelPart, "position" | "index">): Uint8Array {
+  const corners = position.length / 3;
+  const parent = Uint32Array.from({ length: corners }, (_, i) => i);
+  const find = (i: number): number => {
+    while (parent[i] !== i) i = parent[i] = parent[parent[i]];
+    return i;
+  };
+  // Corners in the same place belong together even where the shading is split.
+  const at = new Map<string, number>();
+  for (let i = 0; i < corners; i++) {
+    const key = [0, 1, 2].map((k) => Math.round(position[i * 3 + k] * 1e4)).join();
+    const twin = at.get(key);
+    if (twin === undefined) at.set(key, i);
+    else parent[find(i)] = find(twin);
+  }
+  for (let i = 0; i < index.length; i += 3) {
+    parent[find(index[i])] = find(index[i + 1]);
+    parent[find(index[i + 1])] = find(index[i + 2]);
+  }
+  const box = new Map<number, [number, number, number, number]>();
+  for (let i = 0; i < corners; i++) {
+    const [x, y] = [position[i * 3], position[i * 3 + 1]];
+    const b = box.get(find(i));
+    if (!b) box.set(find(i), [x, x, y, y]);
+    else [b[0], b[1], b[2], b[3]] = [Math.min(b[0], x), Math.max(b[1], x), Math.min(b[2], y), Math.max(b[3], y)];
+  }
+  return Uint8Array.from({ length: corners }, (_, i) => {
+    const [x0, x1, y0, y1] = box.get(find(i))!;
+    const cover = y1 < 0.73 && (x0 > 1.5 || x1 < -1.45);
+    const sill = y1 < 0.33;
+    const spoiler = x1 < -1.8 && y0 > 1;
+    return cover || sill || spoiler ? 1 : 0;
+  });
+}
 
 /** Joins the parts of one moving piece, sorted into one draw per slot. `flip` turns a wheel to face the other side. */
 function piece(parts: ModelPart[], pivot: Vec3, flip = false): MustangPiece {
@@ -86,14 +128,22 @@ function piece(parts: ModelPart[], pivot: Vec3, flip = false): MustangPiece {
     if (k > start) geometry.addGroup(start, k - start, slot);
   }
   geometry.setAttribute("position", new THREE.BufferAttribute(position, 3));
+  // Where each corner sits on the undamaged car. Paint, grain and folds are drawn from this,
+  // so they stay put while the metal moves and carry on from panel to panel.
+  const from = toBody(pivot);
+  geometry.setAttribute("rest", new THREE.BufferAttribute(position.map((p, i) => p + from[i % 3]), 3));
   geometry.setAttribute("normal", new THREE.BufferAttribute(normal, 3));
   geometry.setAttribute("shade", new THREE.BufferAttribute(shade, 1, true));
   geometry.setAttribute("wear", new THREE.BufferAttribute(new Float32Array(corners), 1));
+  geometry.setAttribute("rub", new THREE.BufferAttribute(new Uint8Array(corners * 4), 4, true));
   geometry.setIndex(new THREE.BufferAttribute(index, 1));
   geometry.computeBoundingSphere();
   // Dents and open doors stay inside a slightly larger sphere.
   if (geometry.boundingSphere) geometry.boundingSphere.radius += 0.4;
-  return { geometry, runs: sorted.map((p) => ({ material: p.material, count: p.shade.length })), pivot };
+  const painted = sorted.filter((p) => slotOf(p.material) === SLOT.paint).map(plasticPanels);
+  const plastic = new Uint8Array(painted.reduce((n, p) => n + p.length, 0));
+  painted.reduce((n, p) => (plastic.set(p, n), n + p.length), 0);
+  return { geometry, runs: sorted.map((p) => ({ material: p.material, count: p.shade.length })), pivot, plastic };
 }
 
 export function buildMustangGeometry(model: MustangModel): MustangGeometry {
@@ -111,11 +161,22 @@ export function buildMustangGeometry(model: MustangModel): MustangGeometry {
   };
 }
 
-/** Writes the colour and surface attributes of a piece for one car's trim. */
+/** A copy of a piece for one car to bend and paint. What never changes is shared between cars. */
+export function ownGeometry(target: MustangPiece, finishes: Finishes): THREE.BufferGeometry {
+  const geometry = target.geometry.clone();
+  geometry.setAttribute("rest", target.geometry.getAttribute("rest"));
+  const { color, surface } = finish(target, finishes);
+  geometry.setAttribute("color", color);
+  geometry.setAttribute("surface", surface);
+  return geometry;
+}
+
+/** Writes the colour and surface attributes of a piece for one car's trim. Paint keeps its colour in the material. */
 export function finish(target: MustangPiece, finishes: Finishes): { color: THREE.BufferAttribute; surface: THREE.BufferAttribute } {
   const at = target.geometry.getAttribute("position");
   const color = new Float32Array(at.count * 3);
   const surface = new Float32Array(at.count * 3);
+  target.plastic.forEach((plastic, i) => (surface[i * 3] = plastic));
   let v = 0;
   for (const { material, count } of target.runs) {
     const f = finishes[material];

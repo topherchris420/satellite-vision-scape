@@ -1,13 +1,26 @@
 import * as THREE from "three";
+import { foldAt } from "./folds";
 import { anchor, type Anchors, type Lattice } from "./lattice";
 
 /** Nodes that carry each point of the skin. */
 const PER = 5;
+/** Probes whose scuffs reach each point, how far they reach, and the drag (m) that leaves about two thirds of a full mark. */
+const NEAR = 3;
+const REACH = 0.27;
+const DRAG = 0.05;
+
+/** Where a car can be rubbed, how far each place has been dragged along x, y and z, and how many of the mesh's corners, from the first, show it. */
+export interface Scuffs {
+  at: ArrayLike<number>;
+  drag: Float32Array;
+  corners: number;
+}
 
 /**
  * Bends one mesh with the lattice. The skin follows the nodes around it, creases
  * where the metal has flowed, and, if the geometry has a `wear` attribute, writes
- * there how badly (the Mustang's paint turns that into primer and torn steel).
+ * there how badly. A `rub` attribute gets how much each point has been scraped along
+ * each axis of the mesh. The Mustang's paint is drawn from the two.
  */
 export class Dents {
   /** Every corner the GPU draws, as modelled. */
@@ -26,16 +39,28 @@ export class Dents {
   private readonly position: THREE.BufferAttribute;
   private readonly normal: THREE.BufferAttribute;
   private readonly wear: THREE.BufferAttribute | undefined;
+  private readonly rub: THREE.BufferAttribute | undefined;
+  /** For each point the probes nearest to it, and how much of each it feels. */
+  private readonly probe: Uint16Array | null = null;
+  private readonly feel: Float32Array | null = null;
+  private readonly rubbed: Uint8Array | null = null;
   /** Turns a movement of the lattice into one of this mesh. */
   private readonly inverse: number[];
   private bent = false;
 
   /** `place` takes the mesh, as modelled, to the space the lattice was built in. */
-  constructor(geometry: THREE.BufferGeometry, place: THREE.Matrix4, lattice: Lattice, nodes: number) {
+  constructor(
+    geometry: THREE.BufferGeometry,
+    place: THREE.Matrix4,
+    lattice: Lattice,
+    nodes: number,
+    private readonly scuffs: Scuffs | null = null,
+  ) {
     this.position = geometry.getAttribute("position") as THREE.BufferAttribute;
     this.normal = geometry.getAttribute("normal") as THREE.BufferAttribute;
     this.wear = geometry.getAttribute("wear") as THREE.BufferAttribute | undefined;
-    for (const a of [this.position, this.normal, this.wear]) a?.setUsage(THREE.DynamicDrawUsage);
+    this.rub = geometry.getAttribute("rub") as THREE.BufferAttribute | undefined;
+    for (const a of [this.position, this.normal, this.wear, this.rub]) a?.setUsage(THREE.DynamicDrawUsage);
     this.rest = Float32Array.from(this.position.array);
     this.restNormal = Float32Array.from(this.normal.array);
     const { point, first } = weld(this.rest);
@@ -58,10 +83,7 @@ export class Dents {
       const z = e[2] * a + e[6] * b + e[10] * c + e[14];
       car.set([x, y, z], i * 3);
       this.corner.set([a, b, c], i * 3);
-      // Folds a panel falls into when it crumples: ridged waves, off any axis.
-      const u = Math.abs(Math.sin(x * 21 + Math.sin(z * 9) * 1.4 + y * 6));
-      const w = Math.abs(Math.sin(z * 17 + Math.sin(x * 11 + 2) * 1.7 - y * 13));
-      this.fold[i] = (0.55 - u) * 0.6 + (0.5 - w) * 0.5 + Math.sin(x * 43 + z * 29 + y * 37) * 0.16;
+      this.fold[i] = foldAt(x, y, z);
     }
     this.bind = anchor(car, lattice, Array.from({ length: nodes }, (_, i) => i), PER);
     this.smooth0 = new Float32Array(n * 3);
@@ -69,6 +91,67 @@ export class Dents {
     this.shift = new Float32Array(n * 3);
     this.harm = new Float32Array(n);
     this.faceNormals(this.smooth0);
+    if (!scuffs || !this.rub) return;
+    // Points are numbered in the order their corners come, so these are the first ones too.
+    let marked = 0;
+    for (let i = 0; i < scuffs.corners; i++) marked = Math.max(marked, point[i] + 1);
+    this.probe = new Uint16Array(marked * NEAR);
+    this.feel = new Float32Array(marked * NEAR);
+    this.rubbed = new Uint8Array(marked * 3);
+    const far = new Float64Array(NEAR);
+    const at = Float32Array.from(scuffs.at);
+    for (let i = 0; i < marked; i++) {
+      far.fill(REACH);
+      const x = car[i * 3];
+      const y = car[i * 3 + 1];
+      const z = car[i * 3 + 2];
+      for (let p = 0; p < at.length; p += 3) {
+        // Most probes are too far away along the car's length alone.
+        const dx = at[p] - x;
+        if (dx >= REACH || dx <= -REACH) continue;
+        const dy = at[p + 1] - y;
+        const dz = at[p + 2] - z;
+        const d = Math.sqrt(dx * dx + dy * dy + dz * dz);
+        if (d >= far[NEAR - 1]) continue;
+        let k = NEAR - 1;
+        for (; k > 0 && far[k - 1] > d; k--) {
+          far[k] = far[k - 1];
+          this.probe[i * NEAR + k] = this.probe[i * NEAR + k - 1];
+        }
+        far[k] = d;
+        this.probe[i * NEAR + k] = p;
+      }
+      let sum = 0.3;
+      for (let k = 0; k < NEAR; k++) sum += this.feel[i * NEAR + k] = (1 - far[k] / REACH) ** 2;
+      for (let k = 0; k < NEAR; k++) this.feel[i * NEAR + k] /= sum;
+    }
+  }
+
+  /** Marks each point with what has been dragged across it, 0 to 255 along each axis. Returns the most. */
+  private scrape(): number {
+    const { probe, feel, rubbed, scuffs, inverse: v } = this;
+    if (!probe || !feel || !rubbed || !scuffs) return 0;
+    const { drag } = scuffs;
+    let most = 0;
+    for (let i = 0; i < rubbed.length; i += 3) {
+      let x = 0;
+      let y = 0;
+      let z = 0;
+      for (let k = i, e = i + NEAR; k < e; k++) {
+        const p = probe[k];
+        x += feel[k] * drag[p];
+        y += feel[k] * drag[p + 1];
+        z += feel[k] * drag[p + 2];
+      }
+      const all = Math.sqrt(x * x + y * y + z * z);
+      const mark = all > 1e-5 ? (255 * (1 - Math.exp(-all / DRAG))) / all : 0;
+      // Lengths have no sign, and the mesh's axes are the car's in another order.
+      rubbed[i] = mark * (Math.abs(v[0]) * x + Math.abs(v[1]) * y + Math.abs(v[2]) * z);
+      rubbed[i + 1] = mark * (Math.abs(v[3]) * x + Math.abs(v[4]) * y + Math.abs(v[5]) * z);
+      rubbed[i + 2] = mark * (Math.abs(v[6]) * x + Math.abs(v[7]) * y + Math.abs(v[8]) * z);
+      most = Math.max(most, rubbed[i], rubbed[i + 1], rubbed[i + 2]);
+    }
+    return most;
   }
 
   private faceNormals(out: Float32Array): void {
@@ -112,7 +195,7 @@ export class Dents {
   apply(moved: Float32Array, damage: ArrayLike<number>): void {
     const { rest, restNormal: rn, bind, fold, smooth, smooth0, shift, harm, point } = this;
     const [m0, m1, m2, m3, m4, m5, m6, m7, m8] = this.inverse;
-    let most = 0;
+    let most = this.scrape();
     for (let i = 0; i < fold.length; i++) {
       const o = i * 3;
       let x = 0;
@@ -141,6 +224,15 @@ export class Dents {
     const p = this.position.array;
     const n = this.normal.array;
     const wear = this.wear?.array;
+    const { rubbed, scuffs } = this;
+    const rub = rubbed && this.rub?.array;
+    if (rub && scuffs)
+      for (let i = 0; i < scuffs.corners; i++) {
+        const q = point[i] * 3;
+        rub[i * 4] = rubbed[q];
+        rub[i * 4 + 1] = rubbed[q + 1];
+        rub[i * 4 + 2] = rubbed[q + 2];
+      }
     for (let i = 0; i < point.length; i++) {
       const o = i * 3;
       const q = point[i] * 3;
@@ -159,6 +251,7 @@ export class Dents {
     }
     this.position.needsUpdate = this.normal.needsUpdate = true;
     if (this.wear) this.wear.needsUpdate = true;
+    if (rub && this.rub) this.rub.needsUpdate = true;
   }
 }
 
