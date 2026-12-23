@@ -41,6 +41,7 @@ import { GameRuntime } from "@/components/game/GameRuntime";
 import { GameHUD } from "@/components/game/GameHUD";
 import { SpectralGrade } from "@/components/game/SpectralGrade";
 import type { AfterHoursSnapshot } from "@/game/afterhours/AfterHoursHud";
+import { isTextEntry } from "@/game/core/DomInput";
 import { GameplayState } from "@/game/core/GameState";
 import type { FreeRoamSnapshot } from "@/game/freeroam/FreeRoamHud";
 import { beginFreeRoam, checkController, type FrLaunch, type LaunchResult } from "@/lib/freeroam-ui";
@@ -668,7 +669,8 @@ export function SiteScene({ fieldEntry = null }: { fieldEntry?: string | null })
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
+      // Leave seed entry and native select type-ahead to the focused control.
+      if (e.repeat || e.metaKey || e.ctrlKey || e.altKey || isTextEntry(e.target)) return;
       switch (e.code) {
         case "Digit1":
           setMode((m) => (gameUnavailable.current ? m : "play"));

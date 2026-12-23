@@ -9,7 +9,7 @@ const MAX_LOOK_DELTA = 280;
 /** Mouse events discarded right after the lock engages, for the same reason. */
 const EVENTS_IGNORED_AFTER_LOCK = 2;
 
-function isTextEntry(target: EventTarget | null): boolean {
+export function isTextEntry(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
   return target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName);
 }
