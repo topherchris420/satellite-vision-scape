@@ -4,9 +4,9 @@ Choose **Walk the site** and two 1994–95 Mustang convertibles are parked about
 
 They are fiction. They stand for nothing about the real site.
 
-| In the lot                                                                                                                            | From the side window                                                                                                          |
-| ------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| ![The white Mustang convertible with its white top up in the car park, the black-topped one behind it](media/screens/mustang/lot.jpg) | ![Red pleated leather seats, door trim and steering wheel seen through the open side window](media/screens/mustang/cabin.jpg) |
+| In the lot                                                                                                                            | Through the side window, path traced in the studio                                                                       |
+| ------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| ![The white Mustang convertible with its white top up in the car park, the black-topped one behind it](media/screens/mustang/lot.jpg) | ![Red pleated leather seats in low sun, the steering wheel throwing its shadow on them](media/screens/mustang/cabin.jpg) |
 
 ## The car
 
