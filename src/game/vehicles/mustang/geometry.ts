@@ -7,7 +7,7 @@ export const SLOT = { paint: 0, solid: 1, lamp: 2, glass: 3 } as const;
 const SLOTS = 4;
 
 /** Procedural surface detail, read by the shader in materials.ts. */
-export const DETAIL = { plain: 0, leather: 1, carpet: 2, vinyl: 3, tyre: 4, brushed: 5, cloth: 6 } as const;
+export const DETAIL = { plain: 0, leather: 1, carpet: 2, vinyl: 3, tyre: 4, brushed: 5, cloth: 6, liner: 7 } as const;
 
 /** Which lamp circuit a piece of lens belongs to. The high stop lamp lights only with the brakes. */
 export const CIRCUIT = { head: 0, tail: 1, reverse: 2, marker: 3, stop: 4 } as const;
@@ -33,6 +33,8 @@ export interface MustangPiece {
   pivot: Vec3;
   /** For each corner of the paint, which comes first, whether what is under it is plastic. */
   plastic: Uint8Array;
+  /** The corners of the black sheets behind the panels: the first, and the one after the last. */
+  liner: readonly [number, number];
 }
 
 export interface MustangGeometry {
@@ -55,12 +57,13 @@ const slotOf = (material: string) =>
   : LAMPS.has(material) ? SLOT.lamp
   : SLOT.solid; // prettier-ignore
 
-/**
- * The panels under the paint that are not steel: bumper covers and what is set into them,
- * sills and the boot spoiler. Every panel is a shell of its own, so where a shell lies on
- * the car says which it is. Car space.
- */
-export function plasticPanels({ position, index }: Pick<ModelPart, "position" | "index">): Uint8Array {
+/** Longest edge (m) of a sheet behind the panels. Any longer and it cannot follow them into a dent. */
+const LINER_EDGE = 0.3;
+
+type Box = [x0: number, x1: number, y0: number, y1: number, z0: number, z1: number];
+
+/** For each corner of a part, the box around the connected shell it belongs to. Car space. */
+function shells({ position, index }: Pick<ModelPart, "position" | "index">): Box[] {
   const corners = position.length / 3;
   const parent = Uint32Array.from({ length: corners }, (_, i) => i);
   const find = (i: number): number => {
@@ -79,20 +82,102 @@ export function plasticPanels({ position, index }: Pick<ModelPart, "position" | 
     parent[find(index[i])] = find(index[i + 1]);
     parent[find(index[i + 1])] = find(index[i + 2]);
   }
-  const box = new Map<number, [number, number, number, number]>();
+  const boxes = new Map<number, Box>();
   for (let i = 0; i < corners; i++) {
-    const [x, y] = [position[i * 3], position[i * 3 + 1]];
-    const b = box.get(find(i));
-    if (!b) box.set(find(i), [x, x, y, y]);
-    else [b[0], b[1], b[2], b[3]] = [Math.min(b[0], x), Math.max(b[1], x), Math.min(b[2], y), Math.max(b[3], y)];
+    const root = find(i);
+    let box = boxes.get(root);
+    if (!box) boxes.set(root, (box = [Infinity, -Infinity, Infinity, -Infinity, Infinity, -Infinity]));
+    for (let k = 0; k < 3; k++) {
+      box[k * 2] = Math.min(box[k * 2], position[i * 3 + k]);
+      box[k * 2 + 1] = Math.max(box[k * 2 + 1], position[i * 3 + k]);
+    }
   }
-  return Uint8Array.from({ length: corners }, (_, i) => {
-    const [x0, x1, y0, y1] = box.get(find(i))!;
+  return Array.from({ length: corners }, (_, i) => boxes.get(find(i))!);
+}
+
+/**
+ * The panels under the paint that are not steel: bumper covers and what is set into them,
+ * sills and the boot spoiler. Every panel is a shell of its own, so where a shell lies on
+ * the car says which it is.
+ */
+export function plasticPanels(paint: Pick<ModelPart, "position" | "index">): Uint8Array {
+  return Uint8Array.from(shells(paint), ([x0, x1, y0, y1]) => {
     const cover = y1 < 0.73 && (x0 > 1.5 || x1 < -1.45);
     const sill = y1 < 0.33;
     const spoiler = x1 < -1.8 && y0 > 1;
     return cover || sill || spoiler ? 1 : 0;
   });
+}
+
+/**
+ * Black sheets hang behind the panels, so that a gap looks into shadow and not through the
+ * car. This parts them from what else is that black, like the seams in the cabin.
+ */
+export function partLiners(part: ModelPart): ModelPart[] {
+  const liner = shells(part).map(([x0, x1, y0, y1, z0, z1]) => (x1 > 0.8 || x0 < -1.25) && Math.max(x1 - x0, y1 - y0, z1 - z0) > 0.2);
+  const pick = (material: string, wanted: boolean): ModelPart => {
+    const kept: number[] = [];
+    const to = liner.map((l, i) => (l === wanted ? kept.push(i) - 1 : -1));
+    const three = (from: Float32Array) => Float32Array.from({ length: kept.length * 3 }, (_, i) => from[kept[Math.floor(i / 3)] * 3 + (i % 3)]);
+    return {
+      owner: part.owner,
+      material,
+      position: three(part.position),
+      normal: three(part.normal),
+      shade: Uint8Array.from(kept, (i) => part.shade[i]),
+      index: Uint32Array.from(part.index).filter((i) => liner[i] === wanted).map((i) => to[i]),
+    };
+  };
+  return [pick(part.material, false), finer(pick("liner", true), LINER_EDGE)];
+}
+
+/**
+ * The same part with no edge longer than `longest` metres, so that it can bend. The surface
+ * does not move, and an edge two triangles share is cut at the same point on both sides.
+ */
+export function finer(part: ModelPart, longest: number): ModelPart {
+  const position = Array.from(part.position);
+  const normal = Array.from(part.normal);
+  const shade = Array.from(part.shade);
+  const cut = new Map<string, number>();
+  /** The corner halfway along an edge, or -1 if the edge is short enough. */
+  const middle = (a: number, b: number): number => {
+    const along = [0, 1, 2].map((k) => position[a * 3 + k] - position[b * 3 + k]);
+    if (Math.hypot(...along) <= longest) return -1;
+    const key = `${Math.min(a, b)},${Math.max(a, b)}`;
+    const known = cut.get(key);
+    if (known !== undefined) return known;
+    const m = shade.length;
+    cut.set(key, m);
+    const n = [0, 1, 2].map((k) => normal[a * 3 + k] + normal[b * 3 + k]);
+    const l = Math.hypot(...n) || 1;
+    for (let k = 0; k < 3; k++) {
+      position.push((position[a * 3 + k] + position[b * 3 + k]) / 2);
+      normal.push(n[k] / l);
+    }
+    shade.push((shade[a] + shade[b]) / 2);
+    return m;
+  };
+  const index: number[] = [];
+  const todo = Array.from(part.index);
+  while (todo.length > 0) {
+    let [a, b, c] = todo.splice(-3);
+    let [ab, bc, ca] = [middle(a, b), middle(b, c), middle(c, a)];
+    const cuts = +(ab >= 0) + +(bc >= 0) + +(ca >= 0);
+    // Turned so that the first edge is cut and, of two, the last one is not.
+    while (cuts % 3 && (ab < 0 || (cuts === 2 && ca >= 0))) [a, b, c, ab, bc, ca] = [b, c, a, bc, ca, ab];
+    if (cuts === 0) index.push(a, b, c);
+    else if (cuts === 1) todo.push(a, ab, c, ab, b, c);
+    else if (cuts === 2) todo.push(a, ab, c, ab, bc, c, ab, b, bc);
+    else todo.push(a, ab, ca, ab, b, bc, ca, bc, c, ab, bc, ca);
+  }
+  return {
+    ...part,
+    position: Float32Array.from(position),
+    normal: Float32Array.from(normal),
+    shade: Uint8Array.from(shade),
+    index: Uint32Array.from(index),
+  };
 }
 
 /** Joins the parts of one moving piece, sorted into one draw per slot. `flip` turns a wheel to face the other side. */
@@ -143,14 +228,17 @@ function piece(parts: ModelPart[], pivot: Vec3, flip = false): MustangPiece {
   const painted = sorted.filter((p) => slotOf(p.material) === SLOT.paint).map(plasticPanels);
   const plastic = new Uint8Array(painted.reduce((n, p) => n + p.length, 0));
   painted.reduce((n, p) => (plastic.set(p, n), n + p.length), 0);
-  return { geometry, runs: sorted.map((p) => ({ material: p.material, count: p.shade.length })), pivot, plastic };
+  const runs = sorted.map((p) => ({ material: p.material, count: p.shade.length }));
+  const l = runs.findIndex((r) => r.material === "liner");
+  const first = runs.slice(0, Math.max(0, l)).reduce((n, r) => n + r.count, 0);
+  return { geometry, runs, pivot, plastic, liner: [first, first + (runs[l]?.count ?? 0)] };
 }
 
 export function buildMustangGeometry(model: MustangModel): MustangGeometry {
   const of = (owner: Owner) => model.filter((p) => p.owner === owner);
   const hinge = (s: number): Vec3 => [DOOR.front - 0.02, 0, s * 0.8];
   return {
-    body: piece(of("body"), [0, 0, 0]),
+    body: piece(of("body").flatMap((p) => (p.material === "void" ? partLiners(p) : p)), [0, 0, 0]),
     doors: [piece(of("door_left"), hinge(-1)), piece(of("door_right"), hinge(1))],
     wheels: [piece(of("wheel"), [0, 0, 0], true), piece(of("wheel"), [0, 0, 0])],
     steering: piece(of("steering"), STEERING.hub),

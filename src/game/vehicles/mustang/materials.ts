@@ -18,6 +18,7 @@ export function finishesFor(trim: MustangTrim): Finishes {
     seal: f([0.012, 0.012, 0.013], 0.55),
     rubber: f([0.016, 0.016, 0.017], 0.62),
     void: f([0.006, 0.006, 0.007], 0.9),
+    liner: f([0.006, 0.006, 0.007], 0.9, 0, DETAIL.liner),
     chrome: f([0.86, 0.87, 0.88], 0.07, 1),
     badge: f([0.012, 0.035, 0.22], 0.2),
     tail_red: f([0.55, 0.02, 0.02], 0.25),
@@ -212,6 +213,16 @@ export function solidMaterial(): THREE.MeshStandardMaterial {
     shader.vertexShader = shader.vertexShader
       .replace("#include <common>", "#include <common>\nattribute vec3 surface;\nvarying vec3 vSurface;")
       .replace("#include <begin_vertex>", "#include <begin_vertex>\nvSurface = surface;")
+      .replace(
+        "#include <project_vertex>",
+        `#include <project_vertex>
+if ( surface.z == ${DETAIL.liner}.0 ) {
+  // A sheet behind crumpled panels must not show in front of them. Moved straight away
+  // from the eye it covers the same pixels, but loses to any panel this close behind it.
+  mvPosition.xyz *= 1.0 + 0.18 * smoothstep( 0.05, 0.4, wear ) / max( length( mvPosition.xyz ), 0.1 );
+  gl_Position = projectionMatrix * mvPosition;
+}`,
+      )
       .replace(
         "vShade = shade;",
         `// The bake knows only how much sky a corner sees. A cabin is also lit by its own sunlit parts.
