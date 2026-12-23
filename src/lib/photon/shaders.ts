@@ -677,8 +677,12 @@ fn trace(@builtin(global_invocation_id) id: vec3u) {
   let pix = id.y * W + id.x;
   rngState = pcg(pix * 9781u + pcg(U.size.z * 6271u + U.seed.x));
 
-  // Thin-lens camera.
-  let jitter = rand2();
+  // Thin-lens camera. Rays spread over two pixels, thickest in the middle, as light does on film:
+  // spread evenly over one, bright edges come out as steps. The first goes down the middle,
+  // because it tells the noise filter what the pixel is of.
+  let u = rand2();
+  let tent = select(1.0 - sqrt(2.0 - 2.0 * u), sqrt(2.0 * u) - 1.0, u < vec2f(0.5));
+  let jitter = vec2f(0.5) + select(tent, vec2f(0.0), U.size.z == 0u);
   let ndc = vec2f((f32(id.x) + jitter.x) / f32(W) * 2.0 - 1.0, 1.0 - (f32(id.y) + jitter.y) / f32(H) * 2.0);
   let tanHalf = U.camPos.w;
   let aspect = U.camFwd.w;
@@ -700,6 +704,7 @@ fn trace(@builtin(global_invocation_id) id: vec3u) {
   var gNormal = vec3f(0.0);
   var gDepth = INF;
   var gAlbedo = vec3f(1.0);
+  var throughPane = false;
   let bounces = U.size.w;
 
   for (var bounce = 0u; bounce <= bounces; bounce++) {
@@ -790,7 +795,8 @@ fn trace(@builtin(global_invocation_id) id: vec3u) {
         gNormal = ng;
         gAlbedo = broad;
       }
-      if (s.kind == 2.0 && U.size.z == 0u) {
+      throughPane = s.kind == 2.0;
+      if (throughPane && U.size.z == 0u) {
         // Through a window the filter follows the edges of what is behind it.
         gAlbedo = vec3f(0.5);
         var start = p + dir * EPS * 4.0;
@@ -907,14 +913,20 @@ fn trace(@builtin(global_invocation_id) id: vec3u) {
   // The sum of the light, and of its brightness squared: the filter needs to know how noisy a pixel is.
   let bright = luminance(radiance);
   accum[pix] = prev + vec4f(radiance, bright * bright);
+  if (!(abs(gAlbedo.x) + abs(gAlbedo.y) + abs(gAlbedo.z) < 1e6)) { gAlbedo = vec3f(0.5); }
+  let colour = vec4f(clamp(gAlbedo, vec3f(0.03), vec3f(1.0)), 1.0);
   if (U.size.z == 0u) {
     // The filter weighs neighbours by these; one bad value would spoil a whole patch.
     let nn = dot(gNormal, gNormal);
     if (!(nn > 0.25 && nn < 4.0)) { gNormal = -dir; }
     if (!(gDepth >= 0.0)) { gDepth = 1e4; }
-    if (!(abs(gAlbedo.x) + abs(gAlbedo.y) + abs(gAlbedo.z) < 1e6)) { gAlbedo = vec3f(0.5); }
     gbuf[pix * 2u] = vec4f(normalize(gNormal), min(gDepth, 1e6));
-    gbuf[pix * 2u + 1u] = vec4f(clamp(gAlbedo, vec3f(0.03), vec3f(1.0)), 1.0);
+    gbuf[pix * 2u + 1u] = colour;
+  } else if (!throughPane) {
+    // A pixel on a shut line sees both the paint and the gap: its colour is their average.
+    // With only the first sample's, thin lines came out dotted.
+    let mean = gbuf[pix * 2u + 1u];
+    gbuf[pix * 2u + 1u] = mean + (colour - mean) / f32(U.size.z + 1u);
   }
 }
 `;

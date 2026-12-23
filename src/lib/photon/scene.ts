@@ -99,10 +99,10 @@ const SURFACES: Record<string, PhotonMaterial> = {
   reflector: plain([0.86, 0.87, 0.88], 0.14, { metalness: 1, emission: [9_000, 8_100, 6_400] }),
   bulb: plain([0.9, 0.9, 0.88], 0.1, { emission: [90_000, 81_000, 64_000] }),
   reverse: plain([0.86, 0.87, 0.88], 0.14, { metalness: 1 }),
-  reflector_red: plain([0.62, 0.035, 0.028], 0.2, { metalness: 0.75, emission: [6_000, 150, 120] }),
+  reflector_red: plain([0.62, 0.035, 0.028], 0.2, { metalness: 0.75, emission: [260, 4, 3] }),
   stop: plain([0.62, 0.035, 0.028], 0.2, { metalness: 0.75 }),
-  amber: plain([0.95, 0.27, 0.015], 0.25, { metalness: 0.35, emission: [5_000, 1_700, 110] }),
-  amber_bulb: plain([0.95, 0.38, 0.05], 0.2, { emission: [16_000, 6_000, 500] }),
+  amber: plain([0.95, 0.27, 0.015], 0.25, { metalness: 0.35, emission: [380, 110, 6] }),
+  amber_bulb: plain([0.95, 0.38, 0.05], 0.2, { emission: [4_000, 1_450, 110] }),
   // Laminated windscreen glass with its green edge, and the plastics of the lamps.
   glass: sheet([0.88, 0.93, 0.905]),
   lens: sheet([0.955, 0.96, 0.955]),
