@@ -43,15 +43,15 @@ Every frame adds one or more **samples** to every pixel: a ray from a thin lens,
 
 ## Speed
 
-The frame rate on a real GPU has **not** been measured: every image here was made on SwiftShader, Chromium's software Vulkan. These times are from the **Mustang studio render** workflow on a GitHub-hosted runner, at 640 × 360 and 16 samples:
+The frame rate on a real GPU has **not** been measured: every image here was made on SwiftShader, Chromium's software Vulkan. These times are from the **Mustang studio render** workflow on a GitHub-hosted runner, at 640 × 360 and 16 samples. Runners differ: the filter, unchanged, took 0.9 s longer in one run than in the one before.
 
 | Preset               | GPU time a sample | Filter, glare, tone map |
 | -------------------- | ----------------- | ----------------------- |
-| Desert noon          | 3.1 s             | 1.7 s                   |
-| Golden hour          | 2.9 s             | 1.7 s                   |
-| Dusk, lamps on       | 2.2 s             | 1.7 s                   |
-| Studio, black        | 3.1 s             | 1.8 s                   |
-| Studio, red metallic | 3.2 s             | 1.7 s                   |
+| Desert noon          | 3.4 s             | 2.3 s                   |
+| Golden hour          | 3.5 s             | 2.3 s                   |
+| Dusk, lamps on       | 3.0 s             | 2.3 s                   |
+| Studio, black        | 3.9 s             | 2.3 s                   |
+| Studio, red metallic | 4.3 s             | 2.3 s                   |
 
 A graphics card is far faster at this kind of work; how much faster here is unmeasured.
 
