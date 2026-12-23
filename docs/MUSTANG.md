@@ -23,7 +23,7 @@ node scripts/pack-mustang.mjs mustang.glb             # writes public/assets/veh
 | `mustang.glb`        | 161,154   | 1.3 MB | the game, and the studio on phones |
 | `mustang-studio.glb` | 619,154   | 3.8 MB | the path-traced studio             |
 
-Both hold one wheel, drawn four times. The game's copy is thinned by how far a change would move the _reflections_, not only the surface, because reflections are most of what one sees of a car: fewer than 1% of the points on its paint mirror something more than 5° away from where the full model would.
+Both hold one wheel, drawn four times, so a car on screen is 219,312 triangles in the game and 744,000 in the studio. The game's copy is thinned by how far a change would move the _reflections_, not only the surface, because reflections are most of what one sees of a car: fewer than 1% of the points on its paint mirror something more than 5° away from where the full model would.
 
 `src/game/vehicles/mustang/model.ts` reads the files, `geometry.ts` and `materials.ts` dress them, and doors, wheels, steering wheel and needles move on their own. The needles show the simulated engine speed and road speed. The physics does not use the model: `body.ts` has the car's outline as a few curves, and a test holds the two together.
 
