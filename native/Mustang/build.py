@@ -177,6 +177,35 @@ def write_glb(path, car, ao):
     print(f"{path}: {count} triangles, {os.path.getsize(path) / 1e6:.1f} MB")
 
 
+def rig(car):
+    """The car as objects an engine can move: one a part, its origin where it turns, under one empty."""
+    import assemble
+    import look
+    import stage
+    from cabin import DIAL, HUB
+    from kit import Mesh, to_blender
+
+    pivots = {4: HUB, 5: (DIAL["x"], DIAL["y"], DIAL["tach"]), 6: (DIAL["x"], DIAL["y"], DIAL["speed"]), 7: (0.725, 0, -0.8), 8: (0.725, 0, 0.8)}
+    corners = ("wheel_FR", "wheel_RR", "wheel_FL", "wheel_RL")
+    root = bpy.data.objects.new("Mustang", None)
+    bpy.context.collection.objects.link(root)
+    for owner, name in assemble.OWNERS.items():
+        mats = [m for o, m in car if o == owner]
+        for k in range(4 if owner == 0 else 1):
+            at = assemble.placed(Mesh([[0, 0, 0]], [[0, 0, 1]], np.zeros((0, 3), int)), k).p[0] if owner == 0 else np.array(pivots.get(owner, (0, 0, 0)), float)
+            whole, slots = Mesh(), []
+            for i, mat in enumerate(mats):
+                m = assemble.placed(car[owner, mat], k) if owner == 0 else car[owner, mat]
+                whole = whole + m
+                slots.append(np.full(len(m.f), i))
+            ob = stage.add(corners[k] if owner == 0 else name, whole.move(-at))
+            for mat in mats:
+                ob.data.materials.append(look.mat(mat))
+            ob.data.polygons.foreach_set("material_index", np.concatenate(slots))
+            ob.location = to_blender(at)
+            ob.parent = root
+
+
 def main():
     argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else sys.argv[1:]
     ap = argparse.ArgumentParser()
@@ -197,12 +226,14 @@ def main():
     if a.blend or a.fbx:
         stage.reset()
         look.ready()
-        for mat, m in assemble.standing(car).items():
-            stage.add(mat, m, look.mat(mat))
+        rig(car)
         if a.blend:
             bpy.ops.wm.save_as_mainfile(filepath=os.path.abspath(a.blend), compress=True)
         if a.fbx:
-            bpy.ops.export_scene.fbx(filepath=os.path.abspath(a.fbx), apply_unit_scale=True, mesh_smooth_type="FACE")
+            bpy.ops.export_scene.fbx(
+                filepath=os.path.abspath(a.fbx), object_types={"EMPTY", "MESH"}, apply_unit_scale=True,
+                mesh_smooth_type="FACE", use_tspace=True, add_leaf_bones=False, bake_anim=False,
+            )
 
 
 if __name__ == "__main__":

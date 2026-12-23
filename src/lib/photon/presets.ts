@@ -56,7 +56,7 @@ export const LIGHTING: LightingPreset[] = [
     domes: SITE_DOMES,
     label: "Golden hour",
     sun: { elevation: 7, azimuth: 15 },
-    ev100: 11.4,
+    ev100: 11.9,
     ground: { kind: 0, albedo: RED_EARTH, roughness: 0.92 },
     lampsLit: false,
     rects: [],
@@ -67,20 +67,20 @@ export const LIGHTING: LightingPreset[] = [
     domes: SITE_DOMES,
     label: "Dusk, lamps on",
     sun: { elevation: -3.2, azimuth: 150 },
-    ev100: 5.0,
+    ev100: 5.7,
     ground: { kind: 0, albedo: RED_EARTH, roughness: 0.92 },
     lampsLit: true,
-    // The headlamps' light: a rectangle over each lens, about 200,000 cd/m², facing forward.
+    // The headlamps' light: a rectangle ahead of each lens, clear of the bumper, about 200,000 cd/m², facing forward.
     rects: [
       {
-        corner: [2.245, 0.6, -0.66],
+        corner: [2.36, 0.6, -0.66],
         u: [0, 0.085, 0],
         v: [0, 0, 0.26],
         radiance: [210_000, 190_000, 150_000],
         hidden: true,
       },
       {
-        corner: [2.245, 0.6, 0.4],
+        corner: [2.36, 0.6, 0.4],
         u: [0, 0.085, 0],
         v: [0, 0, 0.26],
         radiance: [210_000, 190_000, 150_000],
@@ -92,18 +92,24 @@ export const LIGHTING: LightingPreset[] = [
     id: "studio",
     label: "Studio",
     sun: null,
-    ev100: 8.9,
+    ev100: 8.7,
     ground: { kind: 1, albedo: [0.06, 0.06, 0.062], roughness: 0.32 },
     lampsLit: false,
-    room: 38,
+    room: 24,
     rects: [
-      // A 5 × 2.4 m overhead diffuser, and a tall strip box along the near flank.
-      { corner: [-2.5, 3.4, -1.2], u: [5, 0, 0], v: [0, 0, 2.4], radiance: [3_200, 3_150, 3_050] },
+      // A 5.4 × 1.7 m overhead diffuser does the lighting. A dimmer strip, low along the near
+      // flank, gives the doors a reflection to be read by: white paint under more goes flat.
       {
-        corner: [1.8, 0.25, 3.3],
-        u: [-4.2, 0, 0],
-        v: [0, 2.3, 0.35],
-        radiance: [2_400, 2_400, 2_400],
+        corner: [-2.7, 3.1, -1.0],
+        u: [5.4, 0, 0],
+        v: [0, 0, 1.7],
+        radiance: [3_400, 3_350, 3_250],
+      },
+      {
+        corner: [2.6, 1.25, 4.2],
+        u: [-5.2, 0, 0],
+        v: [0, 0.55, 0.12],
+        radiance: [1_500, 1_520, 1_560],
       },
     ],
   },

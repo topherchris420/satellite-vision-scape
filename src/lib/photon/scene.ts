@@ -85,8 +85,8 @@ const SURFACES: Record<string, PhotonMaterial> = {
   disc: plain([0.42, 0.41, 0.4], 0.3, { metalness: 1 }),
   steel: plain([0.5, 0.49, 0.48], 0.34, { metalness: 1 }),
   // Inside.
-  seat: plain([0.3, 0.011, 0.015], 0.4, { flake: GRAIN.leather }),
-  trim: plain([0.22, 0.009, 0.012], 0.5, { flake: GRAIN.vinyl }),
+  seat: plain([0.215, 0.007, 0.011], 0.4, { flake: GRAIN.leather }),
+  trim: plain([0.155, 0.006, 0.009], 0.5, { flake: GRAIN.vinyl }),
   pad: plain([0.02, 0.02, 0.021], 0.5, { flake: GRAIN.vinyl }),
   black: plain([0.018, 0.018, 0.0195], 0.42, { flake: GRAIN.vinyl }),
   steel_grey: plain([0.06, 0.062, 0.066], 0.42),
@@ -95,9 +95,9 @@ const SURFACES: Record<string, PhotonMaterial> = {
   white: plain([0.85, 0.85, 0.83], 0.5),
   dial: plain([0.02, 0.02, 0.022], 0.5),
   needle: plain([0.95, 0.16, 0.03], 0.4),
-  // Lamps: aluminised bowls behind real lenses. About 200,000 cd/m² where the filament shows.
-  reflector: plain([0.86, 0.87, 0.88], 0.14, { metalness: 1, emission: [42_000, 38_000, 30_000] }),
-  bulb: plain([0.9, 0.9, 0.88], 0.1, { emission: [210_000, 190_000, 150_000] }),
+  // Lamps: aluminised bowls behind real lenses. The light they throw is in presets.ts.
+  reflector: plain([0.86, 0.87, 0.88], 0.14, { metalness: 1, emission: [9_000, 8_100, 6_400] }),
+  bulb: plain([0.9, 0.9, 0.88], 0.1, { emission: [90_000, 81_000, 64_000] }),
   reverse: plain([0.86, 0.87, 0.88], 0.14, { metalness: 1 }),
   reflector_red: plain([0.62, 0.035, 0.028], 0.2, { metalness: 0.75, emission: [6_000, 150, 120] }),
   stop: plain([0.62, 0.035, 0.028], 0.2, { metalness: 0.75 }),

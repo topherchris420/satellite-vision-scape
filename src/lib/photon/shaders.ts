@@ -666,14 +666,33 @@ fn trace(@builtin(global_invocation_id) id: vec3u) {
     if (bounce == 0u) {
       gDepth = t;
       gNormal = s.n;
-      gAlbedo = select(s.base, vec3f(0.5), s.kind == 2.0);
-      gAlbedo = max(mix(gAlbedo, vec3f(0.6), s.metal), vec3f(0.03));
+      gAlbedo = max(mix(s.base, vec3f(0.6), s.metal), vec3f(0.03));
+      if (s.kind == 2.0 && U.size.z == 0u) {
+        // Through a window the filter follows the edges of what is behind it.
+        gAlbedo = vec3f(0.5);
+        var start = p + dir * EPS * 4.0;
+        for (var pane = 0u; pane < 6u; pane++) {
+          let behind = intersect(start, dir);
+          if (behind.t >= INF) { break; }
+          let tri = u32(behind.tri);
+          let at = start + dir * behind.t;
+          let q = surfaceAt(tri, behind.u, behind.v, at);
+          start = at + dir * EPS * 4.0;
+          if (q.kind == 2.0) { continue; }
+          gDepth = length(at - org);
+          gNormal = select(q.n, -q.n, dot(q.n, dir) > 0.0);
+          gAlbedo = mix(mix(q.base, vec3f(0.6), q.metal), vec3f(0.5), 0.25);
+          break;
+        }
+      }
     }
 
     // A lit lamp is seen glowing, through its lens or not; the light it throws comes
     // from the rectangle in front of it, which is sampled directly.
     if (specular && any(s.emission > vec3f(0.0))) {
-      radiance += throughput * s.emission;
+      // A headlamp's bowl gathers its light forwards: from the side it is only a faint glow round the bulb.
+      let beam = select(1.0, 0.03 + pow(abs(dir.x), 14.0), s.metal > 0.9);
+      radiance += throughput * s.emission * beam;
     }
 
     // Thin glass: a reflection, and the rest straight through, both exact.
@@ -681,11 +700,14 @@ fn trace(@builtin(global_invocation_id) id: vec3u) {
       let c = abs(dot(s.n, wo));
       let r1 = fresnelDielectric(c, 1.52);
       let rr = r1 + (1.0 - r1) * (1.0 - r1) * r1 / (1.0 - r1 * r1);
-      if (rand() < rr) {
+      // What the camera sees in a window is worth looking at both ways, however faint the reflection.
+      let pr = select(rr, clamp(rr, 0.3, 0.7), bounce == 0u);
+      if (rand() < pr) {
+        throughput *= rr / pr;
         dir = reflect(dir, s.n);
         org = p + ng * EPS * 4.0;
       } else {
-        throughput *= s.base;
+        throughput *= s.base * (1.0 - rr) / (1.0 - pr);
         org = p - ng * EPS * 4.0;
       }
       specular = true;
@@ -758,7 +780,9 @@ fn trace(@builtin(global_invocation_id) id: vec3u) {
   // A sample that went wrong (not a number, or infinite) would spread through the filter.
   if (any(radiance != radiance) || any(abs(radiance) > vec3f(1e18))) { radiance = vec3f(0.0); }
   let prev = select(vec4f(0.0), accum[pix], U.size.z > 0u);
-  accum[pix] = prev + vec4f(radiance, 1.0);
+  // The sum of the light, and of its brightness squared: the filter needs to know how noisy a pixel is.
+  let bright = luminance(radiance);
+  accum[pix] = prev + vec4f(radiance, bright * bright);
   if (U.size.z == 0u) {
     // The filter weighs neighbours by these; one bad value would spoil a whole patch.
     if (any(gNormal != gNormal) || dot(gNormal, gNormal) < 0.25) { gNormal = -dir; }
@@ -771,9 +795,10 @@ fn trace(@builtin(global_invocation_id) id: vec3u) {
 `;
 
 /**
- * Edge-avoiding a-trous wavelet filter (Dammertz et al. 2010) on the demodulated
- * light, run a few times with a widening step. It stops at edges in depth, normal
- * and colour, and fades out as samples accumulate so the converged picture is untouched.
+ * Edge-avoiding a-trous wavelet filter (Dammertz et al. 2010) on the demodulated light,
+ * run a few times with a widening step. It stops at edges in depth and normal, and where
+ * brightness differs by more than the pixels' own noise explains (the variance guide of
+ * SVGF, Schied et al. 2017). A converged pixel has no noise left, so it is left alone.
  */
 export const DENOISE = /* wgsl */ `
 ${UNIFORMS}
@@ -784,12 +809,22 @@ ${UNIFORMS}
 @group(0) @binding(4) var<storage, read> accum: array<vec4f>;
 @group(0) @binding(5) var<uniform> P: vec4u; // x: step of this pass
 
-fn lightAt(i: u32, first: bool) -> vec3f {
-  if (first) {
-    let a = accum[i];
-    return a.rgb / max(a.w, 1.0) / max(gbuf[i * 2u + 1u].rgb, vec3f(0.03));
-  }
-  return src[i].rgb;
+const LUMA = vec3f(0.2126, 0.7152, 0.0722);
+
+/** The light at a pixel with its surface's colour taken out, and the variance of its brightness. */
+fn lightAt(i: u32, first: bool) -> vec4f {
+  if (!first) { return src[i]; }
+  let a = accum[i];
+  let n = f32(U.size.z + 1u);
+  let albedo = max(gbuf[i * 2u + 1u].rgb, vec3f(0.03));
+  let mean = a.rgb / n;
+  let l = dot(mean, LUMA);
+  let k = dot(albedo, LUMA);
+  // With one sample there is no telling; take it to be as noisy as it is bright.
+  let v = select(max(a.w / n - l * l, 0.0) / max(n - 1.0, 1.0), l * l, n < 2.0);
+  let q = vec4f(mean / albedo, v / (k * k));
+  if (any(q != q) || any(abs(q) > vec4f(1e30))) { return vec4f(0.0); }
+  return q;
 }
 
 @compute @workgroup_size(8, 8)
@@ -800,37 +835,52 @@ fn atrous(@builtin(global_invocation_id) id: vec3u) {
   let stepSize = i32(P.x);
   let first = stepSize == 1;
   let i = id.y * W + id.x;
-  var c = lightAt(i, first);
-  if (any(c != c) || any(abs(c) > vec3f(1e18))) { c = vec3f(0.0); }
+  let c = lightAt(i, first);
+  if (U.view.w <= 0.0) { dst[i] = c; return; }
   let g = gbuf[i * 2u];
-  let samples = max(accum[i].w, 1.0);
-  let sigmaC = 0.9 * U.view.w / sqrt(samples);
-  if (sigmaC < 0.004) { dst[i] = vec4f(c, 1.0); return; }
+  // One pixel's variance is itself a guess from a few samples; its neighbours' steady it.
+  var noise = 0.0;
+  var nsum = 0.0;
+  for (var dy = -1; dy <= 1; dy++) {
+    for (var dx = -1; dx <= 1; dx++) {
+      let x = clamp(i32(id.x) + dx, 0, i32(W) - 1);
+      let y = clamp(i32(id.y) + dy, 0, i32(H) - 1);
+      let j = u32(y) * W + u32(x);
+      let w = f32((2 - abs(dx)) * (2 - abs(dy))) * max(0.05, dot(g.xyz, gbuf[j * 2u].xyz));
+      noise += lightAt(j, first).w * w;
+      nsum += w;
+    }
+  }
+  let lc = dot(c.rgb, LUMA);
+  let tolerance = U.view.w * (4.0 * sqrt(noise / nsum) + 0.004 * lc) + 1e-6;
   let kernel = array<f32, 3>(0.375, 0.25, 0.0625);
   var sum = vec3f(0.0);
+  var vsum = 0.0;
   var wsum = 0.0;
-  let lc = log(1.0 + dot(c, vec3f(0.2126, 0.7152, 0.0722)));
   for (var dy = -2; dy <= 2; dy++) {
     for (var dx = -2; dx <= 2; dx++) {
       let x = i32(id.x) + dx * stepSize;
       let y = i32(id.y) + dy * stepSize;
       if (x < 0 || y < 0 || x >= i32(W) || y >= i32(H)) { continue; }
       let j = u32(y) * W + u32(x);
-      var q = lightAt(j, first);
-      if (any(q != q) || any(abs(q) > vec3f(1e18))) { continue; }
+      let q = lightAt(j, first);
       let gq = gbuf[j * 2u];
       let h = kernel[abs(dx)] * kernel[abs(dy)];
       let wn = pow(max(0.0, dot(g.xyz, gq.xyz)), 64.0);
       let wz = exp(-abs(g.w - gq.w) / (0.02 * g.w * f32(stepSize) + 1e-4));
-      let lq = log(1.0 + dot(q, vec3f(0.2126, 0.7152, 0.0722)));
-      let wc = exp(-abs(lc - lq) / sigmaC);
+      let wc = exp(-abs(lc - dot(q.rgb, LUMA)) / tolerance);
       let w = h * wn * wz * wc;
       if (!(w > 0.0)) { continue; }
-      sum += q * w;
+      sum += q.rgb * w;
+      vsum += q.w * w * w;
       wsum += w;
     }
   }
-  dst[i] = vec4f(select(c, sum / wsum, wsum > 1e-8), 1.0);
+  if (wsum > 1e-8) {
+    dst[i] = vec4f(sum / wsum, vsum / (wsum * wsum));
+  } else {
+    dst[i] = c;
+  }
 }
 `;
 
