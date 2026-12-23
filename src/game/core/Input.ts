@@ -93,6 +93,8 @@ export interface VirtualInput {
   /** Held button: jump on foot, handbrake while driving. */
   action: boolean;
   interactRequested: boolean;
+  /** One-shot: change between the view from behind and the character's own eyes. */
+  viewRequested: boolean;
   /** Held on-screen receiver tuning: −1, 0 or +1. */
   tune: number;
   /** Held on-screen terminal dial: −1, 0 or +1. */
@@ -116,6 +118,7 @@ export class InputState {
     sprint: false,
     action: false,
     interactRequested: false,
+    viewRequested: false,
     tune: 0,
     dial: 0,
     aim: false,
@@ -151,6 +154,7 @@ export class InputState {
     this.virtual.moveY = 0;
     this.virtual.action = false;
     this.virtual.interactRequested = false;
+    this.virtual.viewRequested = false;
     this.virtual.tune = 0;
     this.virtual.dial = 0;
     this.virtual.aim = false;
@@ -172,6 +176,7 @@ export class InputState {
 
   wasPressed(action: Action): boolean {
     if (action === "interact" && this.virtual.interactRequested) return true;
+    if (action === "firstPerson" && this.virtual.viewRequested) return true;
     const codes = KEY_BINDINGS[action];
     for (let i = 0; i < codes.length; i++) if (this.pressed.has(codes[i])) return true;
     return false;
@@ -222,6 +227,7 @@ export class InputState {
   endFrame(): void {
     this.pressed.clear();
     this.virtual.interactRequested = false;
+    this.virtual.viewRequested = false;
     this.lookAccumX = 0;
     this.lookAccumY = 0;
     this.zoomAccum = 0;

@@ -10,8 +10,12 @@ import {
   glassMaterial,
   lampMaterial,
   paintMaterial,
+  partMesh,
   solidMaterial,
 } from "@/game/vehicles/mustang/materials";
+import { WHEEL } from "@/game/vehicles/mustang/body";
+import { loadModel } from "@/game/vehicles/mustang/model";
+import { MUSTANGS } from "@/game/vehicles/mustang/spec";
 import {
   exposureFromEv100,
   orbitBasis,
@@ -64,32 +68,25 @@ export class RasterStudio {
     this.scene.add(this.ground);
   }
 
-  setCar(paint: Paint): void {
-    const g = buildMustangGeometry();
+  async setCar(paint: Paint): Promise<void> {
+    const g = buildMustangGeometry(await loadModel("game"));
     for (const m of this.materials) m.dispose();
     this.car.clear();
-    const trim = { paint: paint.base, leather: [0.42, 0.018, 0.022] as const };
-    const finishes = finishesFor(trim, [0.012, 0.012, 0.013]);
+    const trim = { ...MUSTANGS.white.trim, paint: paint.base };
+    const finishes = finishesFor(trim);
     this.paint = paintMaterial(trim);
     this.materials = [this.paint, solidMaterial(), lampMaterial(this.circuits), glassMaterial()];
-    const add = (piece: MustangPiece) => {
+    const add = (piece: MustangPiece, at = piece.pivot) => {
       const { color, surface } = finish(piece, finishes);
       piece.geometry.setAttribute("color", color);
       piece.geometry.setAttribute("surface", surface);
-      const mesh = new THREE.Mesh(piece.geometry, this.materials);
-      mesh.position.set(...toBody(piece.pivot));
-      mesh.castShadow = mesh.receiveShadow = true;
+      const mesh = partMesh(piece.geometry, this.materials);
+      mesh.position.set(...toBody(at));
       this.car.add(mesh);
     };
-    [g.body, ...g.doors, g.wheels[0], g.wheels[1], g.steering, ...g.needles].forEach(add);
-    // The rear wheels are the front ones moved back.
-    for (const w of g.wheels) {
-      const mesh = new THREE.Mesh(w.geometry, this.materials);
-      const p = toBody(w.pivot);
-      mesh.position.set(p[0], p[1], p[2] - 2.553);
-      mesh.castShadow = true;
-      this.car.add(mesh);
-    }
+    for (const piece of [g.body, ...g.doors, g.steering, ...g.needles]) add(piece);
+    for (const x of [WHEEL.frontX, WHEEL.rearX])
+      g.wheels.forEach((w, i) => add(w, [x, WHEEL.radius, (i ? 1 : -1) * WHEEL.track]));
   }
 
   setPaint(paint: Paint): void {

@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0a1c2e"/><stop offset=".62" stop-color="#2f6f93"/><stop offset=".78" stop-color="#f3b27a"/></linearGradient>
+    <radialGradient id="dome" cx=".36" cy=".26" r=".85"><stop offset="0" stop-color="#ffffff"/><stop offset=".55" stop-color="#dfe3e4"/><stop offset="1" stop-color="#8c9aa5"/></radialGradient>
+  </defs>
+  <rect width="512" height="512" fill="url(#sky)"/>
+  <path d="M0 372 96 344l70 18 88-24 98 22 74-18 86 26v144H0Z" fill="#7c2f1c"/>
+  <circle cx="256" cy="262" r="142" fill="url(#dome)"/>
+  <g fill="none" stroke="#7f8d97" stroke-width="5" stroke-linejoin="round" opacity=".55">
+    <path d="m256 120 78 60-30 92h-96l-30-92Z"/>
+    <path d="m334 180 57 42M304 272l44 92M208 272l-44 92M178 180l-57 42M208 272l48 82 48-82"/>
+  </g>
+  <path d="M0 384c120-22 392-22 512 0v128H0Z" fill="#b1492a"/>
+  <path d="m244 380-92 132h208l-92-132Z" fill="#33302f"/>
+  <path d="m254 396-3 26h10l-3-26Zm-6 44-4 40h24l-4-40Z" fill="#f3efe6"/>
+</svg>

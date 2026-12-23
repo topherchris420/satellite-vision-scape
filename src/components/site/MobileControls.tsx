@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ChevronUp, ChevronDown, Hand, Triangle, Zap } from "lucide-react";
+import { ChevronUp, ChevronDown, Eye, Hand, Triangle, Zap } from "lucide-react";
 import { mobileInput, resetMobileInput } from "@/lib/mobile-input";
 import type { ControlMode } from "./Controls";
 
@@ -215,12 +215,15 @@ export function MobileControls({
   mode,
   combat = false,
   aiming = false,
+  view = false,
 }: {
   mode: ControlMode;
   /** Free Roam is running: show the weapon. */
   combat?: boolean;
   /** The sights are up (the game's word, not the button's). */
   aiming?: boolean;
+  /** Offer the view through the character's own eyes. */
+  view?: boolean;
 }) {
   const [boost, setBoost] = useState(false);
 
@@ -241,6 +244,17 @@ export function MobileControls({
       <div className="pointer-events-none absolute bottom-0 left-0 z-20 flex items-end gap-3 p-4 pb-6">
         <Joystick />
         <div className="flex flex-col items-center gap-3">
+          {mode === "play" && view && (
+            <button
+              onPointerDown={() => {
+                mobileInput.view = true;
+              }}
+              aria-label="Change view"
+              className="pointer-events-auto flex h-12 w-12 touch-none select-none items-center justify-center rounded-xl border border-white/20 bg-black/35 text-white/90 backdrop-blur-sm transition active:bg-white/25"
+            >
+              <Eye className="h-6 w-6" />
+            </button>
+          )}
           <button
             onClick={toggleBoost}
             aria-pressed={boost}

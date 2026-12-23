@@ -7,6 +7,7 @@ import {
   type OrbitCamera,
 } from "@/lib/photon/presets";
 import { materialsFor, packMaterials, PAINTS, type PackedCar } from "@/lib/photon/scene";
+import type { ModelFile } from "@/game/vehicles/mustang/model";
 import type { SkyMap } from "@/lib/photon/sky";
 import type { PhotonReply, PhotonRequest } from "@/lib/photon/photon.worker";
 import { RasterStudio } from "./rasterStudio";
@@ -26,7 +27,7 @@ interface Params {
   engine: Engine | null;
   hdr: "auto" | "on" | "off";
   spp: number;
-  cell: number;
+  model: ModelFile;
   ui: boolean;
   /** Samples a frame, for captures; 0 lets the page decide from the GPU time. */
   batch: number;
@@ -38,17 +39,15 @@ function readParams(): Params {
   const hdr = q.get("hdr");
   return {
     preset: LIGHTING.some((l) => l.id === q.get("light")) ? q.get("light")! : "noon",
-    paint: q.get("paint") && PAINTS[q.get("paint")!] ? q.get("paint")! : "oxford",
+    paint: q.get("paint") && PAINTS[q.get("paint")!] ? q.get("paint")! : "white",
     engine: engine === "raster" || engine === "photon" ? engine : null,
     hdr: hdr === "1" ? "on" : hdr === "0" ? "off" : "auto",
     spp: Math.max(1, Math.min(65536, Number(q.get("spp")) || 2048)),
-    cell: Math.max(
-      0.02,
-      Math.min(
-        0.06,
-        Number(q.get("cell")) || (matchMedia("(pointer: coarse)").matches ? 0.045 : 0.03),
-      ),
-    ),
+    // A phone gets the game's lighter model.
+    model:
+      q.get("model") === "game" || (!q.has("model") && matchMedia("(pointer: coarse)").matches)
+        ? "game"
+        : "studio",
     ui: q.get("ui") !== "0",
     batch: Math.max(0, Math.min(64, Number(q.get("batch")) || 0)),
   };
@@ -72,9 +71,13 @@ function useBuilder() {
   }, []);
   return useCallback(
     <K extends PhotonRequest["kind"]>(request: Omit<Extract<PhotonRequest, { kind: K }>, "id">) =>
-      new Promise<Extract<PhotonReply, { kind: K }>>((resolve) => {
+      new Promise<Extract<PhotonReply, { kind: K }>>((resolve, reject) => {
         const id = next.current++;
-        pending.current.set(id, resolve as (r: PhotonReply) => void);
+        pending.current.set(id, (r) =>
+          r.kind === "failed"
+            ? reject(new Error(r.reason))
+            : resolve(r as Extract<PhotonReply, { kind: K }>),
+        );
         worker.current?.postMessage({ ...request, id });
       }),
     [],
@@ -86,7 +89,7 @@ export function MustangStudio() {
   const wrapRef = useRef<HTMLDivElement>(null);
   const [params] = useState(readParams);
   const [engine, setEngine] = useState<Engine | null>(null);
-  const [status, setStatus] = useState("Building the car…");
+  const [status, setStatus] = useState("Fetching the car…");
   const [light, setLight] = useState(params.preset);
   const [paint, setPaint] = useState(params.paint);
   const [dof, setDof] = useState(false);
@@ -136,7 +139,7 @@ export function MustangStudio() {
           const p = await Photon.create(canvas, { hdr: params.hdr, maxSamples: params.spp });
           if (cancelled) return p.destroy();
           photon.current = p;
-          ({ car } = await build<"car">({ kind: "car", cell: params.cell }));
+          ({ car } = await build<"car">({ kind: "car", file: params.model }));
           if (cancelled) return;
           p.setCar(car);
           setEngine("photon");
@@ -148,12 +151,16 @@ export function MustangStudio() {
       }
       if (!photon.current) {
         const r = new RasterStudio(canvas);
-        r.setCar(PAINTS[params.paint]);
         raster.current = r;
+        await r.setCar(PAINTS[params.paint]);
+        if (cancelled) return;
         setEngine("raster");
       }
       setStatus("");
-    })();
+    })().catch((e: unknown) => {
+      console.error(e);
+      if (!cancelled) setStatus("The car could not be loaded. Reload the page to try again.");
+    });
     return () => {
       cancelled = true;
       photon.current?.destroy();
@@ -267,7 +274,7 @@ export function MustangStudio() {
       {ui && (
         <div className="pointer-events-none absolute inset-x-0 top-0 flex flex-wrap items-start justify-between gap-3 p-3 text-white sm:p-4">
           <div className="pointer-events-auto max-w-[22rem] rounded-lg bg-black/55 p-3 backdrop-blur">
-            <div className="text-sm font-semibold">Mustang LX 5.0 convertible</div>
+            <div className="text-sm font-semibold">Mustang convertible</div>
             <div className="mt-0.5 text-xs text-white/70">
               {engine === "photon"
                 ? "Path traced on your GPU: physical sky, sun and bounced light, in high dynamic range."

@@ -1,9 +1,8 @@
-import { PROVING_HREF } from "@/lib/chapters";
 import { useState, type ReactNode } from "react";
 import { ChevronDown, Compass, Flag, Footprints, MoonStar } from "lucide-react";
 import { createRaceTarget } from "@/game/freeroam/RaceTracker";
 import { readBest } from "@/lib/freeroam-ui";
-import { CITY_BRIEFING_HREF, DAILY_BREAD_BRIEFING_HREF } from "@/lib/chapters";
+import { CHAPTER_HREF, CITY_BRIEFING_HREF, DAILY_BREAD_BRIEFING_HREF, PROVING_HREF } from "@/lib/chapters";
 import { formatRaceTime, parseRaceLink } from "@/lib/freeroam/race";
 
 /**
@@ -42,6 +41,7 @@ export function Landing({
   hasDailyBread = false,
   hasCityDossier = false,
   onRace,
+  onDrive,
   onWalk,
   onSurvey,
   onAfterHours,
@@ -52,6 +52,8 @@ export function Landing({
   hasDailyBread?: boolean;
   hasCityDossier?: boolean;
   onRace: () => void;
+  /** Straight to the driver's door of the white Mustang. */
+  onDrive: () => void;
   onWalk: () => void;
   onSurvey: () => void;
   onAfterHours: () => void;
@@ -115,7 +117,38 @@ export function Landing({
         key needed; the ghost is a recording.
       </p>
 
-      <div className="mt-5 grid gap-2 sm:grid-cols-3">
+      <div className="relative mt-5 overflow-hidden rounded-xl border border-white/15 bg-[#1a0f0b]">
+        <button
+          onClick={onDrive}
+          className="group flex w-full flex-col text-left focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-white sm:min-h-40 sm:flex-row"
+        >
+          <span className="order-2 flex flex-1 flex-col justify-center p-4 sm:order-1 sm:pr-2">
+            <span className="font-sans text-2xl font-light tracking-[-.03em] text-white">Drive the Mustang</span>
+            <span className="mt-1.5 font-sans text-[12px] leading-relaxed text-white/65">
+              Straight to the driver&apos;s door of a white convertible with a red cabin. The road is yours, and if you
+              hit something the bodywork bends.
+            </span>
+            <span className="mt-3 inline-flex min-h-10 w-fit items-center rounded-lg bg-white px-4 font-sans text-[13px] font-semibold text-[#1a0f0b] transition group-hover:bg-red-100">
+              Take the wheel
+            </span>
+          </span>
+          <img
+            src="/mustang-drive.jpg"
+            alt="The white Mustang convertible on the site road, with a radome behind it"
+            width={960}
+            height={540}
+            className="order-1 h-36 w-full object-cover sm:order-2 sm:h-auto sm:w-[52%] sm:[mask-image:linear-gradient(90deg,transparent,#000_22%)]"
+          />
+        </button>
+        <a
+          href="/mustang"
+          className="absolute right-2 top-2 rounded-md bg-black/55 px-2.5 py-1.5 font-sans text-[11px] text-white/85 backdrop-blur transition hover:bg-black/80 hover:text-white"
+        >
+          See it in the studio
+        </a>
+      </div>
+
+      <div className="mt-2 grid gap-2 sm:grid-cols-3">
         <Option
           icon={<MoonStar size={12} className="text-[#7fd6d0]" />}
           title={returning ? "Continue After Hours" : "After Hours"}
@@ -136,10 +169,22 @@ export function Landing({
         />
       </div>
 
-
-      <a href={PROVING_HREF} className="mt-3 flex items-center justify-between rounded-xl border border-amber-300/30 bg-amber-300/10 px-4 py-3 text-xs text-amber-100 hover:bg-amber-300/20">
-        <strong>Proving Ground</strong> San Fierro · Coastal drive, crash tests &amp; pursuit →
-      </a>
+      <div className="mt-2 grid gap-2 font-sans text-[11px] leading-snug text-amber-100/70 sm:grid-cols-2">
+        <a
+          href={CHAPTER_HREF["san-fierro"]}
+          className="rounded-xl border border-amber-300/30 bg-amber-300/10 px-3.5 py-3 transition hover:bg-amber-300/20"
+        >
+          <strong className="block text-[13px] text-amber-100">San Fierro, the story</strong>
+          The chapter before this one: a city, its streets and its side jobs.
+        </a>
+        <a
+          href={PROVING_HREF}
+          className="rounded-xl border border-amber-300/30 bg-amber-300/10 px-3.5 py-3 transition hover:bg-amber-300/20"
+        >
+          <strong className="block text-[13px] text-amber-100">Proving Ground</strong>
+          A coastal drive, crash tests and a pursuit.
+        </a>
+      </div>
       <details className="group mt-4" open={openMore}>
         <summary className="flex cursor-pointer list-none items-center gap-1.5 text-[10px] font-bold uppercase tracking-[.16em] text-white/55 transition hover:text-white [&::-webkit-details-marker]:hidden">
           <ChevronDown size={12} className="transition group-open:rotate-180" /> More ways to play: all challenges, let Jev

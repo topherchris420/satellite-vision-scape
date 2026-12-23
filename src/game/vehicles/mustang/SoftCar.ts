@@ -18,7 +18,7 @@ import type { Collider } from "../../world/colliders";
 import { anchor, Lattice, type Anchors, type Beam } from "../softbody/lattice";
 import { bodyProfile, hullPoints, shellField, WHEEL } from "./body";
 
-const SECTIONS = [-2.2, -1.75, -1.253, -0.75, -0.2, 0.35, 0.85, 1.3, 1.75, 2.16];
+const SECTIONS = [-2.17, -1.75, WHEEL.rearX, -0.75, -0.2, 0.35, 0.85, WHEEL.frontX, 1.77, 2.2];
 const PER = 6;
 /** Node of section s: column 0 left, 1 centre, 2 right; row 0 low, 1 high. */
 const at = (s: number, column: number, row: number) => s * PER + column + row * 3;

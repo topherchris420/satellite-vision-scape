@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useSyncExternalStore, type ReactNode, t
 import {
   CarFront,
   Footprints,
+  Hand,
   Lightbulb,
   Map as MapIcon,
   MoonStar,
@@ -36,6 +37,11 @@ function Key({ children }: { children: string }) {
       {children}
     </kbd>
   );
+}
+
+/** What to press to act on something: the key, or on a touch screen the hand on the button that does it. */
+function ActOn({ keyName, isMobile }: { keyName: string; isMobile: boolean }) {
+  return isMobile ? <Hand size={14} aria-hidden /> : <Key>{keyName}</Key>;
 }
 
 const DESKTOP_CONTROLS: { title: string; rows: [string, string][] }[] = [
@@ -208,6 +214,7 @@ export function GameHUD({
   onStartAfterHours,
   onStartFreeRoam,
   onStartRace,
+  onDriveMustang,
   onReplayTrace,
   onLeaveFreeRoam,
   onCapture,
@@ -233,6 +240,7 @@ export function GameHUD({
   onStartFreeRoam: (launch: FrLaunch) => Promise<LaunchResult>;
   /** Race the committed recording of Jev (from a click). */
   onStartRace: () => void;
+  onDriveMustang: () => void;
   /** Watch a saved Free Roam trace. */
   onReplayTrace: (text: string) => LaunchResult;
   onLeaveFreeRoam: () => void;
@@ -363,7 +371,7 @@ export function GameHUD({
           {/* Interaction prompt */}
           {hud.prompt && hud.state === GameplayState.OnFoot && (
             <div className="absolute bottom-24 left-1/2 flex -translate-x-1/2 items-center gap-2.5 rounded-xl border border-white/10 bg-[#071014]/80 px-3.5 py-2 text-[11px] uppercase tracking-[.16em] text-white/85 backdrop-blur-md animate-in fade-in slide-in-from-bottom-1">
-              <Key>{hud.prompt.key}</Key>
+              <ActOn keyName={hud.prompt.key} isMobile={isMobile} />
               {hud.prompt.label}
             </div>
           )}
@@ -373,7 +381,7 @@ export function GameHUD({
             <div className="absolute bottom-5 left-5 flex flex-col gap-2">
               <div className={`${glass} rounded-lg px-3 py-2 font-sans text-[10px] text-white/45`}>
                 {inVehicle ? (
-                  <>W/S throttle · A/D steer · Space handbrake · L lights · {roam.active ? "F" : "E"} exit</>
+                  <>W/S throttle · A/D steer · Space handbrake · {roam.active ? "" : "B driver's eyes · "}L lights · {roam.active ? "F" : "E"} exit</>
                 ) : roam.active ? (
                   <>WASD move · Shift sprint · Space jump · RMB aim · LMB fire · F enter</>
                 ) : (
@@ -415,7 +423,7 @@ export function GameHUD({
           {/* Vehicle instruments */}
           {inVehicle && (
             <div
-              className={`${glass} absolute right-3 w-52 rounded-2xl p-4 sm:right-5 ${isMobile ? "bottom-28" : "bottom-5"}`}
+              className={`${glass} absolute right-3 w-52 rounded-2xl p-4 sm:right-5 ${isMobile ? "bottom-36 landscape:bottom-6 landscape:right-40" : "bottom-5"}`}
             >
               <div className="flex items-end justify-between">
                 <div>
@@ -446,8 +454,8 @@ export function GameHUD({
                 <span className={`flex items-center gap-1 ${hud.headlights ? "text-sky-200" : ""}`}>
                   <Lightbulb size={11} /> {hud.headlights ? "Lights on" : "Lights off"}
                 </span>
-                <span>
-                  <Key>E</Key> Exit
+                <span className="flex items-center gap-1">
+                  <ActOn keyName="E" isMobile={isMobile} /> Exit
                 </span>
               </div>
             </div>
@@ -464,6 +472,7 @@ export function GameHUD({
             hasDailyBread={hasDailyBread}
             hasCityDossier={hasCityDossier}
             onRace={onStartRace}
+            onDrive={onDriveMustang}
             onWalk={onStart}
             onSurvey={onExplore}
             onAfterHours={() => onStartAfterHours()}

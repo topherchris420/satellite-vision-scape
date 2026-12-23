@@ -38,3 +38,6 @@ dist-ssr
 native/CoastRoad/.godot/
 native/CoastPursuit/Binaries/
 native/CoastPursuit/Intermediate/
+
+# Python bytecode
+__pycache__/

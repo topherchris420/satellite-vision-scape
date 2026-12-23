@@ -50,6 +50,6 @@ export const VEHICLE_SPAWNS: { variant: VehicleVariant; x: number; z: number; ya
  * without them.
  */
 export const MUSTANG_SPAWNS: { variant: MustangVariant; x: number; z: number; yaw: number }[] = [
-  { variant: MUSTANGS.oxford, ...place({ lot: 2, local: [-3.4, -13], heading: "south", turn: 0.55 }) },
-  { variant: MUSTANGS.vibrant, ...place({ lot: 2, local: [-9.6, -12.2], heading: "north", turn: 0.5 }) },
+  { variant: MUSTANGS.white, ...place({ lot: 2, local: [-3.4, -13], heading: "south", turn: 0.55 }) },
+  { variant: MUSTANGS.black, ...place({ lot: 2, local: [-9.6, -12.2], heading: "north", turn: 0.5 }) },
 ];

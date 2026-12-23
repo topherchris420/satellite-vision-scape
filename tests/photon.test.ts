@@ -1,8 +1,17 @@
 import { describe, expect, test } from "bun:test";
 import { buildBvh, hitTriangle, traceBvh } from "@/lib/photon/bvh";
-import { buildCarMesh } from "@/game/vehicles/mustang/body";
+import { readModel } from "@/game/vehicles/mustang/model";
 import { LIGHTING, orbitBasis, DEFAULT_CAMERA, exposureFromEv100 } from "@/lib/photon/presets";
-import { materialsFor, packCar, packMaterials, PAINTS, PARTS, KIND } from "@/lib/photon/scene";
+import {
+  materialsFor,
+  packCar,
+  packMaterials,
+  PAINTS,
+  PARTS,
+  KIND,
+  standing,
+} from "@/lib/photon/scene";
+import * as shaders from "@/lib/photon/shaders";
 import {
   bakeSky,
   skyRadiance,
@@ -14,6 +23,7 @@ import {
 } from "@/lib/photon/sky";
 
 const deg = Math.PI / 180;
+const model = await readModel(await Bun.file("public/assets/vehicles/mustang.glb").arrayBuffer());
 
 /** A seeded stream, so every run tests the same rays. */
 function random(seed: number) {
@@ -25,7 +35,13 @@ function random(seed: number) {
 }
 
 describe("Photon hierarchy", () => {
-  const mesh = buildCarMesh(0.06);
+  // The outside alone is enough car to aim at, and can still be searched one triangle at a time.
+  const outside = ["paint", "vinyl", "glass", "tyre"];
+  const { points, material } = standing(model.filter((p) => outside.includes(p.material)));
+  const mesh = {
+    positions: points,
+    indices: Uint32Array.from({ length: points.length / 3 }, (_, i) => i),
+  };
   const bvh = buildBvh(mesh.positions, mesh.indices);
 
   test("finds the same nearest triangle as testing every one", () => {
@@ -61,7 +77,10 @@ describe("Photon hierarchy", () => {
   });
 
   test("packs the car for the GPU with a material for every triangle", () => {
-    const car = packCar(0.06);
+    const car = packCar(model);
+    expect(new Set(Array.from(material, (m) => PARTS[m]))).toEqual(new Set(outside));
+    // The shader's stack holds 40 levels.
+    expect(car.depth).toBeLessThan(40);
     expect(car.geo.length).toBe(car.triangles * 12);
     expect(car.shade.length).toBe(car.triangles * 12);
     for (let k = 0; k < car.triangles; k++) {
@@ -113,9 +132,8 @@ describe("Photon sky", () => {
 });
 
 describe("Photon scene", () => {
-  test("solid factory whites have no flake, and every finish is physically possible", () => {
-    expect(PAINTS.oxford.flake).toBe(0);
-    expect(PAINTS.vibrant.flake).toBe(0);
+  test("solid white has no flake, and every finish is physically possible", () => {
+    expect(PAINTS.white.flake).toBe(0);
     for (const p of Object.values(PAINTS)) {
       const list = materialsFor(p);
       expect(list[0].kind).toBe(KIND.paint);
@@ -162,5 +180,14 @@ describe("Photon scene", () => {
     expect(Math.abs(dot(b.forward, b.up))).toBeLessThan(1e-9);
     expect(b.up[1]).toBeGreaterThan(0);
     expect(b.right[1]).toBeCloseTo(0, 9);
+  });
+
+  test("no guard against bad values asks whether x != x, which a compiler may take as false", () => {
+    for (const [name, code] of Object.entries(shaders)) {
+      const fragile = [
+        ...code.replace(/\/\/.*/g, "").matchAll(/\b([\w.]+) (?:!=|==) \1(?![\w.])/g),
+      ].map((m) => m[0]);
+      expect({ name, fragile }).toEqual({ name, fragile: [] });
+    }
   });
 });

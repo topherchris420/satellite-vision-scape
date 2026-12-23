@@ -16,11 +16,17 @@ import { VehicleMaterialLibrary } from "../src/game/vehicles/VehicleMaterials";
 import { VehicleVisual } from "../src/game/vehicles/VehicleVisual";
 import { SoftSkin } from "../src/game/vehicles/softbody/SoftSkin";
 import type { MustangPhysics } from "../src/game/vehicles/mustang/MustangPhysics";
-import { buildMustangGeometry } from "../src/game/vehicles/mustang/geometry";
+import { bodyProfile, shellField } from "../src/game/vehicles/mustang/body";
+import { ContactShade, skyHidden } from "../src/game/vehicles/mustang/ContactShade";
+import { buildMustangGeometry, finish } from "../src/game/vehicles/mustang/geometry";
+import { finishesFor } from "../src/game/vehicles/mustang/materials";
+import { readModel } from "../src/game/vehicles/mustang/model";
+import { PLATE_MARKS } from "../src/game/vehicles/mustang/plateMarks";
 import { MUSTANG_SPEC, MUSTANGS } from "../src/game/vehicles/mustang/spec";
 import { frGame, step } from "./freeroam-helpers";
 
 const DT = 1 / 120;
+const model = await readModel(await Bun.file("public/assets/vehicles/mustang.glb").arrayBuffer());
 const PLAIN = { x: -300, z: -650 };
 
 /** A Mustang on level ground, with a wall a known way ahead of it if asked for. */
@@ -34,7 +40,7 @@ function setup(wall?: number) {
   const hits: number[] = [];
   events.on("impact", (e) => hits.push(e.speed));
   const manager = new VehicleManager({ ground: flat, collision, events, visuals: false });
-  const v = manager.spawnMustang(MUSTANGS.oxford, 0, 0, 0);
+  const v = manager.spawnMustang(MUSTANGS.white, 0, 0, 0);
   if (wall !== undefined)
     collision.addStatic(
       createBox({ x: 0, z: wall, hx: 8, hz: 0.5, rot: 0, y0: -1, y1: 4, layer: CollisionLayer.Structure }),
@@ -144,7 +150,7 @@ describe("the Mustang in the game", () => {
       run(1);
       game.input.keyUp(code);
     };
-    const v = game.vehicles.vehicles.find((q) => q.id === MUSTANGS.oxford.callsign)!;
+    const v = game.vehicles.vehicles.find((q) => q.id === MUSTANGS.white.callsign)!;
     expect(v.guest).toBe(true);
     const left = v.bodyToWorld(1.7, 0, -0.2, new THREE.Vector3());
     game.teleportPlayer(left.x, left.z, v.physics.yaw - Math.PI / 2);
@@ -176,16 +182,166 @@ describe("the Mustang in the game", () => {
     expect(g.camera.inHead).toBe(false);
   });
 
-  test("its bodywork is a closed, finite mesh of a Fox-body's size", () => {
-    const body = buildMustangGeometry().body.geometry;
+  test("its bodywork is a finite mesh of a 1994 Mustang's size", () => {
+    const body = buildMustangGeometry(model).body.geometry;
     body.computeBoundingBox();
     const size = body.boundingBox!.getSize(new THREE.Vector3());
-    expect(size.z).toBeGreaterThan(4.4);
-    expect(size.z).toBeLessThan(4.75);
-    expect(size.x).toBeGreaterThan(1.7);
-    expect(size.x).toBeLessThan(2.15);
+    // 4,610 mm long and 1,826 mm wide without its mirrors, which are on the doors.
+    expect(size.z).toBeGreaterThan(4.55);
+    expect(size.z).toBeLessThan(4.7);
+    expect(size.x).toBeGreaterThan(1.79);
+    expect(size.x).toBeLessThan(1.86);
     for (const q of body.getAttribute("position").array) if (!Number.isFinite(q)) throw new Error("not a number");
     for (const q of body.getAttribute("normal").array) if (!Number.isFinite(q)) throw new Error("not a number");
+  });
+
+  test("what it hits things with is the shape you see", () => {
+    const paint = model.filter((p) => p.owner === "body" && p.material === "paint");
+    let [n, sum, worst] = [0, 0, 0];
+    for (const { position: p } of paint)
+      for (let i = 0; i < p.length; i += 3) {
+        const [x, y, z] = [p[i], p[i + 1], p[i + 2]];
+        // The outer skin below the glass: not the roof frame, the spoiler or what is folded inside.
+        const { top, half } = bodyProfile(x);
+        if (y < 0.4 || y > top - 0.03 || Math.abs(z) < half - 0.12) continue;
+        const d = Math.abs(shellField(x, y, z));
+        n++;
+        sum += d;
+        worst = Math.max(worst, d);
+      }
+    expect(n).toBeGreaterThan(1000);
+    expect(sum / n).toBeLessThan(0.03);
+    expect(worst).toBeLessThan(0.14);
+  });
+
+  test("every surface of the model has a finish", () => {
+    const { body, doors, wheels, steering, needles } = buildMustangGeometry(model);
+    for (const trim of Object.values(MUSTANGS).map((m) => m.trim))
+      for (const piece of [body, ...doors, ...wheels, steering, ...needles]) {
+        const corners = piece.geometry.getAttribute("position").count;
+        expect(piece.runs.reduce((n, r) => n + r.count, 0)).toBe(corners);
+        expect(finish(piece, finishesFor(trim)).color.count).toBe(corners);
+      }
+  });
+});
+
+test("the phone's copy is the same car, with well under half the triangles", async () => {
+  const phone = await readModel(await Bun.file("public/assets/vehicles/mustang-phone.glb").arrayBuffer());
+  const parts = (m: typeof model) => [...new Set(m.map((p) => `${p.owner} ${p.material}`))].sort();
+  expect(parts(phone)).toEqual(parts(model));
+  const triangles = (m: typeof model) => m.reduce((n, p) => n + (p.index.length / 3) * (p.owner === "wheel" ? 4 : 1), 0);
+  expect(triangles(phone)).toBeLessThan(triangles(model) * 0.4);
+  // As long, as tall and as wide, to a few millimetres.
+  const reach = (m: typeof model) =>
+    [0, 1, 2].flatMap((k) => {
+      let [lo, hi] = [Infinity, -Infinity];
+      for (const p of m)
+        if (p.owner === "body")
+          for (let i = k; i < p.position.length; i += 3) [lo, hi] = [Math.min(lo, p.position[i]), Math.max(hi, p.position[i])];
+      return [lo, hi];
+    });
+  const full = reach(model);
+  reach(phone).forEach((x, i) => expect(Math.abs(x - full[i])).toBeLessThan(0.006));
+});
+
+test("the dark under the car is darkest at the tyres and lies on the ground", () => {
+  expect(skyHidden(0.757, 1.31)).toBeGreaterThan(0.95);
+  expect(skyHidden(0, 0)).toBeGreaterThan(0.9);
+  expect(skyHidden(1.5, 0)).toBeLessThan(0.2);
+  const root = new THREE.Group();
+  root.rotation.order = "YXZ";
+  const slope = (x: number, z: number) => 0.05 * x - 0.03 * z;
+  root.position.set(12, slope(12, -40), -40);
+  root.rotation.set(0.03, 0.8, 0.02);
+  const shade = new ContactShade();
+  root.add(shade.mesh);
+  shade.update(root, slope);
+  root.updateMatrixWorld(true);
+  const p = shade.mesh.geometry.getAttribute("position");
+  for (let i = 0; i < p.count; i++) {
+    const v = shade.mesh.localToWorld(new THREE.Vector3().fromBufferAttribute(p, i));
+    expect(v.y - slope(v.x, v.z)).toBeCloseTo(0.012, 4);
+  }
+  // In the air, or on its roof, it shades nothing.
+  root.position.y += 1;
+  shade.update(root, slope);
+  expect(shade.mesh.visible).toBe(false);
+  root.position.y -= 1;
+  root.rotation.z = Math.PI;
+  shade.update(root, slope);
+  expect(shade.mesh.visible).toBe(false);
+});
+
+describe("the short way into a Mustang", () => {
+  const roam = () => {
+    const game = new Game({ visuals: false });
+    game.setPaused(false);
+    return game;
+  };
+  const camera = new THREE.PerspectiveCamera();
+  const run = (game: Game, seconds: number) => {
+    for (let t = 0; t < seconds; t += 1 / 60) game.frame(1 / 60, { simulate: true, camera, establishing: false });
+  };
+
+  test("puts the player behind the wheel of the car they chose, without a key", () => {
+    for (const id of ["SN-1", "SN-2"]) {
+      const game = roam();
+      expect(game.takeWheel(id)).toBe(true);
+      // They are at the door, on their feet: the game still has to let them in.
+      expect(game.interaction.state).toBe(GameplayState.OnFoot);
+      run(game, 6);
+      expect(game.interaction.state).toBe(GameplayState.Driving);
+      expect(game.interaction.driven?.id).toBe(id);
+    }
+  });
+
+  test("a tap on the view button puts a touch player behind the driver's eyes, and back", () => {
+    const game = roam();
+    game.takeWheel("SN-1");
+    run(game, 6);
+    for (const inside of [true, false]) {
+      game.input.virtual.viewRequested = true;
+      run(game, 1);
+      expect(game.camera.firstPerson).toBe(inside);
+    }
+  });
+
+  test("asks once: getting out again leaves them on foot", () => {
+    const game = roam();
+    game.takeWheel("SN-1");
+    run(game, 6);
+    game.input.virtual.interactRequested = true;
+    run(game, 6);
+    expect(game.interaction.state).toBe(GameplayState.OnFoot);
+    run(game, 3);
+    expect(game.interaction.state).toBe(GameplayState.OnFoot);
+  });
+
+  test("is refused for a car that is not there, and in a scenario", () => {
+    const game = roam();
+    expect(game.takeWheel("SN-9")).toBe(false);
+    game.roam.startRace();
+    expect(game.takeWheel("SN-1")).toBe(false);
+  });
+});
+
+describe("the Mustangs' number plates", () => {
+  test("each car carries a mark of its own, and it fits the sheet it is drawn on", () => {
+    expect(MUSTANGS.white.mark).toBe("gengwu");
+    expect(MUSTANGS.black.mark).toBe("monad");
+    for (const mark of Object.values(PLATE_MARKS)) {
+      const strokes = mark.match(/M[^Z]*Z/g) ?? [];
+      expect(strokes.join("")).toBe(mark);
+      expect(strokes.length).toBeGreaterThan(4);
+      const at = [...mark.matchAll(/(-?[\d.]+) (-?[\d.]+)/g)].map((q) => [Number(q[1]), Number(q[2])]);
+      for (const [x, y] of at) expect(x >= 0 && x <= 100 && y >= 0 && y <= 200).toBe(true);
+    }
+  });
+
+  test("the model's own plate, which the studio shows, is cut rather than printed", async () => {
+    const studio = await readModel(await Bun.file("public/assets/vehicles/mustang-studio.glb").arrayBuffer());
+    const cut = studio.find((p) => p.material === "etch");
+    expect(cut?.position.length).toBeGreaterThan(300);
   });
 });
 
@@ -268,6 +424,29 @@ describe("the 4x4s' soft bodywork", () => {
     };
     expect(run(true)).toEqual(run(false));
   });
+});
+
+test("a helmeted driver fits under the soft top", () => {
+  const { driver } = MUSTANG_SPEC.seats;
+  const pose = new CharacterAnimator().update(1 / 60, {
+    speed: 0, grounded: true, airTime: 0, verticalVelocity: 0, turnRate: 0, seatWeight: 1, steer: 0,
+    seat: { pelvis: driver, cockpit: MUSTANG_SPEC.cockpit, turn: 0 },
+  }); // prettier-ignore
+  // Crown of the helmet, up the joints as CharacterVisual hangs them.
+  const crown = new THREE.Vector3(0, 0.224, -0.008)
+    .applyEuler(new THREE.Euler(pose.headPitch, 0, 0))
+    .add(new THREE.Vector3(0, 0.61, 0))
+    .applyEuler(new THREE.Euler(pose.spinePitch, 0, 0))
+    .add(new THREE.Vector3(driver[0], driver[1] + 0.08, driver[2]));
+  // The lowest of the car's roof within a hand's breadth of it. The model is x forward, z right.
+  let roof = Infinity;
+  for (const part of model)
+    for (let i = 0; i < part.position.length; i += 3) {
+      const [x, y, z] = [part.position[i], part.position[i + 1], part.position[i + 2]];
+      if (y > 1.2 && Math.hypot(x - crown.z, -z - crown.x) < 0.15) roof = Math.min(roof, y);
+    }
+  expect(roof).toBeLessThan(1.4);
+  expect(crown.y).toBeLessThan(roof - 0.005);
 });
 
 test("a seated driver's hands reach the steering wheel", () => {

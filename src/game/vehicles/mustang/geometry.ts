@@ -1,31 +1,34 @@
 import * as THREE from "three";
-import type { Vec3 } from "./meshkit";
-import { buildCarMesh, DIALS, DOOR, STEERING, WHEEL, type CarMesh, type CarPart } from "./body";
+import { DIALS, DOOR, STEERING, type Vec3 } from "./body";
+import type { ModelPart, MustangModel, Owner } from "./model";
 
 /** Material slots of every Mustang mesh, in group order. */
 export const SLOT = { paint: 0, solid: 1, lamp: 2, glass: 3 } as const;
 const SLOTS = 4;
 
 /** Procedural surface detail, read by the shader in materials.ts. */
-export const DETAIL = { plain: 0, leather: 1, carpet: 2, vinyl: 3, tyre: 4, brushed: 5 } as const;
+export const DETAIL = { plain: 0, leather: 1, carpet: 2, vinyl: 3, tyre: 4, brushed: 5, cloth: 6 } as const;
 
-/** Which lamp circuit a piece of lens belongs to. */
-export const CIRCUIT = { head: 0, tail: 1, reverse: 2, marker: 3 } as const;
+/** Which lamp circuit a piece of lens belongs to. The high stop lamp lights only with the brakes. */
+export const CIRCUIT = { head: 0, tail: 1, reverse: 2, marker: 3, stop: 4 } as const;
 
 export interface Finish {
+  /** Linear. For glass, the colour of what little it does not let through. */
   color: readonly [number, number, number];
   roughness: number;
   metalness: number;
+  /** Grain, or for glass how much of what is behind it is covered. */
   detail: number;
 }
 
-export type Finishes = Record<Exclude<CarPart, "paint" | "glass">, Finish>;
+/** A finish for every material of the model but the paint. */
+export type Finishes = Record<string, Finish>;
 
 /** Parts of the car that move on their own, each with its own mesh. */
 export interface MustangPiece {
   geometry: THREE.BufferGeometry;
-  /** Part of each vertex, for colouring. */
-  parts: CarPart[];
+  /** Which material each run of vertices is, in order. */
+  runs: { material: string; count: number }[];
   /** Point the piece turns about, car space. */
   pivot: Vec3;
 }
@@ -33,6 +36,7 @@ export interface MustangPiece {
 export interface MustangGeometry {
   body: MustangPiece;
   doors: [MustangPiece, MustangPiece];
+  /** Left and right. */
   wheels: [MustangPiece, MustangPiece];
   steering: MustangPiece;
   needles: [MustangPiece, MustangPiece];
@@ -41,89 +45,92 @@ export interface MustangGeometry {
 /** Car space (x forward, y up, z right) to the game's body frame (X left, Y up, Z forward). */
 export const toBody = (p: ArrayLike<number>, o = 0): Vec3 => [-p[o + 2], p[o + 1], p[o]];
 
-const slotOf = (part: CarPart) =>
-  part === "paint" ? SLOT.paint
-  : part === "glass" ? SLOT.glass
-  : part === "lamp" || part === "amber" || part === "lens" ? SLOT.lamp
+const LAMPS = new Set(["reflector", "reflector_red", "amber", "amber_bulb", "bulb"]);
+const CLEAR = new Set(["glass", "lens", "lens_rim", "lens_red", "lens_smoke", "flute"]);
+const slotOf = (material: string) =>
+  material === "paint" ? SLOT.paint
+  : CLEAR.has(material) ? SLOT.glass
+  : LAMPS.has(material) ? SLOT.lamp
   : SLOT.solid; // prettier-ignore
 
-/** Cuts one moving piece out of the car mesh, sorted into one draw per material. */
-function piece(mesh: CarMesh, owner: number, pivot: Vec3): MustangPiece {
-  const position: number[] = [];
-  const normal: number[] = [];
-  const uv: number[] = [];
-  const parts: CarPart[] = [];
-  const groups: number[][] = Array.from({ length: SLOTS }, () => []);
-  const known = new Map<string, number>();
-  for (let t = 0; t < mesh.part.length; t++) {
-    if (mesh.owner[mesh.indices[t * 3]] !== owner) continue;
-    const part = mesh.part[t];
-    for (let k = 0; k < 3; k++) {
-      const v = mesh.indices[t * 3 + k];
-      const key = `${v}|${part}`;
-      let i = known.get(key);
-      if (i === undefined) {
-        i = parts.length;
-        known.set(key, i);
-        parts.push(part);
-        const p = mesh.positions;
-        position.push(-(p[v * 3 + 2] - pivot[2]), p[v * 3 + 1] - pivot[1], p[v * 3] - pivot[0]);
-        normal.push(...toBody(mesh.normals, v * 3));
-        uv.push(mesh.uvs[v * 2], mesh.uvs[v * 2 + 1]);
-      }
-      groups[slotOf(part)].push(i);
-    }
-  }
+/** Joins the parts of one moving piece, sorted into one draw per slot. `flip` turns a wheel to face the other side. */
+function piece(parts: ModelPart[], pivot: Vec3, flip = false): MustangPiece {
+  const sorted = [...parts].sort((a, b) => slotOf(a.material) - slotOf(b.material));
+  const corners = sorted.reduce((n, p) => n + p.shade.length, 0);
+  const position = new Float32Array(corners * 3);
+  const normal = new Float32Array(corners * 3);
+  const shade = new Uint8Array(corners);
+  const index = new Uint32Array(sorted.reduce((n, p) => n + p.index.length, 0));
   const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute("position", new THREE.Float32BufferAttribute(position, 3));
-  geometry.setAttribute("normal", new THREE.Float32BufferAttribute(normal, 3));
-  geometry.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
-  geometry.setAttribute("wear", new THREE.Float32BufferAttribute(new Float32Array(parts.length), 1));
-  const index: number[] = [];
-  groups.forEach((g, slot) => {
-    if (g.length === 0) return;
-    geometry.addGroup(index.length, g.length, slot);
-    for (const i of g) index.push(i);
-  });
-  geometry.setIndex(index);
+  const s = flip ? -1 : 1;
+  let v = 0;
+  let k = 0;
+  for (let slot = 0; slot < SLOTS; slot++) {
+    const start = k;
+    for (const p of sorted) {
+      if (slotOf(p.material) !== slot) continue;
+      for (let i = 0; i < p.shade.length; i++) {
+        const [a, b] = [i * 3, (v + i) * 3];
+        position[b] = -s * (p.position[a + 2] - pivot[2]);
+        position[b + 1] = p.position[a + 1] - pivot[1];
+        position[b + 2] = s * (p.position[a] - pivot[0]);
+        normal[b] = -s * p.normal[a + 2];
+        normal[b + 1] = p.normal[a + 1];
+        normal[b + 2] = s * p.normal[a];
+      }
+      shade.set(p.shade, v);
+      for (let i = 0; i < p.index.length; i++) index[k + i] = v + p.index[i];
+      v += p.shade.length;
+      k += p.index.length;
+    }
+    if (k > start) geometry.addGroup(start, k - start, slot);
+  }
+  geometry.setAttribute("position", new THREE.BufferAttribute(position, 3));
+  geometry.setAttribute("normal", new THREE.BufferAttribute(normal, 3));
+  geometry.setAttribute("shade", new THREE.BufferAttribute(shade, 1, true));
+  geometry.setAttribute("wear", new THREE.BufferAttribute(new Float32Array(corners), 1));
+  geometry.setIndex(new THREE.BufferAttribute(index, 1));
   geometry.computeBoundingSphere();
   // Dents and open doors stay inside a slightly larger sphere.
   if (geometry.boundingSphere) geometry.boundingSphere.radius += 0.4;
-  return { geometry, parts, pivot };
+  return { geometry, runs: sorted.map((p) => ({ material: p.material, count: p.shade.length })), pivot };
 }
 
-export function buildMustangGeometry(): MustangGeometry {
-  const mesh = buildCarMesh();
+export function buildMustangGeometry(model: MustangModel): MustangGeometry {
+  const of = (owner: Owner) => model.filter((p) => p.owner === owner);
   const hinge = (s: number): Vec3 => [DOOR.front - 0.02, 0, s * 0.8];
   return {
-    body: piece(mesh, -1, [0, 0, 0]),
-    doors: [piece(mesh, 7, hinge(-1)), piece(mesh, 8, hinge(1))],
-    // The left and right wheels differ only in which way the spokes face.
-    wheels: [
-      piece(mesh, 0, [WHEEL.frontX, WHEEL.radius, -WHEEL.track]),
-      piece(mesh, 1, [WHEEL.frontX, WHEEL.radius, WHEEL.track]),
+    body: piece(of("body"), [0, 0, 0]),
+    doors: [piece(of("door_left"), hinge(-1)), piece(of("door_right"), hinge(1))],
+    wheels: [piece(of("wheel"), [0, 0, 0], true), piece(of("wheel"), [0, 0, 0])],
+    steering: piece(of("steering"), STEERING.hub),
+    needles: [
+      piece(of("tach"), [DIALS.x, DIALS.y, DIALS.tach]),
+      piece(of("speedo"), [DIALS.x, DIALS.y, DIALS.speed]),
     ],
-    steering: piece(mesh, 4, STEERING.hub),
-    needles: [piece(mesh, 5, [DIALS.x, DIALS.y, DIALS.tach]), piece(mesh, 6, [DIALS.x, DIALS.y, DIALS.speed])],
   };
 }
 
 /** Writes the colour and surface attributes of a piece for one car's trim. */
 export function finish(target: MustangPiece, finishes: Finishes): { color: THREE.BufferAttribute; surface: THREE.BufferAttribute } {
-  const n = target.parts.length;
-  const color = new Float32Array(n * 3);
-  const surface = new Float32Array(n * 3);
-  const z = target.geometry.getAttribute("position");
-  target.parts.forEach((part, i) => {
-    if (part === "paint" || part === "glass") return;
-    const f = finishes[part];
-    color.set(f.color, i * 3);
-    const circuit =
-      part === "lens" ? CIRCUIT.tail
-      : part === "amber" ? CIRCUIT.marker
-      : z.getZ(i) > 0 ? CIRCUIT.head : CIRCUIT.reverse; // prettier-ignore
-    surface.set([f.roughness, f.metalness, slotOf(part) === SLOT.lamp ? circuit : f.detail], i * 3);
-  });
+  const at = target.geometry.getAttribute("position");
+  const color = new Float32Array(at.count * 3);
+  const surface = new Float32Array(at.count * 3);
+  let v = 0;
+  for (const { material, count } of target.runs) {
+    const f = finishes[material];
+    if (material !== "paint" && !f) throw new Error(`The Mustang has no finish for "${material}".`);
+    const lamp = slotOf(material) === SLOT.lamp;
+    for (const end = v + count; v < end; v++) {
+      if (!f) continue;
+      const circuit =
+        material === "reflector_red" ? (at.getY(v) > 0.95 ? CIRCUIT.stop : CIRCUIT.tail)
+        : material.startsWith("amber") ? CIRCUIT.marker
+        : at.getZ(v) > 0 ? CIRCUIT.head : CIRCUIT.reverse; // prettier-ignore
+      color.set(f.color, v * 3);
+      surface.set([f.roughness, f.metalness, lamp ? circuit : f.detail], v * 3);
+    }
+  }
   return {
     color: new THREE.BufferAttribute(color, 3),
     surface: new THREE.BufferAttribute(surface, 3),

@@ -1,5 +1,6 @@
 import type { VehicleSpec, VehicleVariant } from "../VehicleSpec";
-import { DIALS, DOOR, DRIVER_EYE, STEERING, WHEEL } from "./body";
+import { DOOR, DRIVER_EYE, STEERING, WHEEL } from "./body";
+import type { PlateMark } from "./plateMarks";
 
 /**
  * The Mustang as the rest of the game needs to know it. Its handling comes from the
@@ -7,7 +8,7 @@ import { DIALS, DOOR, DRIVER_EYE, STEERING, WHEEL } from "./body";
  * shared interface asks for. Left-hand drive, as built: it is a private import.
  */
 export const MUSTANG_SPEC: VehicleSpec = {
-  model: "Mustang LX 5.0",
+  model: "Mustang convertible",
   mass: 1500,
   yawInertia: 2500,
   frontAxle: WHEEL.frontX,
@@ -16,7 +17,7 @@ export const MUSTANG_SPEC: VehicleSpec = {
   tyreRadius: WHEEL.radius,
   tyreWidth: WHEEL.width,
   cgHeight: 0.52,
-  collider: { halfWidth: 0.88, halfLength: 2.29, centerZ: -0.02, height: 1.2, clearance: 0.16 },
+  collider: { halfWidth: 0.91, halfLength: 2.3, centerZ: 0.04, height: 1.38, clearance: 0.16 },
   engine: {
     maxForce: 9000,
     power: 168000,
@@ -53,11 +54,12 @@ export const MUSTANG_SPEC: VehicleSpec = {
   },
   // Left-hand drive: the driver is at +X.
   driverSide: 0,
-  seats: { driver: [0.36, 0.52, -0.42], passenger: [-0.36, 0.52, -0.42] },
+  // Sunk into the cushion: a helmet has to fit under the soft top.
+  seats: { driver: [0.36, 0.47, -0.12], passenger: [-0.36, 0.47, -0.12] },
   // Low and legs out, the way the car is sat in.
   cockpit: {
-    wheel: { y: STEERING.hub[1], z: STEERING.hub[0], tilt: STEERING.tilt, radius: 0.19 },
-    recline: 0.24,
+    wheel: { y: STEERING.hub[1], z: STEERING.hub[0], tilt: STEERING.tilt, radius: STEERING.radius },
+    recline: 0.36,
     hip: 1.62,
     knee: 0.55,
     ankle: 0.2,
@@ -67,37 +69,40 @@ export const MUSTANG_SPEC: VehicleSpec = {
   headlightZ: 2.16,
 };
 
-/** Factory colours of a 1990-93 car, linear RGB. */
+/** One car's colours, linear RGB. */
 export interface MustangTrim {
   paint: readonly [number, number, number];
-  /** Seat faces and door inserts. */
+  /** Seats; the hard trim is a shade darker. */
   leather: readonly [number, number, number];
+  /** The soft top. */
+  roof: readonly [number, number, number];
 }
 
-const SCARLET = [0.42, 0.018, 0.022] as const;
-const WHITE_LEATHER = [0.72, 0.69, 0.63] as const;
+const RED = [0.36, 0.014, 0.018] as const;
 
 export interface MustangVariant extends VehicleVariant {
   trim: MustangTrim;
+  /** What is etched into its number plate, between the letters and the digits. */
+  mark: PlateMark;
 }
 
-export const MUSTANGS: Record<"oxford" | "vibrant", MustangVariant> = {
-  /** Oxford White over a full Scarlet Red interior. */
-  oxford: {
-    callsign: "LX-1",
+export const MUSTANGS: Record<"white" | "black", MustangVariant> = {
+  /** White, with its white top up, over a red interior. */
+  white: {
+    callsign: "SN-1",
+    paint: "#e8e9e6",
+    canvas: "#e6e5e1",
+    rear: "open",
+    trim: { paint: [0.8, 0.805, 0.79], leather: RED, roof: [0.7, 0.695, 0.67] },
+    mark: "gengwu",
+  },
+  /** The same car under a black top. */
+  black: {
+    callsign: "SN-2",
     paint: "#e8e9e6",
     canvas: "#1a1a1b",
     rear: "open",
-    trim: { paint: [0.8, 0.81, 0.79], leather: SCARLET },
-  },
-  /** Vibrant White over white leather with red carpet, dash and trim. */
-  vibrant: {
-    callsign: "LX-2",
-    paint: "#eff0f2",
-    canvas: "#f0efec",
-    rear: "open",
-    trim: { paint: [0.86, 0.87, 0.88], leather: WHITE_LEATHER },
+    trim: { paint: [0.8, 0.805, 0.79], leather: RED, roof: [0.018, 0.018, 0.02] },
+    mark: "monad",
   },
 };
-
-export { DIALS };

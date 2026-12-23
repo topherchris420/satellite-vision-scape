@@ -46,7 +46,7 @@ export const LIGHTING: LightingPreset[] = [
     domes: SITE_DOMES,
     label: "Desert noon",
     sun: { elevation: 64, azimuth: 205 },
-    ev100: 14.6,
+    ev100: 14.1,
     ground: { kind: 0, albedo: RED_EARTH, roughness: 0.92 },
     lampsLit: false,
     rects: [],
@@ -56,7 +56,7 @@ export const LIGHTING: LightingPreset[] = [
     domes: SITE_DOMES,
     label: "Golden hour",
     sun: { elevation: 7, azimuth: 15 },
-    ev100: 11.4,
+    ev100: 11.9,
     ground: { kind: 0, albedo: RED_EARTH, roughness: 0.92 },
     lampsLit: false,
     rects: [],
@@ -67,23 +67,23 @@ export const LIGHTING: LightingPreset[] = [
     domes: SITE_DOMES,
     label: "Dusk, lamps on",
     sun: { elevation: -3.2, azimuth: 150 },
-    ev100: 5.0,
+    ev100: 5.7,
     ground: { kind: 0, albedo: RED_EARTH, roughness: 0.92 },
     lampsLit: true,
-    // The headlamps' light: a rectangle over each lens, about 200,000 cd/m², facing forward.
+    // The headlamps' light: a rectangle ahead of each lens, clear of the bumper, about 200,000 cd/m², facing forward.
     rects: [
       {
-        corner: [2.205, 0.61, -0.6],
+        corner: [2.36, 0.6, -0.66],
         u: [0, 0.085, 0],
-        v: [0, 0, 0.2],
-        radiance: [210_000, 190_000, 150_000],
+        v: [0, 0, 0.26],
+        radiance: [95_000, 86_000, 68_000],
         hidden: true,
       },
       {
-        corner: [2.205, 0.61, 0.4],
+        corner: [2.36, 0.6, 0.4],
         u: [0, 0.085, 0],
-        v: [0, 0, 0.2],
-        radiance: [210_000, 190_000, 150_000],
+        v: [0, 0, 0.26],
+        radiance: [95_000, 86_000, 68_000],
         hidden: true,
       },
     ],
@@ -92,18 +92,40 @@ export const LIGHTING: LightingPreset[] = [
     id: "studio",
     label: "Studio",
     sun: null,
-    ev100: 8.9,
+    ev100: 8.7,
     ground: { kind: 1, albedo: [0.06, 0.06, 0.062], roughness: 0.32 },
     lampsLit: false,
-    room: 38,
+    room: 24,
     rects: [
-      // A 5 × 2.4 m overhead diffuser, and a tall strip box along the near flank.
-      { corner: [-2.5, 3.4, -1.2], u: [5, 0, 0], v: [0, 0, 2.4], radiance: [3_200, 3_150, 3_050] },
+      // A 5.4 × 1.7 m overhead diffuser does the lighting. A dimmer strip, low along the near
+      // flank, gives the doors a reflection to be read by: white paint under more goes flat.
       {
-        corner: [1.8, 0.25, 3.3],
-        u: [-4.2, 0, 0],
-        v: [0, 2.3, 0.35],
-        radiance: [2_400, 2_400, 2_400],
+        corner: [-2.7, 3.1, -1.0],
+        u: [5.4, 0, 0],
+        v: [0, 0, 1.7],
+        radiance: [3_400, 3_350, 3_250],
+      },
+      {
+        corner: [2.6, 1.25, 4.2],
+        u: [-5.2, 0, 0],
+        v: [0, 0.55, 0.12],
+        radiance: [1_500, 1_520, 1_560],
+      },
+      // A white card ahead of the nose, or the lamps and bumper have only the dark to reflect.
+      {
+        corner: [6.4, 0.35, -1.5],
+        u: [0, 0, 3.0],
+        v: [0, 1.15, 0],
+        radiance: [900, 900, 900],
+      },
+      // Seen from ahead, the doors mirror what stands low and behind: a long strip there draws
+      // the line of the flank, which black paint has nothing else to show by.
+      {
+        corner: [-1.6, 0.12, 5.4],
+        u: [-8.5, 0, 0],
+        v: [0, 0.8, 0],
+        radiance: [1_100, 1_100, 1_120],
+        hidden: true,
       },
     ],
   },
@@ -124,7 +146,8 @@ export interface OrbitCamera {
 }
 
 export const DEFAULT_CAMERA: OrbitCamera = {
-  yaw: 0.72,
+  // Turned so that no radome stands on the roof.
+  yaw: 0.93,
   pitch: 0.17,
   distance: 6.4,
   target: [0.05, 0.62, 0],

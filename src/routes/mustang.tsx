@@ -8,13 +8,13 @@ const MustangStudio = lazy(() =>
 export const Route = createFileRoute("/mustang")({
   head: () => ({
     meta: [
-      { title: "Mustang LX 5.0 · path traced in the browser" },
+      { title: "Mustang convertible · path traced in the browser" },
       {
         name: "description",
         content:
-          "The Fox-body Mustang from Pine Gap, path traced on your GPU with a physical sky, bounced light and high dynamic range output. No plug-ins, no downloads.",
+          "The white Mustang convertible from Pine Gap, path traced on your GPU with a physical sky, bounced light and high dynamic range output. No plug-ins, no downloads.",
       },
-      { property: "og:title", content: "Mustang LX 5.0, path traced in the browser" },
+      { property: "og:title", content: "Mustang convertible, path traced in the browser" },
       { property: "og:type", content: "website" },
     ],
   }),

@@ -163,6 +163,72 @@ function createPlateTexture(text: string): THREE.Texture | null {
   return texture;
 }
 
+/**
+ * A plate in its true two-to-one shape, with a mark cut into it between the letters and the
+ * digits: hardly darker than the plate, and seen mostly by the light its edges catch.
+ * `mark` is an outline on a sheet 100 wide and 200 tall.
+ */
+function createEtchedPlateTextures(letters: string, digits: string, mark: string): { map: THREE.Texture; bump: THREE.Texture } | null {
+  if (typeof document === "undefined") return null;
+  const [w, h] = [1024, 505];
+  const make = () => {
+    const canvas = document.createElement("canvas");
+    canvas.width = w;
+    canvas.height = h;
+    return canvas;
+  };
+  const [colour, relief] = [make(), make()];
+  const cc = colour.getContext("2d");
+  const bc = relief.getContext("2d");
+  if (!cc || !bc) return null;
+  const line = 222;
+  const etched = new Path2D(mark);
+  /** Fills the mark, shifted by dx, dy pixels. */
+  const cut = (ctx: CanvasRenderingContext2D, fill: string, dx: number, dy: number) => {
+    const scale = 1.06;
+    ctx.save();
+    ctx.translate(w / 2 - 50 * scale + dx, line - 100 * scale + dy);
+    ctx.scale(scale, scale);
+    ctx.fillStyle = fill;
+    ctx.fill(etched, "nonzero");
+    ctx.restore();
+  };
+  cc.fillStyle = "#e9e6dc";
+  cc.fillRect(0, 0, w, h);
+  cc.strokeStyle = "#1b1b1b";
+  cc.lineWidth = 9;
+  cc.beginPath();
+  cc.roundRect(17, 17, w - 34, h - 34, 22);
+  cc.stroke();
+  // The lower edge of the cut catches the sky, the upper one is in its own shade.
+  cut(cc, "#fbfaf5", 1.5, 2.5);
+  cut(cc, "#b9b5a9", -1, -1.5);
+  cut(cc, "#d3cfc3", 0, 0);
+  cc.fillStyle = "#151515";
+  cc.textBaseline = "middle";
+  cc.font = "bold 200px Arial, Helvetica, sans-serif";
+  cc.textAlign = "right";
+  cc.fillText(letters, w / 2 - 74, line + 10, 400);
+  cc.textAlign = "left";
+  cc.fillText(digits, w / 2 + 74, line + 10, 400);
+  cc.textAlign = "center";
+  cc.font = "bold 44px Arial, Helvetica, sans-serif";
+  cc.fillText("COMMONWEALTH · NT", w / 2, 424);
+  const grime = cc.createLinearGradient(0, h * 0.5, 0, h);
+  grime.addColorStop(0, "rgba(140,96,60,0)");
+  grime.addColorStop(1, "rgba(140,96,60,0.3)");
+  cc.fillStyle = grime;
+  cc.fillRect(0, 0, w, h);
+  bc.fillStyle = "#ffffff";
+  bc.fillRect(0, 0, w, h);
+  cut(bc, "#8a8a8a", 0, 0);
+  const map = new THREE.CanvasTexture(colour);
+  map.colorSpace = THREE.SRGBColorSpace;
+  const bump = new THREE.CanvasTexture(relief);
+  map.anisotropy = bump.anisotropy = 8;
+  return { map, bump };
+}
+
 /** Tyre sidewall: concentric ribs, a lettering band and dusty rubber (browser only). */
 function createTyreTexture(): { map: THREE.Texture; bump: THREE.Texture } | null {
   if (typeof document === "undefined") return null;
@@ -345,6 +411,22 @@ export class VehicleMaterialLibrary {
         map,
         roughness: 0.45,
         metalness: 0.2,
+      }),
+    );
+  }
+
+  /** A number plate with a mark cut between its letters and digits (an outline, 100 by 200). */
+  etchedPlate(letters: string, digits: string, mark: string): THREE.MeshStandardMaterial {
+    const made = createEtchedPlateTextures(letters, digits, mark);
+    if (made) this.textures.push(made.map, made.bump);
+    return this.own(
+      new THREE.MeshStandardMaterial({
+        color: made ? "#ffffff" : "#e9e6dc",
+        map: made?.map ?? null,
+        bumpMap: made?.bump ?? null,
+        bumpScale: 0.6,
+        roughness: 0.45,
+        metalness: 0.1,
       }),
     );
   }

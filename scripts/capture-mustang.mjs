@@ -1,4 +1,4 @@
-// Close-ups of the parked Mustang (LX-1) in the game, for comparing how the car
+// Close-ups of the parked white-topped Mustang (SN-1) in the game, for comparing how the car
 // is drawn before and after a change. Development tooling only.
 //
 //   node scripts/capture-mustang.mjs [--url http://127.0.0.1:5173/] [--out dir]
@@ -98,9 +98,13 @@ for (const shot of SHOTS) {
   await page.evaluate(() => window.__pineGapCapture.setMode("fly"));
   await page.waitForFunction(() => window.__pineGapCamera, null, { timeout: 180000 });
   await frames(page, 2);
+  // The model is a file: wait until it hangs on the car.
+  await page.evaluate(() =>
+    Promise.all(window.__pineGapGame.vehicles.vehicles.map((v) => v.visual?.ready)),
+  );
   const cam = await page.evaluate((c) => {
     const g = window.__pineGapGame;
-    const car = g.vehicles.vehicles.find((v) => v.variant?.callsign === "LX-1");
+    const car = g.vehicles.vehicles.find((v) => v.variant?.callsign === "SN-1");
     const f = car.frame;
     const yaw = f.rotation.y;
     const s = Math.sin(yaw);

@@ -24,13 +24,15 @@ Shade at Pine Gap is not grey. The red ground lights the underside of a radome, 
 
 The current time of day is solved first and the other two after it, so changing the light later is immediate. Until the first arrives (a few seconds) the ambient light is the open plain's.
 
-**Limits.** Bounced light is static: doors and vehicles neither block nor add to it, though they receive it. Detail finer than a probe cell is left to the ambient occlusion pass.
+**Limits.** Bounced light is static: doors and vehicles neither block nor add to it, though they receive it. The Mustangs carry their own dark patch for the ground under them. Detail finer than a probe cell is left to the ambient occlusion pass.
 
 ## Clouds
 
 On High and Ultra the cumulus have depth (`sky/CloudVolume.ts`). A tiling volume of noise is grown on the GPU once. Clouds are carved from it by the coverage field that already casts their shadows on the plain, so a cloud and its shadow belong to each other. Rays march through them, with a second march toward the sun for self-shadowing, into a panorama of the upper sky. One of its 48 tiles is refreshed each frame, so the cost per frame is one small tile. Medium and Low keep the flat layer, as do phones, and High shows it until the first panorama is complete.
 
 ## HDR output
+
+No surface may send more light to the camera than the sun’s own disc plus a margin (`src/lib/cap-light.ts`). A half-float picture holds numbers up to 65,504; a glint off chrome could pass that, and bloom then spread the one infinite pixel until the whole screen was black.
 
 The scene has always been computed in high dynamic range and then tone-mapped to a standard one. On a display with headroom it can now use it (`sky/HdrOutput.tsx`).
 
