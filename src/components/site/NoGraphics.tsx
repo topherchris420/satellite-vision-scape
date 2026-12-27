@@ -19,6 +19,12 @@ export function NoGraphics() {
             Try again
           </button>
           <a
+            href="/joyride?watch=cinematic"
+            className="inline-flex min-h-11 items-center rounded-xl border border-pink-300/40 px-5 text-pink-200 hover:bg-white/10"
+          >
+            Watch the Joyride trailers
+          </a>
+          <a
             href="/thesis"
             className="inline-flex min-h-11 items-center rounded-xl border border-white/25 px-5 text-white transition hover:bg-white/10"
           >

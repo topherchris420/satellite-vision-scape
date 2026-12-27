@@ -1,3 +1,4 @@
+import { JoyrideFilmLinks } from "@/components/joyride/JoyrideFilms";
 import { useCallback, useEffect, useRef, useState, type PointerEvent } from "react";
 import {
   ArrowLeft,
@@ -370,6 +371,7 @@ export function Joyride() {
                 </>
               )}
             </div>
+            {!paused && !result && <JoyrideFilmLinks />}
             {touch ? (
               <p className="joy-keys">
                 Auto gas is on. Hold a turn with Drift to slide. Hold Nitro to boost.

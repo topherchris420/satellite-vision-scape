@@ -1,4 +1,5 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { JoyrideFilms } from "@/components/joyride/JoyrideFilms";
+import { createFileRoute, useLocation } from "@tanstack/react-router";
 import { Joyride } from "@/components/joyride/Joyride";
 
 export const Route = createFileRoute("/joyride")({
@@ -14,5 +15,12 @@ export const Route = createFileRoute("/joyride")({
       { property: "og:image", content: "/joyride.jpg" },
     ],
   }),
-  component: Joyride,
+  component: JoyridePage,
 });
+
+function JoyridePage() {
+  // Watching should also work without WebGL, keyboard capture or a running game.
+  const search = useLocation({ select: (location) => location.searchStr });
+  const watch = new URLSearchParams(search).get("watch");
+  return watch ? <JoyrideFilms watch={watch} /> : <Joyride />;
+}
