@@ -117,6 +117,19 @@ export function Landing({
         key needed; the ghost is a recording.
       </p>
 
+      <a
+        href="/joyride"
+        className="group relative mt-5 flex min-h-24 items-center overflow-hidden rounded-xl border border-pink-300/35 bg-[#100c27] px-5 py-4 hover:border-pink-300 focus-visible:outline focus-visible:outline-pink-300"
+      >
+        <img src="/joyride.jpg" alt="" className="absolute inset-y-0 right-0 h-full w-2/3 object-cover object-[80%_50%]" />
+        <div className="absolute inset-0 bg-gradient-to-r from-[#100c27] via-[#100c27]/80 to-transparent" />
+        <div className="relative">
+          <span className="text-[10px] font-bold uppercase tracking-[.2em] text-[#ddff40]">Arcade · Police chase</span>
+          <div className="text-3xl font-black italic tracking-tight text-white">Joyride <span className="text-pink-400">→</span></div>
+          <div className="mt-1 text-xs text-white/80">Three jumps. 82 seconds. One Mustang.</div>
+        </div>
+      </a>
+
       <div className="relative mt-5 overflow-hidden rounded-xl border border-white/15 bg-[#1a0f0b]">
         <button
           onClick={onDrive}

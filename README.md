@@ -6,9 +6,10 @@
   <a href="docs/media/pine-gap-joyride.mp4?raw=true">
     <img src="docs/media/pine-gap-joyride.gif" alt="Watch Joyride. A white Mustang drifts between radomes, smashes through a barricade and jumps over two police cruisers." width="100%" />
   </a><br />
+  <a href="https://geotwn.vercel.app/joyride"><strong>Play Joyride</strong></a> ·
   <a href="docs/media/pine-gap-joyride.mp4?raw=true"><strong>▶ Watch Joyride with sound</strong></a> · 0:24<br />
-  Two cruisers on your tail. Two more up ahead. One ramp.<br />
-  <sub>A stunt film starring the simulator’s Mustang on a fictional course.</sub>
+  Two cruisers on your tail. Three jumps. 82 seconds.<br />
+  <sub>The original stunt film inspired a playable chase on a fictional Pine Gap course.</sub>
 </p>
 
 <h2 align="center">A red desert. A white Mustang.<br />An AI with a time to beat.</h2>
@@ -182,6 +183,7 @@ Everything runs in the browser, needs no account or key, and works on desktop an
 
 | Mode | What you do |
 | --- | --- |
+| **[Joyride](https://geotwn.vercel.app/joyride)** | Outrun the patrol in a white Mustang. Drift for nitrous and jump the roadblocks before lockdown. |
 | **Drive the Mustang** | One click to the driver’s door of a white convertible with a red cabin. [About the car](docs/MUSTANG.md). |
 | **Race Jev** | Beat the recorded time of an AI agent on the same course, with the same physics. |
 | **After Hours** | Work a night shift, follow a radio signal and see how a midnight concert ends. |
@@ -192,6 +194,16 @@ Everything runs in the browser, needs no account or key, and works on desktop an
 Pine Gap rewards a careful look. Take your time with the instruments. Discoveries you choose to follow are saved in this browser, and you can return to the survey whenever you like.
 
 There are two ways into **99.9% SURE**. [Open Pine Gap in a browser](https://geotwn.vercel.app/) on desktop or phone, with no download or account. Or [get the San Andreas PC playtest](#the-full-cleo-storyline) to play the mod in your own copy of classic GTA: San Andreas. The PC story does not run in the browser.
+
+### [Joyride](https://geotwn.vercel.app/joyride)
+
+Beat the 82-second lockdown on a 2.49 km sunset sprint. The chase starts at two wanted stars. Nitrous, drifting and smashing barricades draw reinforcements. Open a gap or clear a roadblock to lose heat. If the cruisers pin you at low speed, get moving before the pink bar fills.
+
+- **Drive** with WASD or the arrow keys. Hold **Shift** for nitrous. Hold **Space** while turning to drift, build a multiplier and refill the tank.
+- **Jump** by lining up with each ramp at speed. Clear the cruisers and land for 2,500 points and a nitrous refill. Each second left at the finish is worth 100 points.
+- **Change the view** with **C**, hold **V** to look back, press **Esc** to pause or **R** to restart. On touchscreens the Mustang accelerates automatically. Hold a steering button and Drift together to slide.
+
+The film’s stunt course uses its own arcade handling. Impacts cost speed. Only your best escape score is saved locally. Free Roam, the historical reconstruction and Jev’s recorded race stay separate.
 
 ## Chapter I · San Fierro
 

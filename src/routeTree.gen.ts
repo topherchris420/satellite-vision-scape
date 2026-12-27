@@ -10,6 +10,7 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as JoyrideRouteImport } from './routes/joyride'
 import { Route as MustangRouteImport } from './routes/mustang'
 import { Route as ThesisRouteImport } from './routes/thesis'
 import { Route as ApiAgentJevDecisionRouteImport } from './routes/api.agent.jev.decision'
@@ -17,6 +18,11 @@ import { Route as ApiAgentJevDecisionRouteImport } from './routes/api.agent.jev.
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const JoyrideRoute = JoyrideRouteImport.update({
+  id: '/joyride',
+  path: '/joyride',
   getParentRoute: () => rootRouteImport,
 } as any)
 const MustangRoute = MustangRouteImport.update({
@@ -37,12 +43,14 @@ const ApiAgentJevDecisionRoute = ApiAgentJevDecisionRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/joyride': typeof JoyrideRoute
   '/mustang': typeof MustangRoute
   '/thesis': typeof ThesisRoute
   '/api/agent/jev/decision': typeof ApiAgentJevDecisionRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/joyride': typeof JoyrideRoute
   '/mustang': typeof MustangRoute
   '/thesis': typeof ThesisRoute
   '/api/agent/jev/decision': typeof ApiAgentJevDecisionRoute
@@ -50,20 +58,29 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/joyride': typeof JoyrideRoute
   '/mustang': typeof MustangRoute
   '/thesis': typeof ThesisRoute
   '/api/agent/jev/decision': typeof ApiAgentJevDecisionRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/mustang' | '/thesis' | '/api/agent/jev/decision'
+  fullPaths:
+    '/' | '/joyride' | '/mustang' | '/thesis' | '/api/agent/jev/decision'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/mustang' | '/thesis' | '/api/agent/jev/decision'
-  id: '__root__' | '/' | '/mustang' | '/thesis' | '/api/agent/jev/decision'
+  to: '/' | '/joyride' | '/mustang' | '/thesis' | '/api/agent/jev/decision'
+  id:
+    | '__root__'
+    | '/'
+    | '/joyride'
+    | '/mustang'
+    | '/thesis'
+    | '/api/agent/jev/decision'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  JoyrideRoute: typeof JoyrideRoute
   MustangRoute: typeof MustangRoute
   ThesisRoute: typeof ThesisRoute
   ApiAgentJevDecisionRoute: typeof ApiAgentJevDecisionRoute
@@ -76,6 +93,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/joyride': {
+      id: '/joyride'
+      path: '/joyride'
+      fullPath: '/joyride'
+      preLoaderRoute: typeof JoyrideRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/mustang': {
@@ -104,6 +128,7 @@ declare module '@tanstack/react-router' {
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  JoyrideRoute: JoyrideRoute,
   MustangRoute: MustangRoute,
   ThesisRoute: ThesisRoute,
   ApiAgentJevDecisionRoute: ApiAgentJevDecisionRoute,
