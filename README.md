@@ -2,14 +2,24 @@
 
 <p align="center"><strong>What if the machine is certain, but wrong?</strong></p>
 
+<table align="center">
+  <tr>
+    <td width="50%" align="center">
+      <a href="docs/media/pine-gap-joyride.mp4?raw=true"><img src="docs/media/pine-gap-joyride.gif" alt="In the original stunt film, a white Mustang smashes through a barricade and jumps two cruisers." width="100%" /></a><br />
+      <a href="docs/media/pine-gap-joyride.mp4?raw=true"><strong>▶ Original cinematic</strong></a> · 0:24
+    </td>
+    <td width="50%" align="center">
+      <a href="docs/media/pine-gap-joyride-gameplay.mp4?raw=true"><img src="docs/media/pine-gap-joyride-gameplay.jpg" alt="The playable Mustang drifts through a bend with four wanted stars and a ×4 multiplier on the HUD." width="100%" /></a><br />
+      <a href="docs/media/pine-gap-joyride-gameplay.mp4?raw=true"><strong>▶ Edited gameplay</strong></a> · 0:38
+    </td>
+  </tr>
+</table>
+
 <p align="center">
-  <a href="docs/media/pine-gap-joyride.mp4?raw=true">
-    <img src="docs/media/pine-gap-joyride.gif" alt="Watch Joyride. A white Mustang drifts between radomes, smashes through a barricade and jumps over two police cruisers." width="100%" />
-  </a><br />
-  <a href="https://geotwn.vercel.app/joyride"><strong>Play Joyride</strong></a> ·
-  <a href="docs/media/pine-gap-joyride.mp4?raw=true"><strong>▶ Watch Joyride with sound</strong></a> · 0:24<br />
   Two cruisers on your tail. Three jumps. 82 seconds.<br />
-  <sub>The original stunt film inspired a playable chase on a fictional Pine Gap course.</sub>
+  <a href="https://geotwn.vercel.app/joyride"><strong>Play Joyride</strong></a> ·
+  <a href="docs/media/pine-gap-joyride-full-run.mp4?raw=true"><strong>Watch the full run</strong></a> · 0:57<br />
+  <sub>The stunt film inspired this fictional course. Both gameplay videos show one run with scripted inputs, captured frame by frame with the original HUD and in-game audio.</sub>
 </p>
 
 <h2 align="center">A red desert. A white Mustang.<br />An AI with a time to beat.</h2>
