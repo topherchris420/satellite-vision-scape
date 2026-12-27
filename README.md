@@ -639,4 +639,6 @@ The simulation uses stylised vehicle dynamics and simplified collision geometry.
 
 Created by **Christopher Woodyard / Vers3Dynamics**. **Jev** is provided by TypeSafe. Original recordings by **Indigo People** are used with the songwriter's permission; the procedural puzzle score is credited separately.
 
-The repository currently has **no top-level `LICENSE` file**. Music, artwork, reference material and third-party data retain their own terms; public availability does not grant a single licence for everything. Consult the attribution and permission documents above before reuse.
+Pine Gap's original software and accompanying documentation are licensed under the [MIT Licence](LICENSE).
+
+Music, artwork, films, fonts, reference material, third-party software and data retain their own terms. See the [soundtrack permissions](docs/SOUNDTRACK.md), [attributions](ATTRIBUTIONS.md) and [NOTICE](NOTICE) before reusing these materials.
