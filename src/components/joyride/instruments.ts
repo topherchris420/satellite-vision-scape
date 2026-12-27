@@ -82,7 +82,7 @@ function prompt(r: JoyrideState): [string, string] {
   if (r.airtime > 0) return ["AIR TIME   " + r.airtime.toFixed(2) + " s", acid];
   if (recent(r.lastClear, 1.65)) return ["CLEARED   +2,500", acid];
   if (recent(r.lastSmash, 0.58)) return ["SMASH   +500", "#ffcf42"];
-  if (r.drifting || recent(r.lastDrift, 0.32))
+  if (r.drifting || (r.combo > 0 && recent(r.lastDrift, 0.32)))
     return ["DRIFT   " + Math.floor(r.driftMeters) + " M   ×" + r.combo, acid];
   const ramp = RAMPS.find((p) => p.s > r.car.s && p.s - r.car.s < 160);
   if (ramp) {
@@ -106,7 +106,13 @@ function prompt(r: JoyrideState): [string, string] {
 }
 
 /** Native pixel HUD independent of the adaptive 3D drawing buffer. */
-export function instruments(canvas: HTMLCanvasElement, r: JoyrideState, touch: boolean) {
+export function instruments(
+  canvas: HTMLCanvasElement,
+  r: JoyrideState,
+  touch: boolean,
+  view = "Chase",
+  fps?: number,
+) {
   const g = canvas.getContext("2d");
   if (!g) return;
   const w = canvas.clientWidth,
@@ -157,6 +163,8 @@ export function instruments(canvas: HTMLCanvasElement, r: JoyrideState, touch: b
   g.fillStyle = acid;
   g.fillRect(0, 38, (164 * r.car.s) / LENGTH, 5);
   text("JUMPS   " + r.jumps + " / 3", 0, 65, 18, white, "left");
+  text(view.toUpperCase(), 164, 65, 18, cyan, "right");
+  if (fps !== undefined) text((fps ? fps.toFixed(1) : "···") + " FPS", 0, 87, 17, cyan, "left");
   g.restore();
   g.save();
   g.translate(w - margin, top);
@@ -176,12 +184,16 @@ export function instruments(canvas: HTMLCanvasElement, r: JoyrideState, touch: b
     g.stroke();
   }
   text(Math.floor(r.score).toLocaleString("en-US") + " PTS", 0, 53, 27, white, "right");
+  text("DRIFT  " + Math.floor(r.driftPoints).toLocaleString("en-US"), 0, 75, 18, acid, "right");
   g.restore();
 
   const [msg, col] = prompt(r);
   if (msg) {
     g.save();
-    g.translate(w / 2, top + (small || (touch && w >= 561) ? 93 : short ? 60 : 40) * size);
+    g.translate(
+      w / 2,
+      top + (small || (touch && w >= 561) ? (w < 420 ? 122 : 105) : short ? 60 : 40) * size,
+    );
     g.scale(size, size);
     g.transform(1, 0, -0.2, 1, 0, 0);
     g.fillStyle = "#08091ee8";

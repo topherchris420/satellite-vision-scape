@@ -207,13 +207,13 @@ There are two ways into **99.9% SURE**. [Open Pine Gap in a browser](https://geo
 
 ### [Joyride](https://geotwn.vercel.app/joyride)
 
-Beat the 82-second lockdown on a 2.49 km sunset sprint. The chase starts at two wanted stars. Nitrous, drifting and smashing barricades draw reinforcements. Open a gap or clear a roadblock to lose heat. If the cruisers pin you at low speed, get moving before the pink bar fills.
+Beat the 82-second lockdown on a 2.49 km sprint through a sunset rainstorm. Watch for neon arrows in the wet road as the light fades. The chase starts at two wanted stars. Nitrous, drifting and smashing barricades draw reinforcements. Open a gap or clear a roadblock to lose heat. If the cruisers pin you at low speed, get moving before the pink bar fills.
 
-- **Drive** with WASD or the arrow keys. Hold **Shift** for nitrous. Hold **Space** while turning to drift, build a multiplier and refill the tank.
+- **Drive** with WASD or the arrow keys. Hold **Shift** for nitrous. Hold a hard turn at speed to slide, or use **Space** while turning to break traction sooner. Countersteer to catch the slide. Drift points count toward the total and refill the tank.
 - **Jump** by lining up with each ramp at speed. Clear the cruisers and land for 2,500 points and a nitrous refill. Each second left at the finish is worth 100 points.
-- **Change the view** with **C**, hold **V** to look back, press **Esc** to pause or **R** to restart. On touchscreens the Mustang accelerates automatically. Hold a steering button and Drift together to slide.
+- **Change the view** with **C** to cycle through chase, hood, cockpit and wide. Hold **V** to look back. Press **F** for the frame rate, **Esc** or **P** to pause, and **R** to restart. On touchscreens the Mustang accelerates automatically. Hold a steering button and Drift together to slide.
 
-The film’s stunt course uses its own arcade handling. Impacts cost speed. Only your best escape score is saved locally. Free Roam, the historical reconstruction and Jev’s recorded race stay separate.
+The course runs its own arcade handling at 120 fixed steps per second. Impacts cost speed. Rendering adapts resolution independently of the chase and HUD. Reduced motion disables camera shake, speed blur and cloud movement, and softens the rain. Only your best escape score is saved locally. Free Roam, the historical reconstruction and Jev’s recorded race stay separate.
 
 ## Chapter I · San Fierro
 

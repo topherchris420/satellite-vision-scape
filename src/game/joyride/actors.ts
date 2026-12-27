@@ -30,6 +30,9 @@ async function driver(art: RaceArt, lib: VehicleMaterialLibrary, lite: boolean) 
   if (shade) shade.visible = false;
   const floor = underCar(art, car.root, true, lite);
   const boost = nitro(art, car.root, floor.contact, lite);
+  const tails = [-1, 1].map((side) =>
+    art.halo(car.root, 0xff171b, side * 0.64, 0.8, -2.21, 1.38, 0.73),
+  );
   const person = art.keep(new CharacterVisual());
   const animator = new CharacterAnimator();
   const seat = MUSTANG_SPEC.seats.driver;
@@ -54,18 +57,28 @@ async function driver(art: RaceArt, lib: VehicleMaterialLibrary, lite: boolean) 
       }),
     );
   }
-  if (lite) {
-    seated(0, 0);
-    compactRig(art, person.root, 0x897e61);
+  // Keep a baked exterior silhouette on light devices, but retain the
+  // articulated original for the driver camera and its steering-wheel IK.
+  seated(0, 0);
+  const silhouette = lite ? person.root.clone() : null;
+  if (silhouette) {
+    car.root.add(silhouette);
+    compactRig(art, silhouette, 0x897e61);
   }
-  return (state: JoyrideState, dt: number, reducedMotion: boolean) => {
+  return (state: JoyrideState, dt: number, reducedMotion: boolean, cockpit: boolean) => {
     const r = state.car;
     place(car.root, r);
-    car.setLights(true, state.braking || state.drifting);
+    const stopping = state.braking || state.drifting;
+    car.setLights(true, stopping);
+    for (const lamp of tails) lamp.material.opacity = stopping ? 1 : 0.53;
     car.poseRigid(r.s / MUSTANG_SPEC.tyreRadius, -r.steer, r.speed);
-    if (!lite) seated(dt, -r.steer);
+    if (silhouette) silhouette.visible = !cockpit;
+    person.visible = !lite || cockpit;
+    person.headVisible = !cockpit;
+    if (person.visible) seated(dt, -r.steer);
     floor.place(r);
     boost(state.boosting, state.elapsed, reducedMotion);
+    return car.root;
   };
 }
 
@@ -190,11 +203,12 @@ export async function createActors(scene: THREE.Scene, lite: boolean) {
     const trails = createTrails(art, lite);
     scene.add(art.root);
     return {
-      update(state: JoyrideState, dt: number, reducedMotion: boolean) {
-        player(state, dt, reducedMotion);
+      update(state: JoyrideState, dt: number, reducedMotion: boolean, cockpit = false) {
+        const body = player(state, dt, reducedMotion, cockpit);
         chase(state, reducedMotion);
         props(state, reducedMotion);
         trails(state, dt, reducedMotion);
+        return body;
       },
       dispose: () => art.dispose(),
     };

@@ -53,6 +53,12 @@ export function Joyride() {
   const current = useRef<Screen>("loading");
   const [touch, setTouch] = useState(false);
   const auto = useRef(false);
+  const showFps = useRef(false);
+  const [fpsVisible, setFpsVisible] = useState(false);
+  const toggleFps = useCallback(() => {
+    showFps.current = !showFps.current;
+    setFpsVisible(showFps.current);
+  }, []);
   const [sound, setSound] = useState(true),
     [music, setMusic] = useState(true);
   const [best, setBest] = useState(0);
@@ -103,9 +109,9 @@ export function Joyride() {
         handbrake: down.has("drift"),
       };
     }
-    function present(state: JoyrideState) {
+    function present(state: JoyrideState, view: string, fps: number) {
       if (!alive) return;
-      instruments(hud.current!, state, auto.current);
+      instruments(hud.current!, state, auto.current, view, showFps.current ? fps : undefined);
       const value =
         Math.round(state.car.speed * 3.6) +
         " km/h · " +
@@ -114,7 +120,10 @@ export function Joyride() {
         Math.floor(state.score) +
         " points · " +
         state.jumps +
-        " jumps";
+        " jumps · " +
+        Math.floor(state.driftPoints) +
+        " drift points · " +
+        view;
       if (stats.current && stats.current.value !== value) stats.current.value = value;
       if (state.status === "running") return;
       if (state.status === "escaped" && Math.floor(state.score) > high) {
@@ -162,6 +171,7 @@ export function Joyride() {
         play(current.current !== "paused");
         return;
       }
+      if (e.code === "KeyF" && !e.repeat) toggleFps();
       if (e.code === "KeyR" && !e.repeat) {
         play(true);
         return;
@@ -197,7 +207,7 @@ export function Joyride() {
       runtime.current?.dispose();
       runtime.current = null;
     };
-  }, [pause, play]);
+  }, [pause, play, toggleFps]);
 
   function hold(action: Action) {
     function release(e: PointerEvent<HTMLButtonElement>) {
@@ -274,6 +284,9 @@ export function Joyride() {
             <a href="/">
               <ArrowLeft size={17} /> Pine Gap
             </a>
+            <button aria-pressed={fpsVisible} title="Frame rate (F)" onClick={toggleFps}>
+              FPS
+            </button>
             <button onClick={() => enableTouch(!touch)} aria-pressed={touch}>
               Touch {touch ? "on" : "off"}
             </button>
@@ -325,15 +338,16 @@ export function Joyride() {
                 </div>
                 <p>
                   Best jump {Math.round(result.bestJump)} m · Longest drift{" "}
-                  {Math.floor(result.longestDrift)} m
+                  {Math.floor(result.longestDrift)} m ·{" "}
+                  {Math.floor(result.driftPoints).toLocaleString("en-US")} drift pts
                 </p>
               </div>
             ) : (
               <>
                 <h2>Three roadblocks. {LIMIT} seconds.</h2>
                 <p>
-                  Beat the lockdown. Drift to refill your nitrous and hit the ramps at speed to
-                  clear the cruisers.
+                  Take a hard turn at speed to slide. Countersteer to catch it. Drift to refill
+                  nitrous, then boost over the cruisers.
                 </p>
               </>
             )}
@@ -374,15 +388,17 @@ export function Joyride() {
             {!paused && !result && <JoyrideFilmLinks />}
             {touch ? (
               <p className="joy-keys">
-                Auto gas is on. Hold a turn with Drift to slide. Hold Nitro to boost.
+                Auto gas is on. Hold Drift in a turn to slide. Tap the camera for chase, hood,
+                cockpit or wide.
               </p>
             ) : (
               <p className="joy-keys">
                 <kbd>WASD</kbd> / arrows to drive · <kbd>Shift</kbd> nitro · <kbd>Space</kbd> + turn
                 to drift
                 <br />
-                <kbd>C</kbd> camera · <kbd>V</kbd> rear view · <kbd>Esc</kbd> pause · <kbd>R</kbd>{" "}
-                retry
+                <kbd>C</kbd> chase / hood / cockpit / wide · Hold <kbd>V</kbd> to look back
+                <br />
+                <kbd>F</kbd> FPS · <kbd>Esc</kbd> pause · <kbd>R</kbd> retry
               </p>
             )}
           </div>

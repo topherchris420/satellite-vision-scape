@@ -13,7 +13,7 @@ const amber = 0xffad21,
 // Keep the sidewalls outside the lane even on the inside radius. The
 // height of a neon crossbar leaves room above every vehicle and camera.
 export function trackside(kit: SceneryBatch, from: number, to: number) {
-  const { site, box, pin, castStrip } = kit;
+  const { site, box, pin, rod, castStrip } = kit;
   const inside = (s: number) => s >= from && s < to;
 
   for (let s = Math.ceil(from / 4) * 4; s < to; s += 4) {
@@ -44,6 +44,29 @@ export function trackside(kit: SceneryBatch, from: number, to: number) {
         box(side - a * 1.5, 9.39, 0, 1.31, 0.07, 0.34, a > 0 ? cyan : white, true);
         pin(side - a * 1.5, 9.32, 0, a > 0 ? 0x3edaff : 0xff9941, 2.45);
       }
+    }
+  }
+  // Neon fins sit beyond the impact rails. Their spacing and optical centre
+  // also locate the low-cost specular streaks in the road shader.
+  for (let s = Math.ceil((from - 14) / 56) * 56 + 14; s < to; s += 56) {
+    if (s > LENGTH) break;
+    site(s);
+    for (const side of [-1, 1]) {
+      const x = side * 9.35,
+        tint = side > 0 ? coral : cyan;
+      box(x, 2.9, 0, 0.3, 5.8, 0.25, metal);
+      box(x, 3.65, 0, 1.84, 4.82, 0.32, black);
+      for (const edge of [-1, 1]) {
+        box(x + edge * 0.87, 3.65, 0, 0.065, 4.75, 0.35, tint, true);
+        box(x, 3.65 + edge * 2.34, 0, 1.76, 0.068, 0.35, tint, true);
+      }
+      for (let j = -1; j <= 1; j++) {
+        const y = 3.53 + j * 1.25;
+        for (const dir of [-1, 1])
+          rod([x + dir * 0.58, y - 0.21, -0.2], [x, y + 0.25, -0.2], 0.096, tint, 5, 1, true);
+        pin(x, y + 0.18, -0.35, tint, 1.85);
+      }
+      pin(x, 3.65, -0.41, tint, 4.6);
     }
   }
   for (const turn of CURVES) {
