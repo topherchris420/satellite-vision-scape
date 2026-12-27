@@ -65,6 +65,8 @@ export function HUD({
   onTimeChange,
   qualityTier,
   onQualityChange,
+  motionBlur,
+  onBlurChange,
   showDebug,
   onToggleDebug,
   selected,
@@ -88,6 +90,8 @@ export function HUD({
   onTimeChange: (t: TimeOfDay) => void;
   qualityTier: QualityTier;
   onQualityChange: (q: QualityTier) => void;
+  motionBlur: boolean;
+  onBlurChange?: (on: boolean) => void;
   showDebug: boolean;
   onToggleDebug: () => void;
   selected: Selection | null;
@@ -389,16 +393,36 @@ export function HUD({
               >
                 <Eye size={14} />
               </button>
-              <div className="invisible absolute bottom-full left-1/2 mb-2 flex -translate-x-1/2 rounded-lg border border-white/10 bg-[#071014]/95 p-1 opacity-0 shadow-xl transition group-hover:visible group-hover:opacity-100">
-                {QUALITIES.map((q) => (
-                  <button
-                    key={q}
-                    onClick={() => onQualityChange(q)}
-                    className={`rounded px-2 py-1 text-[8px] uppercase ${qualityTier === q ? "bg-amber-300 text-black" : "text-white/40 hover:text-white"}`}
-                  >
-                    {q}
-                  </button>
-                ))}
+              <div className="invisible absolute bottom-full left-1/2 -translate-x-1/2 pb-2 opacity-0 transition group-hover:visible group-hover:opacity-100 group-focus-within:visible group-focus-within:opacity-100">
+                <div className="rounded-lg border border-white/10 bg-[#071014]/95 p-1 shadow-xl">
+                  <div className="flex">
+                    {QUALITIES.map((q) => (
+                      <button
+                        key={q}
+                        aria-pressed={qualityTier === q}
+                        onClick={() => onQualityChange(q)}
+                        className={`rounded px-2 py-1.5 text-[10px] uppercase ${qualityTier === q ? "bg-amber-300 text-black" : "text-white/70 hover:text-white"}`}
+                      >
+                        {q}
+                      </button>
+                    ))}
+                  </div>
+                  <label className="mt-1 flex items-center gap-2 border-t border-white/10 px-2 py-1.5 font-sans text-[11px] text-white/80">
+                    <input
+                      type="checkbox"
+                      checked={motionBlur}
+                      disabled={!onBlurChange}
+                      onChange={(e) => onBlurChange?.(e.target.checked)}
+                      className="accent-amber-300"
+                    />
+                    Driving motion blur
+                  </label>
+                  {!onBlurChange && (
+                    <p className="px-2 pb-1 font-sans text-[10px] text-white/65">
+                      {qualityTier === "low" ? "Available at Medium or higher" : "Off with reduced motion"}
+                    </p>
+                  )}
+                </div>
               </div>
             </div>
           </div>

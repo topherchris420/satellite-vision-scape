@@ -326,7 +326,7 @@ function DrainageChannels() {
   );
 }
 
-export function SiteFeatures() {
+export function SiteFeatures({ planarWater = false }: { planarWater?: boolean }) {
   const fenceRuns = useMemo(() => {
     const { runs } = getFenceLayout();
     return FENCES.map((fence) => ({
@@ -341,7 +341,7 @@ export function SiteFeatures() {
       {fenceRuns.map((f) => (
         <Fence key={f.id} name={f.id} runs={f.runs} />
       ))}
-      <ReferenceLandscape />
+      <ReferenceLandscape planarWater={planarWater} />
       <DrainageChannels />
     </group>
   );

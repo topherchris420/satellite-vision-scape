@@ -1,13 +1,13 @@
 import * as THREE from "three";
 import { AERIAL_GLSL, CLOUD_NOISE_GLSL, atmosphereUniforms } from "./shaderChunks";
-import { SKY_LUT_HEIGHT, SKY_LUT_WIDTH, type Vec3 } from "./atmosphere";
+import type { Vec3 } from "./atmosphere";
 import { CLOUD_PANORAMA_GLSL } from "./CloudVolume";
 import { bodyDirection, type SkyState } from "./presets";
 
 /**
  * The sky dome: a full-screen triangle behind everything, so it works at any
  * field of view and never clips against the far plane. Per pixel it reads
- * the solved atmosphere from a small look-up texture and adds the sun disc,
+ * an HDR panorama (a small atmosphere LUT on Low) and adds the sun disc,
  * a drifting cumulus layer with self-shadowing and silver linings, high
  * cirrus, and at night a procedural star field, the Milky Way (with its
  * dark dust rifts), the moon and the faint glow of Alice Springs on the
@@ -29,7 +29,8 @@ void main() {
 `;
 
 const FRAGMENT = /* glsl */ `
-uniform sampler2D uLut;
+uniform sampler2D uSkyImage;
+uniform bool uHdri;
 uniform vec3 pgSunDir;
 uniform vec3 pgSunColor;
 uniform vec3 pgHazeToward;
@@ -65,7 +66,14 @@ varying vec3 vDir;
 ${CLOUD_NOISE_GLSL}
 ${AERIAL_GLSL}
 
-vec3 skyLut( vec3 d ) {
+vec3 skyRadiance( vec3 d ) {
+  if ( uHdri ) {
+    // Match three's equirectangular convention. Longitude wraps at -X.
+    float az = dot( d.xz, d.xz ) > 1e-10 ? atan( d.z, d.x ) : 0.0;
+    vec2 uv = vec2( 0.5 * az, asin( clamp( d.y, -1.0, 1.0 ) ) ) / PI + 0.5;
+    return texture2D( uSkyImage, uv ).rgb;
+  }
+  if ( d.y < 0.0 ) return uGround;
   float elev = asin( clamp( d.y, 0.0, 1.0 ) );
   float v = sqrt( elev / ( 0.5 * PI ) );
   vec2 h = d.xz;
@@ -74,7 +82,7 @@ vec3 skyLut( vec3 d ) {
   float sl = length( s );
   float c = ( hl > 1e-5 && sl > 1e-5 ) ? dot( h / hl, s / sl ) : 1.0;
   float u = acos( clamp( c, -1.0, 1.0 ) ) / PI;
-  return texture2D( uLut, vec2( u, v ) ).rgb * uSky.x;
+  return texture2D( uSkyImage, vec2( u, v ) ).rgb * uSky.x;
 }
 
 float hgPhase( float mu, float g ) {
@@ -182,14 +190,15 @@ void main() {
   // Atmosphere above the horizon; the haze colour below it matches the
   // aerial perspective applied to distant terrain, so the rim is seamless.
   vec3 haze = pgHazeColor( d );
+  vec3 imageLight = skyRadiance( d );
   if ( d.y >= 0.0 ) {
-    col = mix( haze, skyLut( d ), smoothstep( 0.0, 0.045, d.y ) );
+    col = mix( haze, imageLight, smoothstep( 0.0, 0.045, d.y ) );
   } else {
     #ifdef SKY_ENV
       // What lights the site from below is the red plain itself, a few metres away.
-      col = mix( haze, uGround, smoothstep( 0.0, -0.09, d.y ) );
+      col = mix( haze, imageLight, smoothstep( 0.0, 0.09, -d.y ) );
     #else
-      col = mix( haze, uGround, smoothstep( -0.02, -0.35, d.y ) * 0.55 );
+      col = mix( haze, imageLight, smoothstep( 0.02, 0.35, -d.y ) * 0.55 );
     #endif
   }
 
@@ -318,20 +327,6 @@ void main() {
 
 export type SkyMaterialMode = "view" | "env";
 
-/** Float LUT (RGBA) to a half-float texture with linear filtering. */
-export function createSkyLutTexture(lut: Float32Array): THREE.DataTexture {
-  const half = new Uint16Array(lut.length);
-  for (let i = 0; i < lut.length; i++) half[i] = THREE.DataUtils.toHalfFloat(lut[i]);
-  const tex = new THREE.DataTexture(half, SKY_LUT_WIDTH, SKY_LUT_HEIGHT, THREE.RGBAFormat, THREE.HalfFloatType);
-  tex.magFilter = THREE.LinearFilter;
-  tex.minFilter = THREE.LinearFilter;
-  tex.wrapS = THREE.ClampToEdgeWrapping;
-  tex.wrapT = THREE.ClampToEdgeWrapping;
-  tex.colorSpace = THREE.NoColorSpace;
-  tex.needsUpdate = true;
-  return tex;
-}
-
 const vec3 = (v: Vec3) => new THREE.Vector3(v[0], v[1], v[2]);
 
 // The Milky Way's orientation for a mid-evening winter sky: the bright core
@@ -356,7 +351,8 @@ export function createSkyMaterial(mode: SkyMaterialMode, low: boolean, volume = 
     defines,
     uniforms: {
       ...atmosphereUniforms,
-      uLut: { value: null },
+      uSkyImage: { value: null },
+      uHdri: { value: false },
       uInvProj: { value: new THREE.Matrix4() },
       uCamWorld: { value: new THREE.Matrix4() },
       uSky: { value: new THREE.Vector4(1, 0, 0, 0.001) },
@@ -381,10 +377,11 @@ export function createSkyMaterial(mode: SkyMaterialMode, low: boolean, volume = 
 }
 
 /** Writes the per-time-of-day constants of a sky state into a sky material. */
-export function applySkyState(material: THREE.ShaderMaterial, state: SkyState, lut: THREE.Texture) {
+export function applySkyState(material: THREE.ShaderMaterial, state: SkyState, image: THREE.Texture) {
   const u = material.uniforms;
   const { preset, keyColor, keyIntensity, radianceScale, solution, groundRadiance } = state;
-  u.uLut.value = lut;
+  u.uSkyImage.value = image;
+  u.uHdri.value = image.mapping === THREE.EquirectangularReflectionMapping;
   const sky = u.uSky.value as THREE.Vector4;
   sky.x = radianceScale;
   sky.y = preset.night;

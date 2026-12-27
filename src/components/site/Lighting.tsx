@@ -1,11 +1,13 @@
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
 import { WIND } from "@/lib/wind";
 import { installAtmosphereShaders, atmosphereUniforms } from "./sky/shaderChunks";
 import { getSkyState, type SkyState, type TimeOfDay } from "./sky/presets";
 import { SkyDome, SkyEnvironment } from "./sky/Sky";
+import { createSkyImage } from "./sky/skyImage";
 import { GlobalIllumination } from "./sky/GlobalIllumination";
+import { nearSuns, sunFilterRadius } from "./sky/sunlight";
 import { SiteLights } from "./sky/SiteLights";
 import type { QualityTier } from "./SiteScene";
 
@@ -190,6 +192,16 @@ function SunCascades({
     frame.current++;
   });
 
+  const scene = useThree((s) => s.scene);
+  useLayoutEffect(() => {
+    const light = nearRef.current;
+    if (!light || portable || tier === "low") return;
+    nearSuns.set(scene, { light, state, focus });
+    return () => {
+      if (nearSuns.get(scene)?.light === light) nearSuns.delete(scene);
+    };
+  }, [scene, state, focus, tier, portable]);
+
   const nearTexel = (2 * cfg.playExtent) / cfg.nearSize;
   const farTexel = cfg.farExtent ? (2 * cfg.farExtent) / cfg.farSize : 1;
   return (
@@ -204,7 +216,7 @@ function SunCascades({
         shadow-mapSize-height={cfg.nearSize}
         shadow-bias={-0.00012}
         shadow-normalBias={Math.max(0.03, nearTexel * 1.4)}
-        shadow-radius={2.6}
+        shadow-radius={tier === "low" || !focus ? 2.6 : sunFilterRadius(state, nearTexel)}
       />
       {cfg.cascades === 2 && (
         <directionalLight
@@ -266,6 +278,8 @@ export function Lighting({
   }, [scene, state]);
   const { preset } = state;
   const low = tier === "low";
+  const image = useMemo(() => createSkyImage(state, !low && !portable), [state, low, portable]);
+  useEffect(() => () => image.dispose(), [image]);
   // A fraction of the sky's ambient as a hemisphere light, so materials that
   // ignore scene.environment (Lambert) are not black in shade; the image-based
   // light carries the rest.
@@ -277,8 +291,8 @@ export function Lighting({
 
   return (
     <>
-      <SkyDome state={state} low={low} volume={(tier === "high" || tier === "ultra") && !portable} />
-      <SkyEnvironment state={state} intensity={preset.envIntensity * (1 - HEMI_SHARE)} />
+      <SkyDome state={state} image={image} low={low} volume={(tier === "high" || tier === "ultra") && !portable} />
+      <SkyEnvironment state={state} image={image} intensity={preset.envIntensity * (1 - HEMI_SHARE)} />
       <hemisphereLight args={[hemi.sky, hemi.ground, 1]} />
       <GlobalIllumination state={state} enabled={!low && !portable} />
       <CloudDrift />

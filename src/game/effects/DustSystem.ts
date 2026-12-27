@@ -187,6 +187,17 @@ export class DustSystem {
     (this.geometry.getAttribute("aSize") as THREE.BufferAttribute).needsUpdate = true;
   }
 
+  /** Remove suspended dust when a scenario is reset. */
+  clear(): void {
+    this.age.set(this.life);
+    this.sizes.fill(0);
+    this.colors.fill(0);
+    this.geometry.getAttribute("color").needsUpdate = true;
+    this.geometry.getAttribute("aSize").needsUpdate = true;
+    this.alive = this.cursor = 0;
+    this.rng = 12345;
+  }
+
   dispose(): void {
     this.geometry.dispose();
     this.material.dispose();
