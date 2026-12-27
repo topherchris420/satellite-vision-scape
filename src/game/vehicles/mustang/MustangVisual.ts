@@ -78,10 +78,12 @@ export class MustangVisual implements VehicleModel {
     readonly variant: MustangVariant,
     lib: VehicleMaterialLibrary,
     private readonly detail: Detail = isPortable() ? "phone" : "game",
+    surface: "deformable" | "rigid" = "deformable",
   ) {
     this.root.name = `vehicle-${variant.callsign}`;
     this.root.rotation.order = "YXZ";
-    this.materials = [paintMaterial(variant.trim), solidMaterial(), lampMaterial(this.circuits), glassMaterial()];
+    const rigid = surface === "rigid";
+    this.materials = [paintMaterial(variant.trim, rigid), solidMaterial(), lampMaterial(this.circuits), glassMaterial(rigid)];
     this.ready = geometry(detail).then(
       (g) => {
         if (!this.gone) this.assemble(g, lib);

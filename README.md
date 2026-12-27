@@ -215,6 +215,12 @@ Beat the 82-second lockdown on a 2.49 km sprint through a sunset rainstorm. Watc
 
 The course runs its own arcade handling at 120 fixed steps per second. Impacts cost speed. Rendering adapts resolution independently of the chase and HUD. Reduced motion disables camera shake, speed blur and cloud movement, and softens the rain. Only your best escape score is saved locally. Free Roam, the historical reconstruction and Jev’s recorded race stay separate.
 
+#### Checking frame rate on a laptop
+
+Press **F** or enable **FPS**, drive a chase and pause. The report shows the average, the share of frames within 20 ms (50 FPS), the 95th percentile frame interval, the graphics path and the last drawing-buffer size. It counts real animation intervals, including stalls. Pauses are excluded and restarting clears the report. All measurements stay in the browser.
+
+For a repeatable smoke test, start `bun run preview`, then run `node scripts/perf-joyride.mjs` with Playwright Chromium installed. Keep its window visible. It drives the opening in all four views, using the normal graphics selection, HUD, audio, adaptive resolution and 120 Hz physics. Compare runs on the same device, browser, power mode and display. The opening test does not establish sustained performance. Check a full escape with traffic, rain and jumps too. Use `SOFTWARE=1` for a separate software-rendered check.
+
 ## Chapter I · San Fierro
 
 Choose **Proving Ground** on the landing card or at Bayview in the city menu. Drive the 3.87 km headland circuit, evade two patrols or take the test wagon straight to a crash exercise. Try **Crash tests → Crash Wall**, hold W, press I to inspect the frame, then R to recover. [Controls, physics and measurements](docs/PROVING_GROUND.md) · [Crash recording](docs/media/proving/crash.mp4?raw=true)

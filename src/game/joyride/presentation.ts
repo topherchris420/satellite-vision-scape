@@ -44,3 +44,33 @@ export function displayBudget(ceiling: number) {
     },
   };
 }
+
+/** Accumulate the actual intervals between presented animation callbacks.
+ * Exclude pauses (the first callback has no previous timestamp). Keep a
+ * bounded histogram, never per-frame allocations or a device identifier. */
+export function frameReport() {
+  const bins = new Uint32Array(1002);
+  let seconds = 0,
+    frames = 0,
+    withinBudget = 0;
+  return {
+    clear() {
+      seconds = frames = withinBudget = 0;
+      bins.fill(0);
+    },
+    record(dt: number) {
+      if (!(dt > 0 && Number.isFinite(dt))) return;
+      frames++;
+      seconds += dt;
+      if (dt <= 0.02) withinBudget++;
+      bins[Math.min(1001, Math.round(dt * 1000))]++;
+    },
+    summary() {
+      if (!frames) return null;
+      let left = Math.ceil(frames * 0.95),
+        p95 = 0;
+      while (left > bins[p95]) left -= bins[p95++];
+      return { fps: frames / seconds, frames, seconds, p95, withinBudget: withinBudget / frames };
+    },
+  };
+}

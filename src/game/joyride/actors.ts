@@ -7,7 +7,8 @@ import { VehicleMaterialLibrary } from "../vehicles/VehicleMaterials";
 import { VehicleVisual } from "../vehicles/VehicleVisual";
 import { MustangVisual } from "../vehicles/mustang/MustangVisual";
 import { MUSTANG_SPEC, MUSTANGS } from "../vehicles/mustang/spec";
-import { compactRig } from "./compactRig";
+import { mountedBody } from "./mounted";
+import { batchPatrol, compactRig, patrolInstances } from "./compactRig";
 import { heading, path } from "./course";
 import type { JoyrideState, Rider } from "./model";
 import { createTrails } from "./trails";
@@ -21,13 +22,14 @@ function place(root: THREE.Group, rider: Rider) {
 
 async function driver(art: RaceArt, lib: VehicleMaterialLibrary, lite: boolean) {
   const car = art.keep(
-    new MustangVisual(MUSTANG_SPEC, MUSTANGS.white, lib, lite ? "phone" : undefined),
+    new MustangVisual(MUSTANG_SPEC, MUSTANGS.white, lib, lite ? "phone" : undefined, "rigid"),
   );
   await car.ready;
   if (!car.poseRigid(0, 0, 0)) throw new Error("The Mustang could not be loaded.");
   // The independent ground projection below stays on the road during jumps.
   const shade = car.root.getObjectByName("contact-shade");
   if (shade) shade.visible = false;
+  const mount = mountedBody(car.root, art);
   const floor = underCar(art, car.root, true, lite);
   const boost = nitro(art, car.root, floor.contact, lite);
   const tails = [-1, 1].map((side) =>
@@ -65,7 +67,14 @@ async function driver(art: RaceArt, lib: VehicleMaterialLibrary, lite: boolean) 
     car.root.add(silhouette);
     compactRig(art, silhouette, 0x897e61);
   }
-  return (state: JoyrideState, dt: number, reducedMotion: boolean, cockpit: boolean) => {
+  return (
+    state: JoyrideState,
+    dt: number,
+    reducedMotion: boolean,
+    cockpit: boolean,
+    hood: boolean,
+  ) => {
+    mount(cockpit, hood);
     const r = state.car;
     place(car.root, r);
     const stopping = state.braking || state.drifting;
@@ -101,17 +110,17 @@ function police(art: RaceArt, lib: VehicleMaterialLibrary, lite: boolean) {
   );
   source.setLights(true, false);
   source.wheels.forEach(({ spin }, i) => (spin.name = "hub-" + i));
-  if (lite) {
-    for (const wheel of source.wheels) wheel.mount.removeFromParent();
-    compactRig(art, source.root, 0xbaa995);
-    for (const wheel of source.wheels) {
-      compactRig(art, wheel.spin, 0x22232b);
-      source.root.add(wheel.mount);
-    }
+  for (const wheel of source.wheels) wheel.mount.removeFromParent();
+  if (lite) compactRig(art, source.root, 0xbaa995);
+  else batchPatrol(art, source.root);
+  for (const wheel of source.wheels) {
+    if (lite) compactRig(art, wheel.spin, 0x22232b);
+    source.root.add(wheel.mount);
   }
   // Four chasers plus the pair stationed on the next landing strip.
-  const pool = Array.from({ length: 6 }, (_, i) => {
-    const body = source.root.clone();
+  const bodies = Array.from({ length: 6 }, () => source.root.clone());
+  const submit = lite ? undefined : patrolInstances(art, bodies);
+  const pool = bodies.map((body, i) => {
     const hubs = source.wheels.map(({ spin }) => body.getObjectByName(spin.name)!);
     const floor = underCar(art, body, false, lite);
     const strobe = lightBar(art, body, lite);
@@ -130,7 +139,7 @@ function police(art: RaceArt, lib: VehicleMaterialLibrary, lite: boolean) {
     strobe(time + offset, reducedMotion, floor.neon.material.color);
   }
 
-  return (state: JoyrideState, reducedMotion: boolean) => {
+  function update(state: JoyrideState, reducedMotion: boolean) {
     used = 0;
     for (const r of state.roadblocks) {
       if (used < 2 && r.active && Math.abs(r.s - state.car.s) < (lite ? 105 : 165))
@@ -145,7 +154,8 @@ function police(art: RaceArt, lib: VehicleMaterialLibrary, lite: boolean) {
     }
     for (let i = used; i < pool.length; i++)
       pool[i].body.visible = pool[i].floor.floor.visible = false;
-  };
+  }
+  return { update, submit };
 }
 
 /** Each striped barricade is one rigid prop, not a set of individually simulated boards. */
@@ -203,13 +213,20 @@ export async function createActors(scene: THREE.Scene, lite: boolean) {
     const trails = createTrails(art, lite);
     scene.add(art.root);
     return {
-      update(state: JoyrideState, dt: number, reducedMotion: boolean, cockpit = false) {
-        const body = player(state, dt, reducedMotion, cockpit);
-        chase(state, reducedMotion);
+      update(
+        state: JoyrideState,
+        dt: number,
+        reducedMotion: boolean,
+        cockpit = false,
+        hood = false,
+      ) {
+        const body = player(state, dt, reducedMotion, cockpit, hood);
+        chase.update(state, reducedMotion);
         props(state, reducedMotion);
         trails(state, dt, reducedMotion);
         return body;
       },
+      submit: chase.submit,
       dispose: () => art.dispose(),
     };
   } catch (error) {

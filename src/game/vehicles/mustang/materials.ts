@@ -149,7 +149,7 @@ function patched<T extends THREE.Material>(material: T, key: string, patch: Patc
  * White two-stage enamel. The base coat scatters, the clear coat reflects, and both
  * give way where the body has been folded or scraped (paintDamage.ts).
  */
-export function paintMaterial(trim: MustangTrim): THREE.MeshPhysicalMaterial {
+export function paintMaterial(trim: MustangTrim, rigid = false): THREE.MeshPhysicalMaterial {
   const [r, g, b] = trim.paint;
   const m = new THREE.MeshPhysicalMaterial({
     color: new THREE.Color().setRGB(r, g, b, THREE.LinearSRGBColorSpace),
@@ -159,6 +159,7 @@ export function paintMaterial(trim: MustangTrim): THREE.MeshPhysicalMaterial {
     clearcoatRoughness: 0.045,
   });
   const dust = { value: 0.8 };
+  if (rigid) m.defines = { ...m.defines, RIGID_FINISH: 1 };
   return patched(m, "mustang-paint", (shader) => {
     shader.uniforms.uDust = dust;
     shader.vertexShader = shader.vertexShader
@@ -169,7 +170,14 @@ export function paintMaterial(trim: MustangTrim): THREE.MeshPhysicalMaterial {
       .replace(
         "#include <map_fragment>",
         `#include <map_fragment>
-${DAMAGE}
+#ifdef RIGID_FINISH
+  // poseRigid never dents the mesh. Specialize the exact zero-wear case
+  // while keeping dust, grain, clearcoat and environmental reflections.
+  const float muBare = 0., muPrimer = 0., muDull = 0.;
+  const vec3 muCrease = vec3(0.);
+#else
+  ${DAMAGE}
+#endif
 ${DUST}
 diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.36, 0.15, 0.065 ), muDust );`,
       )
@@ -304,7 +312,7 @@ totalEmissiveRadiance = vColor.rgb * muLit;`,
 }
 
 /** Every clear part, tinted per vertex: a full-strength reflection, crazed once it is hit. */
-export function glassMaterial(): THREE.MeshPhysicalMaterial {
+export function glassMaterial(rigid = false): THREE.MeshPhysicalMaterial {
   const m = new THREE.MeshPhysicalMaterial({
     color: "#ffffff",
     vertexColors: true,
@@ -316,6 +324,7 @@ export function glassMaterial(): THREE.MeshPhysicalMaterial {
     specularIntensity: 1,
     premultipliedAlpha: true,
   });
+  if (rigid) m.defines = { ...m.defines, RIGID_FINISH: 1 };
   return patched(m, "mustang-glass", (shader) => {
     shader.vertexShader = shader.vertexShader
       .replace("#include <common>", "#include <common>\nattribute vec3 surface;\nvarying float vCover;")
@@ -326,6 +335,9 @@ export function glassMaterial(): THREE.MeshPhysicalMaterial {
       .replace(
         "#include <opaque_fragment>",
         `float muEdge = pow( 1.0 - saturate( abs( dot( geometryNormal, geometryViewDir ) ) ), 4.0 );
+#ifdef RIGID_FINISH
+diffuseColor.a = mix( diffuseColor.a, 0.9, muEdge );
+#else
 // Laminated glass cracks into a web and stays put.
 vec2 muP = vRest.xy * 26.0;
 vec2 muCell = floor( muP );
@@ -340,6 +352,7 @@ for ( int j = -1; j <= 1; j ++ ) for ( int i = -1; i <= 1; i ++ ) {
 float muCrack = ( 1.0 - smoothstep( 0.0, 0.035 + fwidth( muB - muA ), muB - muA ) ) * smoothstep( 0.1, 0.24, vWear );
 outgoingLight = mix( outgoingLight, outgoingLight + vec3( 0.35 ) * ( reflectedLight.directDiffuse + reflectedLight.indirectDiffuse + 0.35 ), muCrack );
 diffuseColor.a = max( mix( diffuseColor.a, 0.9, muEdge ), max( muCrack * 0.75, smoothstep( 0.1, 0.4, vWear ) * 0.22 ) );
+#endif
 #include <opaque_fragment>
 // Glass reflects at full strength however clear it is: only the light from the
 // glass itself is weighted by its opacity, and the blend adds the reflection on top.
