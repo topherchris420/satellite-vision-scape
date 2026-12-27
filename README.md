@@ -3,11 +3,12 @@
 <p align="center"><strong>What if the machine is certain, but wrong?</strong></p>
 
 <p align="center">
-  <a href="docs/media/pine-gap-need4speed.mp4?raw=true">
-    <img src="docs/media/pine-gap-need4speed.gif" alt="Watch the need4Speed trailer. A white Mustang races past the radomes and kicks up red dust at dusk in the Pine Gap simulator." width="100%" />
+  <a href="docs/media/pine-gap-joyride.mp4?raw=true">
+    <img src="docs/media/pine-gap-joyride.gif" alt="Watch Joyride. A white Mustang drifts between radomes, smashes through a barricade and jumps over two police cruisers." width="100%" />
   </a><br />
-  <a href="docs/media/pine-gap-need4speed.mp4?raw=true"><strong>▶ Watch need4Speed with sound</strong></a> · 0:24<br />
-  Drive a Mustang around the virtual surveillance base. Enjoy the scenery.
+  <a href="docs/media/pine-gap-joyride.mp4?raw=true"><strong>▶ Watch Joyride with sound</strong></a> · 0:24<br />
+  Two cruisers on your tail. Two more up ahead. One ramp.<br />
+  <sub>A stunt film starring the simulator’s Mustang on a fictional course.</sub>
 </p>
 
 <h2 align="center">A red desert. A white Mustang.<br />An AI with a time to beat.</h2>
