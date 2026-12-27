@@ -16,7 +16,7 @@ try {
     page.on("request", (req) => {
       if (req.resourceType() === "media") requests.push(req.url());
     });
-    const films = [["cinematic", 24], ["gameplay", 38], ["full", 57]];
+    const films = [["cinematic", 24], ["gameplay", 40], ["full", 57]];
     await page.goto(origin + "/joyride?watch=cinematic");
     for (const [watch, seconds] of films) {
       if (watch !== "cinematic") {
@@ -27,6 +27,8 @@ try {
       const player = page.locator("video");
       await page.locator("nav a[aria-current=page]").waitFor();
       assert.equal(await page.locator("nav a[aria-current=page]").getAttribute("href"), "/joyride?watch=" + watch);
+      const label = "0:" + seconds;
+      assert.equal(await page.locator("nav a[aria-current=page] small").textContent(), "Selected · " + label);
       assert.equal(await player.count(), 1);
       assert.equal(await page.locator("canvas").count(), 0);
       assert.equal(await player.evaluate((v) => v.controls && v.playsInline && v.paused && !v.autoplay), true);
