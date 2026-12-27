@@ -1,8 +1,9 @@
 import * as T from "three";
+import { roadFinish } from "../effects/RoadFinish";
 import { LENGTH } from "./course";
 import { landscape } from "./landscape";
 import { primitives, sceneryBatch, sceneryMaterials } from "./sceneryBatch";
-import { asphalt, ranges, shoulders, noiseTile, sunsetSky } from "./sunset";
+import { asphalt, ranges, shoulders, noiseTile, SUN, sunsetSky } from "./sunset";
 import { trackside } from "./trackside";
 
 // A separate layer keeps actors, particles, dirt and the reflective surface
@@ -36,13 +37,13 @@ export function createScene(renderer: T.WebGLRenderer, lite: boolean) {
       skyCube.dispose();
     }
   }
-  scene.environmentIntensity = 1.29;
-  scene.fog = new T.FogExp2(0xd78388, 0.0067);
-  const sun = new T.DirectionalLight(0xffbc77, 3.65);
-  sun.position.set(6, 2, -4);
-  const rim = new T.DirectionalLight(0x45c8ff, 1.12);
+  scene.environmentIntensity = 1.06;
+  scene.fog = new T.FogExp2(0xee9f78, 0.007);
+  const sun = new T.DirectionalLight(0xffc487, 4.15);
+  sun.position.copy(SUN);
+  const rim = new T.DirectionalLight(0x72c5ff, 0.83);
   rim.position.set(-3, 2.4, 4);
-  world.add(new T.HemisphereLight(0xb3ccff, 0xea857d, 1.41), sun, rim);
+  world.add(new T.HemisphereLight(0xc4d9ff, 0xdc865d, 1.16), sun, rim);
   const materials = sceneryMaterials();
   const parts = primitives(lite);
   const chunks: T.Group[] = [];
@@ -71,8 +72,9 @@ export function createScene(renderer: T.WebGLRenderer, lite: boolean) {
   mirror.layers.set(MIRROR_LAYER);
   mirror.matrixAutoUpdate = false;
   const reflectY = new T.Matrix4().makeScale(1, -1, 1);
-  const road = asphalt(tile, target?.texture ?? null);
-  const dirt = shoulders(tile);
+  const detail = roadFinish();
+  const road = asphalt(tile, detail, target?.texture ?? null);
+  const dirt = shoulders(tile, detail);
   // Draw near opaque geometry first to avoid shading all of the hidden sky
   // and gravel on software renderers.
   sky.renderOrder = 102;
@@ -127,6 +129,7 @@ export function createScene(renderer: T.WebGLRenderer, lite: boolean) {
     target?.dispose();
     environment?.dispose();
     tile.dispose();
+    detail.dispose();
     chunks.length = 0;
     world.clear();
   }

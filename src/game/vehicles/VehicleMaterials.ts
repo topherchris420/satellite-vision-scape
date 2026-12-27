@@ -46,10 +46,10 @@ const GRIME_APPLY = /* glsl */ `
 float grimeN = grimeNoise(vGrimePos * vec3(2.3, 3.1, 2.3)) * 0.55
   + grimeNoise(vGrimePos * 9.0) * 0.3
   + grimeNoise(vGrimePos * 31.0) * 0.15;
-float grimeH = smoothstep(uGrime.y, uGrime.z, vGrimePos.y + (grimeN - 0.5) * 0.42);
+float grimeH = 1.0 - smoothstep(uGrime.z, uGrime.y, vGrimePos.y + (grimeN - 0.5) * 0.52);
 float grimeTop = smoothstep(0.55, 0.95, vGrimeNormal.y) * 0.4;
 float grime = mix(grimeH + grimeTop, 0.55 + grimeTop, uGrime.w);
-grime = clamp(grime * (0.55 + grimeN * 0.9) * uGrime.x, 0.0, 1.0);
+grime = clamp(grime * (0.32 + grimeN * 1.44) * uGrime.x, 0.0, 1.0);
 diffuseColor.rgb = mix(diffuseColor.rgb, uGrimeColor * (0.85 + grimeN * 0.3), grime);
 `;
 

@@ -13,7 +13,7 @@ const amber = 0xffad21,
 // Keep the sidewalls outside the lane even on the inside radius. The
 // height of a neon crossbar leaves room above every vehicle and camera.
 export function trackside(kit: SceneryBatch, from: number, to: number) {
-  const { site, box, pin } = kit;
+  const { site, box, pin, castStrip } = kit;
   const inside = (s: number) => s >= from && s < to;
 
   for (let s = Math.ceil(from / 4) * 4; s < to; s += 4) {
@@ -37,6 +37,7 @@ export function trackside(kit: SceneryBatch, from: number, to: number) {
       }
       if (s % 28 === 0) {
         const side = a * (HALF_WIDTH + 1.35);
+        castStrip([side, 0, 0], [side, 9.8, 0], 0.51);
         box(side, 4.9, 0, 0.15, 9.8, 0.15, metal);
         box(side, 9.6, 0, 2.2, 0.125, 0.14, metal);
         box(side - a * 1.5, 9.5, 0, 1.49, 0.19, 0.38, black);
@@ -62,9 +63,11 @@ export function trackside(kit: SceneryBatch, from: number, to: number) {
       site(s);
       for (const side of [-1, 1]) {
         const x = side * (HALF_WIDTH + 0.49);
+        castStrip([x, 0, 0], [x, 9.6, 0], 1.25);
         box(x, 4.8, 0, 0.48, 9.6, 0.7, metal);
         box(x - side * 0.27, 4.98, 0, 0.075, 7.95, 0.51, side > 0 ? coral : cyan, true);
       }
+      castStrip([-8, 9.6, 0], [8, 9.6, 0], 1.5);
       box(0, 9.6, 0, 16.42, 0.51, 0.7, silver);
       box(0, 9.28, 0, 12.8, 0.1, 0.34, (s - start) % 12 === 0 ? coral : cyan, true);
     }
