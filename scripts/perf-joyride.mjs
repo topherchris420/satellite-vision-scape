@@ -6,11 +6,28 @@ import { strict as assert } from "node:assert";
 
 const base = process.argv[2] ?? "http://127.0.0.1:3000";
 const software = process.env.SOFTWARE === "1";
+// In headless Linux the default compositor can stall when it presents
+// SwiftShader's first frame. Use the offscreen Vulkan path for this test.
+const softwareArgs =
+  process.platform === "linux"
+    ? [
+        "--use-angle=vulkan",
+        "--enable-features=Vulkan",
+        "--disable-vulkan-surface",
+        "--use-vulkan=swiftshader",
+        "--ignore-gpu-blocklist",
+        "--enable-unsafe-swiftshader",
+      ]
+    : ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"];
 const browser = await chromium.launch({
   executablePath: process.env.CHROMIUM || undefined,
   headless: software,
-  args: software ? ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] : [],
+  args: software ? softwareArgs : [],
 });
+const deadline = setTimeout(() => {
+  console.error("Joyride did not complete its four views in three minutes.");
+  void browser.close();
+}, 180000);
 try {
   const page = await browser.newPage({
     viewport: { width: 1280, height: 720 },
@@ -62,5 +79,6 @@ try {
   }
   assert.deepEqual(errors, []);
 } finally {
+  clearTimeout(deadline);
   await browser.close();
 }
