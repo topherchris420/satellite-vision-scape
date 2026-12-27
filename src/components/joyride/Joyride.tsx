@@ -226,6 +226,8 @@ export function Joyride() {
   }
   const playing = screen === "playing",
     paused = screen === "paused";
+  const performance =
+    fpsVisible && (paused || result) ? runtime.current?.performanceSummary() : null;
   const title = paused
     ? "Paused"
     : screen === "escaped"
@@ -350,6 +352,17 @@ export function Joyride() {
                   nitrous, then boost over the cruisers.
                 </p>
               </>
+            )}
+            {performance && (
+              <div className="joy-fps" aria-label="Frame timing">
+                <b>{performance.fps.toFixed(1)} FPS average</b> · {performance.seconds.toFixed(1)} s
+                · {performance.frames} frames
+                <br />
+                {Math.round(performance.withinBudget * 100)}% within 20 ms · 95th percentile{" "}
+                {performance.p95 > 1000 ? ">1000" : performance.p95} ms
+                <br />
+                {performance.graphics} · Last frame {performance.width} × {performance.height}
+              </div>
             )}
             <div className="joy-cta">
               {screen === "error" ? (

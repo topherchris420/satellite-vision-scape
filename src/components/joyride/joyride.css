@@ -409,3 +409,15 @@
     gap: 3px;
   }
 }
+.joy-fps {
+  margin-top: 12px;
+  padding-left: 12px;
+  border-left: 3px solid var(--aqua);
+  font:
+    600 clamp(12px, 1.8vh, 15px)/1.45 system-ui,
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+.joy-fps b {
+  color: var(--aqua);
+}

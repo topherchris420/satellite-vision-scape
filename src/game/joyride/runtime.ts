@@ -1,6 +1,6 @@
 import { PerspectiveCamera, Vector3, WebGLRenderer } from "three";
-import { MUSTANG_SPEC } from "../vehicles/mustang/spec";
-import { displayBudget, nextView, VIEWS } from "./presentation";
+import { cockpitEye, bonnetEye } from "./mounted";
+import { displayBudget, frameReport, nextView, VIEWS } from "./presentation";
 import { createActors } from "./actors";
 import { JoyrideAudio } from "./audio";
 import { path } from "./course";
@@ -43,11 +43,8 @@ export async function createRuntime(
     boostFov = 0,
     lift = 0,
     disposed = false;
+  const report = frameReport();
   const budget = displayBudget(software ? 320000 : lite ? 790000 : 1600000);
-  const eye = new Vector3(...MUSTANG_SPEC.eye!);
-  eye.y += 0.024; // Clear the top of the rim without clipping the roof.
-  const bonnet = new Vector3(0, 1.26, 0.78);
-
   function render(dt: number) {
     const width = canvas.clientWidth || 1,
       height = canvas.clientHeight || 1;
@@ -60,7 +57,7 @@ export async function createRuntime(
     const cockpit = !rear && VIEWS[view] === "Cockpit",
       hood = !rear && VIEWS[view] === "Hood",
       wide = !rear && VIEWS[view] === "Wide";
-    const body = actors.update(state, dt, motion.matches, cockpit);
+    const body = actors.update(state, dt, motion.matches, cockpit, hood);
     const dir = rear ? -1 : 1;
     const distance = wide ? 10.8 : 7.6;
     // Lift the boom over the roof of a tailgating cruiser, without moving
@@ -82,7 +79,7 @@ export async function createRuntime(
       // The model faces +Z, the camera -Z. Use the actual chassis pivot so
       // the wheel, gloves and windscreen stay registered on jumps and slides.
       camera.position
-        .copy(cockpit ? eye : bonnet)
+        .copy(cockpit ? cockpitEye : bonnetEye)
         .applyQuaternion(body.quaternion)
         .add(body.position);
       camera.quaternion.copy(body.quaternion);
@@ -104,7 +101,7 @@ export async function createRuntime(
     camera.fov =
       (cockpit ? 72 : hood ? 67 : wide ? 62 : 54) + portrait * (cockpit ? 49 : 27) + boostFov;
     camera.updateProjectionMatrix();
-    world.render(camera, state, motion.matches);
+    world.render(camera, state, motion.matches, actors.submit);
   }
 
   function pause() {
@@ -117,6 +114,7 @@ export async function createRuntime(
   function tick(now: number) {
     if (!running) return;
     const interval = last ? (now - last) * 0.001 : 0;
+    report.record(interval);
     budget.sample(interval);
     const dt = Math.min(0.25, interval);
     last = now;
@@ -161,6 +159,17 @@ export async function createRuntime(
     pause,
     dispose,
     audio,
+    performanceSummary() {
+      const summary = report.summary();
+      return (
+        summary && {
+          ...summary,
+          width: canvas.width,
+          height: canvas.height,
+          graphics: software ? "Light (software)" : lite ? "Light" : "Full",
+        }
+      );
+    },
     cycle() {
       view = nextView(view);
     },
@@ -170,6 +179,7 @@ export async function createRuntime(
     play(restart: boolean) {
       if (running) pause();
       if (restart) {
+        report.clear();
         state = newRun();
         accumulator = boostFov = lift = 0;
       }

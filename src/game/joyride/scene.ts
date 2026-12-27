@@ -8,6 +8,7 @@ import { landscape } from "./landscape";
 import { primitives, sceneryBatch, sceneryMaterials } from "./sceneryBatch";
 import { asphalt, ranges, shoulders, noiseTile, SUN, sunsetSky } from "./sunset";
 import { trackside } from "./trackside";
+import { trackVisibility } from "./visibility";
 
 // A separate layer keeps actors, particles, dirt and the reflective surface
 // itself out of the small mirror pass. No changes to caller-owned visibility.
@@ -56,7 +57,8 @@ export function createScene(renderer: T.WebGLRenderer, lite: boolean) {
   scene.add(rain.lines);
   const materials = sceneryMaterials();
   const parts = primitives(lite);
-  const chunks: { group: T.Group; bounds: T.Box3 }[] = [];
+  const chunks: { group: T.Group; bounds: T.Box3; clip: ReturnType<typeof trackVisibility>[] }[] =
+    [];
   const frustum = new T.Frustum();
   const projection = new T.Matrix4();
   // Extend the course beyond the start and finish so a chase camera never
@@ -71,7 +73,13 @@ export function createScene(renderer: T.WebGLRenderer, lite: boolean) {
     // complete box, including its mirrored extent and lamp halos.
     const bounds = new T.Box3().setFromObject(group).expandByScalar(6);
     bounds.min.y = -bounds.max.y;
-    chunks.push({ group, bounds });
+    const clip = [];
+    for (const mesh of group.children) {
+      if (mesh instanceof T.Mesh && !mesh.material.transparent) {
+        clip.push(trackVisibility(mesh.geometry));
+      }
+    }
+    chunks.push({ group, bounds, clip });
     world.add(group);
   }
   parts.dispose();
@@ -102,8 +110,15 @@ export function createScene(renderer: T.WebGLRenderer, lite: boolean) {
   world.traverse((o) => {
     if (o instanceof T.Mesh || o instanceof T.Points) geometries.add(o.geometry);
   });
+  // The reflection and main pass share the same pose and world transforms.
+  scene.matrixWorldAutoUpdate = false;
   let disposed = false;
-  function render(camera: T.PerspectiveCamera, state: JoyrideState, reduced: boolean) {
+  function render(
+    camera: T.PerspectiveCamera,
+    state: JoyrideState,
+    reduced: boolean,
+    submit?: (frustum: T.Frustum, origin: T.Vector3) => void,
+  ) {
     if (disposed) return;
     const { car, elapsed } = state;
     const { s } = car;
@@ -133,9 +148,10 @@ export function createScene(renderer: T.WebGLRenderer, lite: boolean) {
     const distance = Math.min(lite ? 275 : 380, 2.25 / haze.density);
     for (let i = 0; i < chunks.length; i++) {
       const end = i * CHUNK;
-      const { group, bounds } = chunks[i];
+      const { group, bounds, clip } = chunks[i];
       group.visible =
         end >= s - distance && end - CHUNK <= s + distance && frustum.intersectsBox(bounds);
+      if (group.visible) for (const update of clip) update(frustum);
     }
     const destination = renderer.getRenderTarget();
     if (destination) resolutionXY.set(destination.width, destination.height);
@@ -144,6 +160,8 @@ export function createScene(renderer: T.WebGLRenderer, lite: boolean) {
     const height = materials.beacons.uniforms.viewportHeight;
     ridges.position.set(camera.position.x, 0, camera.position.z);
     dirt.position.set(camera.position.x, -0.04, camera.position.z);
+    scene.updateMatrixWorld();
+    submit?.(frustum, camera.position);
     if (target) {
       mirror.projectionMatrix.copy(camera.projectionMatrix);
       mirror.projectionMatrixInverse.copy(camera.projectionMatrixInverse);
