@@ -3,9 +3,11 @@
 <p align="center"><strong>What if the machine is certain, but wrong?</strong></p>
 
 <p align="center">
-  <a href="docs/media/mustang-drive.mp4?raw=true">
-    <img src="docs/media/mustang-drive.gif" alt="Gameplay: the camera drops into the desert, the player opens the door of a white Mustang convertible with a red cabin, slides it between two workshops and runs flat out past the radomes, partly from behind the wheel." width="100%" />
-  </a>
+  <a href="docs/media/pine-gap-need4speed.mp4?raw=true">
+    <img src="docs/media/pine-gap-need4speed.gif" alt="Watch the need4Speed trailer. A white Mustang races past the radomes and kicks up red dust at dusk in the Pine Gap simulator." width="100%" />
+  </a><br />
+  <a href="docs/media/pine-gap-need4speed.mp4?raw=true"><strong>▶ Watch need4Speed with sound</strong></a> · 0:24<br />
+  Drive a Mustang around the virtual surveillance base. Enjoy the scenery.
 </p>
 
 <h2 align="center">A red desert. A white Mustang.<br />An AI with a time to beat.</h2>
@@ -24,7 +26,7 @@
 </p>
 
 <p align="center">
-  <sub>Click the film for the MP4. It is the real game at real speed: the player's own keys, physics and collisions, pressed by a script and filmed one frame at a time on software graphics.</sub><br />
+  <sub><a href="docs/media/mustang-drive.mp4?raw=true">Watch the original Mustang drive at game speed</a>. A script used the player controls, and the game rendered each frame on software graphics.</sub><br />
   <sub>Built by <a href="https://github.com/topherchris420">Christopher Woodyard</a> at <a href="https://vers3dynamics.com">Vers3Dynamics</a>, on Satellite Vision Scape.</sub>
 </p>
 
