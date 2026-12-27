@@ -1,0 +1,194 @@
+import * as THREE from "three";
+import { groundHeight } from "./course";
+import type { Rider } from "./model";
+
+/** All cars in a race share these assets, including cloned meshes and materials. */
+export class RaceArt {
+  private readonly owned = new Set<{ dispose(): void }>();
+  readonly root = new THREE.Group();
+  readonly soft = this.radial(1);
+  readonly shadow = this.radial(2.7);
+  readonly glare = this.radial(0.38);
+  private readonly plane = this.keep(new THREE.PlaneGeometry(1, 1));
+
+  keep<T extends { dispose(): void }>(resource: T): T {
+    this.owned.add(resource);
+    return resource;
+  }
+
+  dispose(): void {
+    this.root.removeFromParent();
+    for (const resource of this.owned) resource.dispose();
+    this.owned.clear();
+    this.root.clear();
+  }
+
+  private radial(falloff: number): THREE.Texture {
+    const size = 64,
+      pixels = new Uint8Array(size * size * 4).fill(255);
+    for (let j = 0; j < size; j++) {
+      for (let i = 0; i < size; i++) {
+        const r = Math.min(1, Math.hypot(i - 31.5, j - 31.5) / 31.5);
+        pixels[(j * size + i) * 4 + 3] = Math.round(255 * (1 - r ** falloff) ** 2);
+      }
+    }
+    const map = this.keep(new THREE.DataTexture(pixels, size, size));
+    map.magFilter = map.minFilter = THREE.LinearFilter;
+    map.needsUpdate = true;
+    return map;
+  }
+
+  halo(
+    parent: THREE.Group,
+    color: number,
+    x: number,
+    y: number,
+    z: number,
+    width: number,
+    height: number,
+  ) {
+    const material = this.keep(
+      new THREE.SpriteMaterial({
+        color,
+        transparent: true,
+        map: this.glare,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      }),
+    );
+    const sprite = new THREE.Sprite(material);
+    sprite.scale.set(width, height, 1);
+    sprite.position.set(x, y, z);
+    parent.add(sprite);
+    return sprite;
+  }
+
+  patch(
+    parent: THREE.Group,
+    color: number,
+    x: number,
+    z: number,
+    width: number,
+    length: number,
+    shadow = false,
+  ) {
+    const material = this.keep(
+      new THREE.MeshBasicMaterial({
+        color,
+        transparent: true,
+        opacity: shadow ? 0.9 : 0.48,
+        map: shadow ? this.shadow : this.soft,
+        blending: shadow ? THREE.NormalBlending : THREE.AdditiveBlending,
+        depthWrite: false,
+      }),
+    );
+    const patch = new THREE.Mesh(this.plane, material);
+    patch.scale.set(width, length, 1);
+    patch.rotation.x = -Math.PI / 2;
+    patch.position.set(x, shadow ? 0.018 : 0.024, z);
+    patch.renderOrder = shadow ? 1 : 2;
+    parent.add(patch);
+    return patch;
+  }
+}
+
+/** The contact patch follows the road, not the roll or flight of the chassis. */
+export function underCar(art: RaceArt, body: THREE.Group, isPlayer: boolean, lite: boolean) {
+  const floor = new THREE.Group();
+  art.root.add(floor);
+  const shade = art.patch(floor, 0x06051b, 0, 0, 3.2, 6.1, true);
+  const neon = art.patch(floor, 0x24e7ff, 0, 0, 4.05, 5.1);
+  const contact = new THREE.Group();
+  floor.add(contact);
+  if (isPlayer && !lite) {
+    for (const side of [-1, 1]) {
+      art.patch(contact, 0x77eaff, side * 0.8, 4, 2.5, 6);
+      art.patch(contact, 0xff1b11, side * 0.55, -2.49, 1.14, 2.6);
+      for (const axle of [-1.26, 1.31])
+        art.patch(contact, 0x04030e, side * 0.76, axle, 0.75, 1.15, true);
+    }
+  }
+
+  function place(r: Rider) {
+    const y = groundHeight(r.s, r.x);
+    const gap = Math.max(0, r.y - y);
+    floor.position.copy(body.position);
+    floor.position.y = y;
+    floor.rotation.set(y > 0 ? -r.pitch : 0, body.rotation.y, 0, "YXZ");
+    shade.material.opacity = 0.93 / (1 + gap * 0.38);
+    shade.scale.set(3.2 + 0.26 * gap, 6.1 + 0.5 * gap, 1);
+    neon.material.opacity = 0.55 / (1 + gap);
+    contact.visible = gap < 0.22;
+  }
+  return { floor, contact, neon, place };
+}
+
+/** The nozzles stay on the bumper. Only their glow spills onto the road. */
+export function nitro(art: RaceArt, body: THREE.Group, contact: THREE.Group, lite: boolean) {
+  const flames = new THREE.Group(),
+    spill = new THREE.Group();
+  body.add(flames);
+  contact.add(spill);
+  const jet = art.keep(
+    new THREE.ConeGeometry(0.127, 1, 9, 1, true).rotateX(-Math.PI / 2).translate(0, 0, -0.5),
+  );
+  const blue = art.keep(
+    new THREE.MeshBasicMaterial({
+      color: 0x14cfff,
+      transparent: true,
+      opacity: 0.92,
+      side: THREE.DoubleSide,
+      forceSinglePass: true,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    }),
+  );
+  const white = art.keep(new THREE.MeshBasicMaterial({ color: 0xecffff }));
+  const tips: THREE.Group[] = [];
+  for (const side of [-1, 1]) {
+    const tip = new THREE.Group();
+    tips.push(tip);
+    tip.position.set(0.627 * side, 0.29, -2.19);
+    const core = new THREE.Mesh(jet, white);
+    core.scale.set(0.52, 0.52, 0.68);
+    tip.add(new THREE.Mesh(jet, blue), core);
+    flames.add(tip);
+    art.halo(flames, 0x28bbff, 0.627 * side, 0.29, -2.63, 2.96, 1.45);
+    if (!lite) art.patch(spill, 0x0aaeff, 0.64 * side, -3.68, 1.3, 4);
+  }
+  return (on: boolean, time: number, reducedMotion: boolean) => {
+    flames.visible = spill.visible = on;
+    for (const tip of tips)
+      tip.scale.z = reducedMotion ? 0.82 : 0.91 + 0.21 * Math.sin(79 * time + tip.position.x);
+  };
+}
+
+export function lightBar(art: RaceArt, root: THREE.Group, lite: boolean) {
+  const box = art.keep(new THREE.BoxGeometry());
+  function block(x: number, y: number, w: number, h: number, color: number) {
+    const mat = art.keep(new THREE.MeshBasicMaterial({ color, toneMapped: false }));
+    const piece = new THREE.Mesh(box, mat);
+    piece.scale.set(w, h, 0.3);
+    piece.position.set(x, y, 0.15);
+    root.add(piece);
+    return mat;
+  }
+  block(0, 2.1, 1.14, 0.09, 0x111724);
+  const lights = [-1, 1].map((side) => {
+    const color = side > 0 ? 0xff2828 : 0x2682ff;
+    const lens = block(side * 0.29, 2.18, 0.5, 0.11, color);
+    const halo = art.halo(root, color, side * 0.31, 2.22, 0.17, 3.92, 2.82);
+    const streak = lite ? null : art.halo(root, color, side * 0.31, 2.24, 0.17, 5.9, 0.19);
+    return { side, lens, halo, streak, color };
+  });
+  return (time: number, reducedMotion: boolean, ground: THREE.Color) => {
+    const red = Math.floor(time * 6) % 2 === 0;
+    for (const { side, lens, halo, streak, color } of lights) {
+      const on = reducedMotion || red === (side === 1);
+      lens.color.setHex(color).multiplyScalar(on ? 1 : 0.15);
+      halo.material.opacity = reducedMotion ? 0.56 : on ? 1 : 0.075;
+      if (streak) streak.visible = on && !reducedMotion;
+    }
+    ground.setHex(reducedMotion ? 0x7752ff : red ? 0xff0d16 : 0x0d64ff);
+  };
+}

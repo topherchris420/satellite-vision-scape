@@ -4,7 +4,7 @@ import type { VehicleMaterialLibrary } from "../VehicleMaterials";
 import type { VehiclePhysics } from "../VehiclePhysics";
 import type { VehicleSpec } from "../VehicleSpec";
 import type { VehicleModel } from "../VehicleVisual";
-import { DIALS, STEERING } from "./body";
+import { DIALS, STEERING, WHEEL } from "./body";
 import { ContactShade } from "./ContactShade";
 import { isPortable } from "@/lib/portable";
 import { Dents } from "../softbody/Dents";
@@ -27,11 +27,14 @@ const TACH_FULL = 7000;
 const SPEED_FULL = 150 / 2.23694;
 
 /** What every Mustang is cut from, once its file has arrived. */
-let shared: Promise<MustangGeometry> | null = null;
-const geometry = (): Promise<MustangGeometry> => {
-  shared ??= loadModel(isPortable() ? "phone" : "game").then(buildMustangGeometry);
-  shared.catch(() => (shared = null));
-  return shared;
+type Detail = "phone" | "game";
+const shared: Partial<Record<Detail, Promise<MustangGeometry>>> = {};
+const geometry = (detail: Detail): Promise<MustangGeometry> => {
+  if (!shared[detail]) {
+    shared[detail] = loadModel(detail).then(buildMustangGeometry);
+    shared[detail].catch(() => delete shared[detail]);
+  }
+  return shared[detail];
 };
 
 const xAxis = new THREE.Vector3(1, 0, 0);
@@ -74,11 +77,12 @@ export class MustangVisual implements VehicleModel {
     private readonly spec: VehicleSpec,
     readonly variant: MustangVariant,
     lib: VehicleMaterialLibrary,
+    private readonly detail: Detail = isPortable() ? "phone" : "game",
   ) {
     this.root.name = `vehicle-${variant.callsign}`;
     this.root.rotation.order = "YXZ";
     this.materials = [paintMaterial(variant.trim), solidMaterial(), lampMaterial(this.circuits), glassMaterial()];
-    this.ready = geometry().then(
+    this.ready = geometry(detail).then(
       (g) => {
         if (!this.gone) this.assemble(g, lib);
       },
@@ -127,7 +131,7 @@ export class MustangVisual implements VehicleModel {
         piece.geometry.setAttribute("color", color);
         piece.geometry.setAttribute("surface", surface);
       }
-      return add(piece, lib.sharedGeometry(`mustang-${name}`, () => piece.geometry), name);
+      return add(piece, lib.sharedGeometry(`mustang-${this.detail}-${name}`, () => piece.geometry), name);
     };
     own(g.body, "body");
     this.doors.push(own(g.doors[0], "door-left"), own(g.doors[1], "door-right"));
@@ -142,6 +146,19 @@ export class MustangVisual implements VehicleModel {
     plate.position.set(0, 0.7985, -2.1388);
     plate.rotation.y = Math.PI;
     this.root.add(plate, this.shade.mesh);
+  }
+
+  /** Arcade presentation has a chassis pose but no soft-body wheel transforms. */
+  poseRigid(spin: number, steer: number, speed: number): boolean {
+    if (!this.steering) return false;
+    this.steering.quaternion.setFromAxisAngle(this.column, steer * this.spec.steering.wheelRatio);
+    this.needles[1].quaternion.setFromAxisAngle(this.dialNormal, SWEEP * (1 - 2 * clamp(speed / SPEED_FULL, 0, 1)));
+    for (let i = 0; i < this.wheels.length; i++) {
+      const wheel = this.wheels[i];
+      wheel.position.set(i & 1 ? -WHEEL.track : WHEEL.track, WHEEL.radius, i < 2 ? WHEEL.frontX : WHEEL.rearX);
+      wheel.rotation.set(spin, i < 2 ? steer : 0, 0, "YXZ");
+    }
+    return true;
   }
 
   update(physics: VehiclePhysics, doorOpen: readonly [number, number]): void {

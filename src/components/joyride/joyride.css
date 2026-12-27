@@ -1,0 +1,401 @@
+@font-face {
+  font-family: JoyRace;
+  src: url("/fonts/joyride/barlow.woff") format("woff");
+  font-display: swap;
+}
+@font-face {
+  font-family: JoyBrush;
+  src: url("/fonts/joyride/caveat.woff") format("woff");
+  font-display: swap;
+}
+.joy {
+  position: fixed;
+  inset: 0;
+  isolation: isolate;
+  overflow: hidden;
+  user-select: none;
+  color: #fffdf5;
+  background: #0a0e20;
+  font:
+    16px/1.4 system-ui,
+    sans-serif;
+  --acid: #ddff40;
+  --pink: #ff2180;
+  --aqua: #38edff;
+}
+.joy-surface,
+.joy-menu,
+.joy-controls {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.joy-menu {
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  padding: max(20px, env(safe-area-inset-top)) 6vw max(26px, env(safe-area-inset-bottom));
+  background:
+    linear-gradient(90deg, #09071cf2, #0a061cbe 32%, #0e042011 68%),
+    linear-gradient(0deg, #08071cd6, transparent 48%),
+    url("/joyride.jpg") center 44% / cover;
+}
+.joy-overlay {
+  background: linear-gradient(90deg, #09071cfa, #08071ccf 36%, #08071c66);
+}
+.joy-nav,
+.joy-cta,
+.joy-pedals,
+.joy-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.joy button,
+.joy-nav a {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 7px;
+  color: white;
+  border: 1px solid #fff4;
+  background: #08061cbf;
+  cursor: pointer;
+  border-radius: 8px;
+  padding: 0 12px;
+  min-height: 42px;
+  min-width: 42px;
+  font:
+    600 13px/1 system-ui,
+    sans-serif;
+}
+.joy button:disabled {
+  cursor: wait;
+  opacity: 0.58;
+}
+.joy button:focus-visible,
+.joy a:focus-visible {
+  outline: 3px solid #38edff;
+  outline-offset: 4px;
+}
+.joy button:enabled:hover,
+.joy a:hover {
+  border-color: var(--aqua);
+}
+.joy button[aria-pressed="true"] {
+  color: var(--aqua);
+}
+.joy-nav button[aria-pressed="false"] {
+  color: #d2cbdb;
+}
+.joy-nav button[aria-label="Music"][aria-pressed="false"] {
+  text-decoration: line-through;
+  background: linear-gradient(45deg, transparent 47%, #fda4b0 48% 51%, transparent 52%), #08061cbb;
+}
+.joy-nav {
+  width: 100%;
+}
+.joy-nav a {
+  margin-right: auto;
+}
+.joy-content {
+  margin-block: auto;
+  padding: 34px 0 10px;
+  width: min(100%, 465px);
+  text-shadow: 0 2px 15px #0b081e;
+}
+.joy-kicker {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  text-transform: uppercase;
+  font:
+    700 11px/1.1 system-ui,
+    sans-serif;
+  letter-spacing: 0.23em;
+}
+.joy-kicker i {
+  display: inline-block;
+  width: 8px;
+  height: 14px;
+  transform: skewX(-26deg);
+  background: var(--aqua);
+  box-shadow: 6px 0 var(--pink);
+  margin-right: 6px;
+}
+.joy h1 {
+  width: max-content;
+  font:
+    clamp(82px, min(10vw, 16vh), 150px)/0.89 JoyRace,
+    Impact,
+    sans-serif;
+  letter-spacing: -0.028em;
+  text-transform: uppercase;
+  margin: 18px 0 0.52em;
+  transform: rotate(-4deg);
+  text-shadow: 4px 6px #0b081e;
+}
+.joy h1 span {
+  font:
+    0.89em/0.7 JoyBrush,
+    cursive;
+  text-transform: none;
+  display: block;
+  width: max-content;
+  transform: rotate(-6deg) translate(0.06em, -0.08em);
+  color: var(--pink);
+  position: relative;
+  -webkit-text-stroke: 0.012em var(--pink);
+}
+.joy h1 span:after {
+  content: "";
+  position: absolute;
+  inset: auto -6% -0.13em 1%;
+  height: 0.096em;
+  transform: skew(-25deg) rotate(-2deg);
+  background: var(--pink);
+  clip-path: polygon(0 55%, 54% 0, 100% 30%, 98% 65%, 50% 53%, 2% 100%);
+}
+.joy h1.joy-outcome {
+  color: var(--acid);
+  font-size: min(11vw, 98px);
+  margin: 28px 0 0.45em;
+}
+.joy h2,
+.joy-summary div {
+  font:
+    clamp(24px, 4vh, 35px)/1.1 JoyRace,
+    sans-serif;
+  text-transform: uppercase;
+}
+.joy-summary div {
+  margin: 18px 0;
+}
+.joy-summary b {
+  color: var(--acid);
+  margin-right: 8px;
+  font-weight: 400;
+}
+.joy p {
+  font-size: clamp(14px, 1.9vh, 17px);
+  font-weight: 500;
+  line-height: 1.5;
+  margin-top: 10px;
+  text-wrap: pretty;
+  max-width: 385px;
+}
+.joy-cta {
+  margin: 26px 0 22px;
+  gap: 22px;
+}
+.joy-cta button:first-child {
+  min-height: 54px;
+  padding: 0 18px 0 24px;
+  gap: 20px;
+  color: #0a0e20;
+  background: var(--acid);
+  border: none;
+  box-shadow: 5px 5px #ff2180;
+  font:
+    26px/1 JoyRace,
+    sans-serif;
+  text-transform: uppercase;
+  transform: skew(-9deg);
+  border-radius: 1px;
+}
+.joy-cta button:first-child:enabled:hover {
+  background: white;
+}
+.joy-cta strong {
+  font:
+    19px/1.14 JoyRace,
+    sans-serif;
+  text-transform: uppercase;
+}
+.joy p.joy-keys {
+  font-size: 13px;
+  line-height: 2;
+  color: #e2e0ee;
+  max-width: none;
+}
+.joy kbd {
+  font:
+    bold 12px/1.2 system-ui,
+    sans-serif;
+  color: white;
+  border: 1px solid #fff5;
+  background: #19152cd9;
+  padding: 1px 5px;
+  border-radius: 4px;
+}
+.joy-controls,
+.joy-controls button {
+  touch-action: none;
+  -webkit-touch-callout: none;
+}
+.joy-tools {
+  position: absolute;
+  bottom: max(3vh, env(safe-area-inset-bottom));
+  left: 50%;
+  transform: translateX(-50%);
+}
+.joy-tools button {
+  padding: 0;
+}
+.joy-tools svg {
+  width: 18px;
+}
+.joy-pedals {
+  position: absolute;
+  left: max(3vw, env(safe-area-inset-left));
+  right: max(3vw, env(safe-area-inset-right));
+  bottom: max(20px, env(safe-area-inset-bottom));
+  gap: clamp(4px, 1vw, 12px);
+}
+.joy-pedals button {
+  width: clamp(48px, 14vw, 88px);
+  height: clamp(60px, 10vh, 80px);
+  font:
+    clamp(16px, 4.3vw, 23px)/1 JoyRace,
+    sans-serif;
+  text-transform: uppercase;
+  border-radius: 16px;
+  padding: 0;
+  gap: 1px;
+  background: #080922ce;
+}
+.joy-pedals button:nth-child(3) {
+  margin-left: auto;
+}
+.joy-pedals button:nth-child(4) {
+  color: var(--acid);
+  border-color: var(--acid);
+}
+.joy-pedals button:last-child {
+  color: var(--aqua);
+  border-color: var(--aqua);
+  width: clamp(61px, 17vw, 96px);
+}
+.joy-pedals button:active,
+.joy-tools button:active {
+  background: #b30352;
+}
+.joy-tools:has(+ .joy-pedals) {
+  top: max(14px, env(safe-area-inset-top));
+  bottom: auto;
+}
+@media (max-width: 800px) {
+  .joy-menu:not(.joy-overlay) {
+    background:
+      linear-gradient(0deg, #09071c 25%, #09071cd9 42%, #09071c11 69%, #09071c88),
+      url("/joyride.jpg") 79% top/auto 61% no-repeat,
+      #09071c;
+  }
+  .joy-content {
+    margin: auto 0 0;
+    padding-top: 25vh;
+  }
+  .joy-overlay .joy-content {
+    margin: auto 0;
+    padding-top: 20px;
+  }
+  .joy h1 {
+    font-size: clamp(64px, 18vw, 90px);
+  }
+  .joy h1.joy-outcome {
+    font-size: 13vw;
+  }
+  .joy-cta {
+    margin: 20px 0 16px;
+  }
+  .joy-cta button:first-child {
+    min-height: 49px;
+    font-size: 21px;
+    gap: 10px;
+    padding-inline: 16px;
+  }
+  .joy-nav button,
+  .joy-nav a {
+    padding: 0 9px;
+  }
+  .joy-nav {
+    gap: 5px;
+  }
+  .joy p.joy-keys {
+    font-size: 12px;
+    line-height: 1.7;
+  }
+}
+@media (max-width: 560px) {
+  .joy-tools:has(+ .joy-pedals) {
+    top: auto;
+    bottom: calc(max(20px, env(safe-area-inset-bottom)) + clamp(60px, 10vh, 80px) + 8px);
+  }
+  .joy-tools {
+    gap: 4px;
+  }
+  .joy-tools button {
+    min-width: 38px;
+    min-height: 38px;
+  }
+}
+@media (max-height: 540px) and (orientation: landscape) {
+  .joy-menu {
+    padding: 10px 4vw;
+  }
+  .joy-menu:not(.joy-overlay) {
+    background:
+      linear-gradient(90deg, #09071cf5, #09071cbf 42%, #0e042011 82%),
+      url("/joyride.jpg") center/cover;
+  }
+  .joy-content,
+  .joy-overlay .joy-content {
+    margin-block: auto;
+    padding: 6px 0;
+  }
+  .joy h1,
+  .joy h1.joy-outcome {
+    font-size: clamp(35px, 12vh, 62px);
+    margin: 2px 0 18px;
+  }
+  .joy h1 span {
+    display: inline-block;
+    margin-left: 0.2em;
+  }
+  .joy h2,
+  .joy-summary div {
+    font-size: 21px;
+  }
+  .joy-kicker {
+    display: none;
+  }
+  .joy p,
+  .joy p.joy-keys {
+    font-size: 12px;
+    line-height: 1.4;
+    margin-top: 6px;
+  }
+  .joy-summary div {
+    margin-block: 6px;
+  }
+  .joy-cta {
+    margin: 12px 0;
+  }
+  .joy-cta button:first-child {
+    font-size: 21px;
+    min-height: 41px;
+  }
+  .joy-pedals {
+    bottom: max(9px, env(safe-area-inset-bottom));
+  }
+  .joy-tools:has(+ .joy-pedals) {
+    top: 8px;
+    bottom: auto;
+  }
+}
+
+.joy:not(.joy-live) .joy-surface[aria-hidden] {
+  visibility: hidden;
+}

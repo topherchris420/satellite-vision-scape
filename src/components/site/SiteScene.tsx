@@ -929,6 +929,11 @@ export function SiteScene({ fieldEntry = null }: { fieldEntry?: string | null })
         <p className="relative mt-5 max-w-xs px-6 text-center font-sans text-[12px] leading-relaxed text-white/55">
           Next: take the Mustang out, race an AI agent&apos;s recorded run, or walk the site in your own time.
         </p>
+        {!(ready && (game || gameError)) && !fieldEntry && (
+          <a className="relative mt-4 rounded-lg border border-pink-300/30 px-4 py-3 text-xs font-bold text-pink-200 hover:bg-pink-950" href="/joyride">
+            Play Joyride · Mustang chase ↗
+          </a>
+        )}
       </div>
 
       {deviceProfile && <Canvas

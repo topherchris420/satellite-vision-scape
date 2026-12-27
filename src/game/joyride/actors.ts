@@ -1,0 +1,205 @@
+import * as THREE from "three";
+import { MeshBatcher } from "../core/MeshBatcher";
+import { RESPONSE_UNIT } from "../freeroam/fleet";
+import { CharacterAnimator } from "../player/CharacterAnimator";
+import { CharacterVisual, CHARACTER_PELVIS_HEIGHT } from "../player/CharacterVisual";
+import { VehicleMaterialLibrary } from "../vehicles/VehicleMaterials";
+import { VehicleVisual } from "../vehicles/VehicleVisual";
+import { MustangVisual } from "../vehicles/mustang/MustangVisual";
+import { MUSTANG_SPEC, MUSTANGS } from "../vehicles/mustang/spec";
+import { compactRig } from "./compactRig";
+import { heading, path } from "./course";
+import type { JoyrideState, Rider } from "./model";
+import { createTrails } from "./trails";
+import { lightBar, nitro, RaceArt, underCar } from "./vehicleLights";
+
+/** Vehicle meshes face +Z. Road yaw and steering increase to the driver's right. */
+function place(root: THREE.Group, rider: Rider) {
+  path(rider.s, rider.x, rider.y, root.position);
+  root.rotation.set(-rider.pitch, Math.PI - heading(rider.s) - rider.yaw, rider.roll, "YXZ");
+}
+
+async function driver(art: RaceArt, lib: VehicleMaterialLibrary, lite: boolean) {
+  const car = art.keep(
+    new MustangVisual(MUSTANG_SPEC, MUSTANGS.white, lib, lite ? "phone" : undefined),
+  );
+  await car.ready;
+  if (!car.poseRigid(0, 0, 0)) throw new Error("The Mustang could not be loaded.");
+  // The independent ground projection below stays on the road during jumps.
+  const shade = car.root.getObjectByName("contact-shade");
+  if (shade) shade.visible = false;
+  const floor = underCar(art, car.root, true, lite);
+  const boost = nitro(art, car.root, floor.contact, lite);
+  const person = art.keep(new CharacterVisual());
+  const animator = new CharacterAnimator();
+  const seat = MUSTANG_SPEC.seats.driver;
+  person.root.position.set(seat[0], seat[1] - CHARACTER_PELVIS_HEIGHT, seat[2]);
+  car.root.add(person.root);
+  art.root.add(car.root);
+  function seated(dt: number, steer: number) {
+    person.applyPose(
+      animator.update(dt, {
+        speed: 0,
+        grounded: true,
+        airTime: 0,
+        verticalVelocity: 0,
+        turnRate: 0,
+        seatWeight: 1,
+        steer: steer / MUSTANG_SPEC.steering.maxAngle,
+        seat: {
+          pelvis: seat,
+          cockpit: MUSTANG_SPEC.cockpit,
+          turn: steer * MUSTANG_SPEC.steering.wheelRatio,
+        },
+      }),
+    );
+  }
+  if (lite) {
+    seated(0, 0);
+    compactRig(art, person.root, 0x897e61);
+  }
+  return (state: JoyrideState, dt: number, reducedMotion: boolean) => {
+    const r = state.car;
+    place(car.root, r);
+    car.setLights(true, state.braking || state.drifting);
+    car.poseRigid(r.s / MUSTANG_SPEC.tyreRadius, -r.steer, r.speed);
+    if (!lite) seated(dt, -r.steer);
+    floor.place(r);
+    boost(state.boosting, state.elapsed, reducedMotion);
+  };
+}
+
+/** Build the game's response unit once. The pool shares all its meshes and lamp materials. */
+function police(art: RaceArt, lib: VehicleMaterialLibrary, lite: boolean) {
+  const source = art.keep(
+    new VehicleVisual(
+      RESPONSE_UNIT,
+      {
+        callsign: "SFPD-1",
+        paint: "#15181d",
+        canvas: "#1b2733",
+        rear: "hardtop",
+        roof: "bare",
+        stripe: "#f1efe8",
+      },
+      lib,
+      true,
+    ),
+  );
+  source.setLights(true, false);
+  source.wheels.forEach(({ spin }, i) => (spin.name = "hub-" + i));
+  if (lite) {
+    for (const wheel of source.wheels) wheel.mount.removeFromParent();
+    compactRig(art, source.root, 0xbaa995);
+    for (const wheel of source.wheels) {
+      compactRig(art, wheel.spin, 0x22232b);
+      source.root.add(wheel.mount);
+    }
+  }
+  // Four chasers plus the pair stationed on the next landing strip.
+  const pool = Array.from({ length: 6 }, (_, i) => {
+    const body = source.root.clone();
+    const hubs = source.wheels.map(({ spin }) => body.getObjectByName(spin.name)!);
+    const floor = underCar(art, body, false, lite);
+    const strobe = lightBar(art, body, lite);
+    art.root.add(body);
+    return { body, hubs, floor, strobe, offset: i / 6 };
+  });
+  let used = 0;
+  function show(r: Rider, time: number, reducedMotion: boolean) {
+    const { body, hubs, floor, strobe, offset } = pool[used++];
+    body.visible = floor.floor.visible = true;
+    place(body, r);
+    for (let i = 0; i < hubs.length; i++) {
+      hubs[i].rotation.set(r.s / RESPONSE_UNIT.tyreRadius, i < 2 ? -r.steer : 0, 0, "YXZ");
+    }
+    floor.place(r);
+    strobe(time + offset, reducedMotion, floor.neon.material.color);
+  }
+
+  return (state: JoyrideState, reducedMotion: boolean) => {
+    used = 0;
+    for (const r of state.roadblocks) {
+      if (used < 2 && r.active && Math.abs(r.s - state.car.s) < (lite ? 105 : 165))
+        show(r, state.elapsed, reducedMotion);
+    }
+    // Even when a blockade is visible, never hide a cruiser close enough to hit.
+    for (let i = 0; i < state.police.length; i++) {
+      const r = state.police[i];
+      const range = lite ? (i < 2 ? 56 : 30) : 105;
+      if (r.active && used < pool.length && Math.abs(r.s - state.car.s) < range)
+        show(r, state.elapsed, reducedMotion);
+    }
+    for (let i = used; i < pool.length; i++)
+      pool[i].body.visible = pool[i].floor.floor.visible = false;
+  };
+}
+
+/** Each striped barricade is one rigid prop, not a set of individually simulated boards. */
+function barriers(art: RaceArt) {
+  const batch = new MeshBatcher();
+  const box = new THREE.BoxGeometry();
+  const material = (color: number) => art.keep(new THREE.MeshBasicMaterial({ color }));
+  const posts = material(0x222940),
+    coral = material(0xff462d),
+    white = material(0xfff8df),
+    amber = material(0xffbd39);
+  for (const x of [-0.68, 0.68]) {
+    batch.add(box, posts, [x, 0.62, 0], undefined, [0.08, 1.21, 0.09]);
+    batch.add(box, posts, [x, 0.045, 0], undefined, [0.29, 0.09, 0.64]);
+  }
+  for (const y of [0.47, 0.99]) {
+    batch.add(box, coral, [0, y, 0], undefined, [1.85, 0.25, 0.058]);
+    for (let i = -3; i <= 3; i++)
+      batch.add(box, white, [i * 0.24, y, -0.036], [0, 0, -0.35], [0.114, 0.24, 0.012]);
+  }
+  batch.add(box, amber, [0, 1.26, 0], undefined, [0.15, 0.2, 0.135]);
+  box.dispose();
+  const template = new THREE.Group();
+  for (const g of batch.build(template, { castShadow: false, receiveShadow: false })) art.keep(g);
+  const props: THREE.Group[] = [];
+  return (state: JoyrideState, reducedMotion: boolean) => {
+    let count = 0;
+    for (const panel of state.panels) {
+      const age = panel.hitAt < 0 ? 0 : state.elapsed - panel.hitAt;
+      if (age > 2 || Math.abs(panel.s - state.car.s) > 128) continue;
+      if (count === props.length) {
+        const next = template.clone();
+        props.push(next);
+        art.root.add(next);
+      }
+      const prop = props[count++];
+      prop.visible = true;
+      const dir = panel.x < 0 ? -1 : 1;
+      const t = age * (reducedMotion ? 0.4 : 1);
+      const lift = Math.max(0, 8 * t - 4.905 * t * t);
+      path(panel.s + t * 14, panel.x + dir * t * 5.8, lift, prop.position);
+      prop.rotation.set(8 * t * dir, Math.PI - heading(panel.s) + 6.88 * dir * t, 5.55 * t);
+    }
+    for (let i = count; i < props.length; i++) props[i].visible = false;
+  };
+}
+
+export async function createActors(scene: THREE.Scene, lite: boolean) {
+  const art = new RaceArt();
+  try {
+    const materials = art.keep(new VehicleMaterialLibrary());
+    const player = await driver(art, materials, lite);
+    const chase = police(art, materials, lite);
+    const props = barriers(art);
+    const trails = createTrails(art, lite);
+    scene.add(art.root);
+    return {
+      update(state: JoyrideState, dt: number, reducedMotion: boolean) {
+        player(state, dt, reducedMotion);
+        chase(state, reducedMotion);
+        props(state, reducedMotion);
+        trails(state, dt, reducedMotion);
+      },
+      dispose: () => art.dispose(),
+    };
+  } catch (error) {
+    art.dispose();
+    throw error;
+  }
+}
