@@ -1,5 +1,5 @@
 import { useEffect, useMemo } from "react";
-import { useLoader } from "@react-three/fiber";
+import { useFrame, useLoader } from "@react-three/fiber";
 import * as THREE from "three";
 import { SURFACE_TRACES, imageToSite, traceRect } from "@/lib/reference-layout";
 import { sampleFootprintGrade } from "@/lib/terrain";
@@ -7,6 +7,7 @@ import { terrainMeshHeight } from "@/lib/terrain/mesh-grid";
 import { getNoiseTexture } from "@/lib/terrain/noise-texture";
 import { PLANT_LAYERS } from "@/lib/terrain/layer-textures";
 import { imageMean } from "@/lib/vegetation/tree-materials";
+import { BANK_HEIGHT, WATER_HEIGHT, createBasinMirror, type LandscapePatch } from "./basinMirror";
 
 function roundedSurface(width: number, depth: number, radius: number) {
   const x = -width / 2;
@@ -119,9 +120,16 @@ diffuseColor.rgb *= mix( vec3( 1.0 ), clamp( lDetail, vec3( 0.0 ), vec3( 2.0 ) )
 
 const base = `${import.meta.env.BASE_URL ?? "/"}assets/terrain/`;
 
+function PlanarWater({ patches }: { patches: LandscapePatch[] }) {
+  const mirror = useMemo(() => createBasinMirror(patches), [patches]);
+  useEffect(() => () => mirror?.dispose(), [mirror]);
+  useFrame(({ camera, clock }) => mirror?.update(camera, clock.elapsedTime));
+  return mirror ? <primitive object={mirror.mesh} /> : null;
+}
+
 /** Gardens and basins traced from the photograph; no random campus furniture.
  * The campus trees themselves are grown by the vegetation system. */
-export function ReferenceLandscape() {
+export function ReferenceLandscape({ planarWater = false }: { planarWater?: boolean }) {
   const grassId = PLANT_LAYERS[2];
   const [albedo, normal, rough] = useLoader(THREE.TextureLoader, [
     `${base}${grassId}_albedo.webp`,
@@ -168,6 +176,7 @@ export function ReferenceLandscape() {
 
   return (
     <group name="photo-traced-landscape">
+      {planarWater && <PlanarWater patches={patches} />}
       {patches.map(({ trace, rect, grade, geometry, bank }) =>
         trace.kind === "lawn" ? (
           <mesh key={trace.id} name={trace.id} geometry={geometry} material={lawnMaterial} receiveShadow />
@@ -175,7 +184,7 @@ export function ReferenceLandscape() {
           <group
             key={trace.id}
             name={trace.id}
-            position={[rect.pos[0], grade.elevation + 0.07, rect.pos[1]]}
+            position={[rect.pos[0], grade.elevation + BANK_HEIGHT, rect.pos[1]]}
             rotation={[0, rect.rotY, 0]}
           >
             {bank && (
@@ -183,7 +192,7 @@ export function ReferenceLandscape() {
                 <meshStandardMaterial color={trace.id === "pool" ? "#d0cabb" : "#8a6a52"} roughness={0.95} />
               </mesh>
             )}
-            <mesh geometry={geometry} position={[0, 0.025, 0]} receiveShadow>
+            <mesh geometry={geometry} position={[0, WATER_HEIGHT, 0]} receiveShadow>
               {trace.kind === "water" ? (
                 // Still, silty water: dark body, sharp sky reflection.
                 <meshStandardMaterial

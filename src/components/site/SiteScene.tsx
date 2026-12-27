@@ -24,6 +24,8 @@ import { Controls, HOME_POSITION, type ControlMode, type FocusRequest } from "./
 import { Lighting, type TimeOfDay } from "./Lighting";
 import { getSkyState } from "./sky/presets";
 import { CinematicGrade } from "./sky/CinematicGrade";
+import { DustShafts } from "./sky/DustShafts";
+import { DriveBlur } from "./sky/DriveBlur";
 import { HdrOutput } from "./sky/HdrOutput";
 import { MustangReflections } from "./MustangReflections";
 import { HUD } from "./HUD";
@@ -371,6 +373,15 @@ export function SiteScene({ fieldEntry = null }: { fieldEntry?: string | null })
   // that follows the frame rate (see render-budget.ts).
   const [budget, setBudget] = useState<RenderBudget>({ tier: "high", step: 0 });
   const qualityTier = budget.tier;
+  const [blur, setBlur] = useState(true);
+  const [reduceMotion, setReduceMotion] = useState(true);
+  useEffect(() => {
+    const query = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const sync = () => setReduceMotion(query.matches);
+    sync();
+    query.addEventListener("change", sync);
+    return () => query.removeEventListener("change", sync);
+  }, []);
   const [manualQuality, setManualQuality] = useState(false);
   const rendererName = useRef("");
   useEffect(() => {
@@ -454,6 +465,10 @@ export function SiteScene({ fieldEntry = null }: { fieldEntry?: string | null })
   useEffect(() => {
     game?.afterHours.visuals?.setQuality(qualityTier);
   }, [game, qualityTier]);
+
+  useEffect(() => {
+    game?.vehicleFx?.skids.setRelief(deviceProfile === "desktop" && qualityTier !== "low");
+  }, [deviceProfile, game, qualityTier]);
 
   const startAfterHours = useCallback((capturePointer = true) => {
     if (!game) return;
@@ -730,6 +745,8 @@ export function SiteScene({ fieldEntry = null }: { fieldEntry?: string | null })
       : Math.min(Math.max(1, typeof window === "undefined" ? 1 : window.devicePixelRatio), fullResolution) *
         RESOLUTION_STEPS[budget.step];
   const enableAO = qualityTier !== "low";
+  const canBlur = deviceProfile === "desktop" && qualityTier !== "low" &&
+    !reduceMotion && !afterHours?.preferences.reducedMotion;
 
   if (!drawable) return <NoGraphics />;
   return (
@@ -743,6 +760,8 @@ export function SiteScene({ fieldEntry = null }: { fieldEntry?: string | null })
         onTimeChange={setTime}
         qualityTier={qualityTier}
         onQualityChange={handleQualityChange}
+        motionBlur={canBlur && blur}
+        onBlurChange={canBlur ? setBlur : undefined}
         showDebug={showDebug}
         onToggleDebug={() => setShowDebug((v) => !v)}
         selected={selected}
@@ -952,7 +971,7 @@ export function SiteScene({ fieldEntry = null }: { fieldEntry?: string | null })
           <Terrain quality={qualityTier} />
           <Roads />
           <Structures onSelect={setSelected} time={effectiveTime} />
-          <SiteFeatures />
+          <SiteFeatures planarWater={deviceProfile === "desktop" && (qualityTier === "high" || qualityTier === "ultra")} />
           <Atmosphere time={effectiveTime} />
           <SpatialContextLayer onStatus={onContextStatus} />
           {selected && <SelectionRing sel={selected} />}
@@ -992,6 +1011,8 @@ export function SiteScene({ fieldEntry = null }: { fieldEntry?: string | null })
             {/* HDR bloom, tone mapping and grading in one pass; anti-aliasing runs
                 after it on the display-referred image. */}
             <EffectGroup>
+              {qualityTier !== "low" ? <DriveBlur game={game} active={immersive && canBlur && blur} /> : <></>}
+              {qualityTier !== "low" ? <DustShafts tier={qualityTier} /> : <></>}
               <Bloom
                 mipmapBlur
                 intensity={sky.preset.night ? 0.85 : 0.42}

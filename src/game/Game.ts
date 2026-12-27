@@ -158,8 +158,7 @@ export class Game {
   private readonly intent = createMoveIntent();
   private readonly look = { x: 0, y: 0, zoom: 0, aim: 0 };
   private readonly sensorPool: GateSensorTarget[] = [];
-  private readonly dustCarry = [0, 0];
-  private readonly wheelWorld = new THREE.Vector3();
+  private readonly dustJitter = new Jitter(0xd057);
   private readonly unsubscribers: (() => void)[] = [];
   private readonly layers: GameLayer[] = [];
   private layerCinematic = false;
@@ -203,7 +202,7 @@ export class Game {
     this.dust = options.visuals
       ? new DustSystem(EFFECTS.dustPoolSize, options.dustSprite ?? null)
       : null;
-    this.vehicleFx = options.visuals ? new VehicleEffects(options.dustSprite ?? null, this.ground) : null;
+    this.vehicleFx = options.visuals ? new VehicleEffects(options.dustSprite ?? null, this.ground, this.dust) : null;
     this.lightBars = options.visuals ? new EmergencyLights(options.dustSprite ?? null) : null;
     this.gunFx = this.vehicleFx
       ? new GunEffects(
@@ -309,6 +308,7 @@ export class Game {
     this.input.releaseAll();
     this.agent.controls.synthetic.releaseAll();
     this.vehicleFx?.clear();
+    this.dust?.clear();
     this.gunFx?.clear();
   }
 
@@ -489,9 +489,9 @@ export class Game {
             e.x,
             e.y - 0.4,
             e.z,
-            (Math.random() - 0.5) * 3,
-            0.8 + Math.random(),
-            (Math.random() - 0.5) * 3,
+            (this.dustJitter.next() - 0.5) * 3,
+            0.8 + this.dustJitter.next(),
+            (this.dustJitter.next() - 0.5) * 3,
             1.2,
             1.6,
             0.35,
@@ -541,9 +541,9 @@ export class Game {
           p.x,
           p.y + 0.08,
           p.z,
-          (Math.random() - 0.5) * 0.6,
+          (this.dustJitter.next() - 0.5) * 0.6,
           0.35,
-          (Math.random() - 0.5) * 0.6,
+          (this.dustJitter.next() - 0.5) * 0.6,
           0.45,
           0.9,
           0.22,
@@ -736,9 +736,8 @@ export class Game {
     this.updateCharacter(dt);
     this.world.frameUpdate(dt);
     this.updateFocus();
-    this.emitVehicleDust(dt);
-    this.dust?.update(dt);
     this.vehicleFx?.update(dt, this.vehicles.vehicles, this.focusPoint);
+    this.dust?.update(dt);
     this.gunFx?.update(dt);
     this.lightBars?.update(
       dt,
@@ -939,40 +938,6 @@ export class Game {
     }
     this.focusPoint.set(f.x, f.y, f.z);
     this.focusHeading = f.heading;
-  }
-
-  /** Dust plumes from tyres on loose ground, scaled by speed and slip. */
-  private emitVehicleDust(dt: number): void {
-    const dust = this.dust;
-    if (!dust || dt === 0) return;
-    for (const v of this.vehicles.vehicles) {
-      if (!v.visual || (!v.driven && !v.physics.awake)) continue;
-      const p = v.physics;
-      if (p.contact < 0.5) continue;
-      const speed = p.speed;
-      for (let w = 2; w < 4; w++) {
-        const dustiness = SURFACE_PROPERTIES[p.wheelSurface[w]].dust;
-        const rate =
-          dustiness * EFFECTS.tyreDustRate * (Math.max(0, speed - 1.5) / 10 + p.slip * 0.25);
-        this.dustCarry[w - 2] += rate * dt;
-        while (this.dustCarry[w - 2] >= 1) {
-          this.dustCarry[w - 2] -= 1;
-          const [lx, lz] = p.wheelLocal[w];
-          v.bodyToWorld(lx * 1.05, 0.15, lz - 0.35, this.wheelWorld);
-          dust.emit(
-            this.wheelWorld.x + (Math.random() - 0.5) * 0.4,
-            this.wheelWorld.y,
-            this.wheelWorld.z + (Math.random() - 0.5) * 0.4,
-            -p.vx * 0.25 + (Math.random() - 0.5) * 1.2,
-            0.5 + Math.random() * 0.8,
-            -p.vz * 0.25 + (Math.random() - 0.5) * 1.2,
-            1.2 + Math.min(1.4, speed * 0.06),
-            1.4 + Math.random() * 1.2,
-            0.24 + Math.min(0.28, dustiness * speed * 0.014),
-          );
-        }
-      }
-    }
   }
 
   /** Engine speed estimate 0..1 from the simulated gearbox. */

@@ -76,34 +76,37 @@ const alphaBoost = /* glsl */ `
 #endif
 `;
 
-function translucentLights() {
-  let chunk = THREE.ShaderChunk.lights_fragment_begin;
-  // Crowns are porous: let sun through their own shadow-map self-shadowing
-  // in part, as scattering inside a real canopy does.
-  const shadowLine = chunk.indexOf(
-    "directLight.color *= ( directLight.visible && receiveShadow )",
-    chunk.indexOf("getDirectionalLightInfo( directionalLight, directLight );"),
-  );
-  if (shadowLine > 0) {
-    const lineEnd = chunk.indexOf(";", shadowLine);
-    const expr = chunk.slice(shadowLine + "directLight.color *= ".length, lineEnd);
-    chunk = `${chunk.slice(0, shadowLine)}directLight.color *= mix( ${expr}, 1.0, 0.35 )${chunk.slice(lineEnd)}`;
+// A thin-sheet approximation of subsurface scattering. The atlas paints
+// darker, browner twigs and lighter leaf blades, so it can also stand in for
+// optical thickness. Use the texel *before* species and instance tinting.
+const leafThickness = /* glsl */ `
+float leafThickness = 1.15 - 0.8 * smoothstep(0.07, 0.45, diffuseColor.g)
+                    + 3.0 * saturate(12.0 * (diffuseColor.r - diffuseColor.g));
+#include <color_fragment>
+`;
+
+const leafScatter = /* glsl */ `
+  {
+    // A broader diffuse lobe and a narrow forward lobe through the canopy.
+    // An oblique ray crosses more tissue. Green penetrates furthest.
+    float back = saturate(-dot(geometryNormal, directLight.direction));
+    float forward = pow(saturate(dot(-geometryViewDir, directLight.direction)), 4.0);
+    float path = leafThickness / (0.55 + 0.45 * back);
+    vec3 throughLeaf = exp2(-path * vec3(0.91, 0.60, 1.85));
+    reflectedLight.directDiffuse += material.diffuseColor * directLight.color
+                                  * throughLeaf * (0.22 * back + 0.54 * forward);
   }
-  const dir = chunk.indexOf("getDirectionalLightInfo( directionalLight, directLight );");
-  const call = chunk.indexOf("RE_Direct( directLight", dir);
-  const end = chunk.indexOf(";", call) + 1;
-  if (dir < 0 || call < 0) return chunk;
-  return (
-    chunk.slice(0, end) +
-    `
-		{
-			// Sunlight through backlit leaves (already shadowed above).
-			float tBack = pow( saturate( dot( - geometryViewDir, directLight.direction ) ), 4.0 );
-			float tWrap = saturate( - dot( geometryNormal, directLight.direction ) ) * 0.35;
-			reflectedLight.directDiffuse += material.diffuseColor * directLight.color * ( tBack * 0.85 + tWrap ) * 0.4;
-		}` +
-    chunk.slice(end)
-  );
+`;
+
+function translucentLights() {
+  const chunk = THREE.ShaderChunk.lights_fragment_begin;
+  const start = chunk.indexOf("#if ( NUM_DIR_LIGHTS > 0 )");
+  const end = chunk.indexOf("#if ( NUM_RECT_AREA_LIGHTS > 0 )", start);
+  if (start < 0 || end < 0) return chunk;
+  // The atmospheric shader supplies separate cascaded and single-map paths.
+  // Scatter only the sunlight left after their cloud and shadow terms.
+  const sun = chunk.slice(start, end).replace(/RE_Direct\( directLight[^;]*;/g, `$&\n${leafScatter}`);
+  return chunk.slice(0, start) + sun + chunk.slice(end);
 }
 
 export function createLeafMaterials(atlas: THREE.Texture, atlasMean: THREE.Vector3, wind: WindParams) {
@@ -123,7 +126,7 @@ export function createLeafMaterials(atlas: THREE.Texture, atlasMean: THREE.Vecto
       .replace("#include <map_fragment>", alphaBoost)
       // Painted leaves supply detail only; the species colour comes from the
       // vertex colours, so normalise the texture by its mean.
-      .replace("#include <color_fragment>", "#include <color_fragment>\ndiffuseColor.rgb /= max( uLeafMean, vec3( 0.02 ) );")
+      .replace("#include <color_fragment>", `${leafThickness}\ndiffuseColor.rgb /= max( uLeafMean, vec3( 0.02 ) );`)
       .replace("#include <normal_fragment_begin>", "#include <normal_fragment_begin>\nnormal = normalize( vNormal );")
       .replace("#include <lights_fragment_begin>", translucentLights());
   };

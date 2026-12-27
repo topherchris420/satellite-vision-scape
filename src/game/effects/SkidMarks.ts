@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { makeTreadMaps, RUBBER_END, TREAD_METRES } from "./TreadMaps";
 
 /**
  * Tyre marks laid on the ground: black rubber on asphalt and concrete, dark
@@ -24,6 +25,8 @@ export class SkidMarks {
   private readonly births: Float32Array;
   private readonly geometry = new THREE.BufferGeometry();
   private readonly material: THREE.MeshBasicMaterial;
+  private pressed?: THREE.MeshStandardMaterial;
+  private uv?: THREE.BufferAttribute;
   private readonly time = { value: 0 };
   private cursor = 0;
   private written = 0;
@@ -60,6 +63,7 @@ export class SkidMarks {
       transparent: true,
       depthWrite: false,
       side: THREE.DoubleSide,
+      forceSinglePass: true,
       polygonOffset: true,
       polygonOffsetFactor: -2,
       polygonOffsetUnits: -6,
@@ -87,6 +91,42 @@ export class SkidMarks {
     this.mesh.name = "skid-marks";
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = 1;
+  }
+
+  /** Phones and Low keep the plain, unlit marks with no maps or UV buffer. */
+  setRelief(enabled: boolean): void {
+    if (enabled && !this.pressed) {
+      const uv = new Float32Array(this.capacity * 8).fill(RUBBER_END / 2);
+      this.uv = new THREE.BufferAttribute(uv, 2).setUsage(THREE.DynamicDrawUsage);
+      this.geometry.setAttribute("uv", this.uv);
+      this.pressed = new THREE.MeshStandardMaterial({
+        ...makeTreadMaps(),
+        flatShading: true,
+        vertexColors: true,
+        transparent: true,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+        forceSinglePass: true,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -6,
+      });
+      this.pressed.onBeforeCompile = (shader, renderer) => {
+        this.material.onBeforeCompile(shader, renderer);
+        // Reuse the roughness lookup for the tint and feathered edges.
+        shader.fragmentShader = shader.fragmentShader.replace(
+          "#include <roughnessmap_fragment>",
+          "#include <roughnessmap_fragment>\ndiffuseColor *= texelRoughness.bbba;",
+        );
+      };
+      this.pressed.customProgramCacheKey = () => "skid-marks-pressed";
+    }
+    this.mesh.material = enabled && this.pressed ? this.pressed : this.material;
+    this.mesh.receiveShadow = enabled;
+  }
+
+  get relief(): boolean {
+    return this.mesh.material === this.pressed;
   }
 
   /** Quads laid so far (capped at the capacity). */
@@ -117,6 +157,9 @@ export class SkidMarks {
     alphaA: number,
     alphaB: number,
     now: number,
+    soil = false,
+    distance = 0,
+    length = 0,
   ): void {
     const i = this.cursor;
     this.cursor = (this.cursor + 1) % this.capacity;
@@ -135,6 +178,16 @@ export class SkidMarks {
     pos[p + 9] = b1x;
     pos[p + 10] = b1y + LIFT;
     pos[p + 11] = b1z;
+    if (this.uv) {
+      const u0 = soil ? RUBBER_END : 0;
+      const u1 = soil ? 1 : RUBBER_END;
+      const v0 = distance / TREAD_METRES;
+      const v1 = (distance + length) / TREAD_METRES;
+      this.uv.setXY(i * 4, u0, v0);
+      this.uv.setXY(i * 4 + 1, u1, v0);
+      this.uv.setXY(i * 4 + 2, u0, v1);
+      this.uv.setXY(i * 4 + 3, u1, v1);
+    }
     const c = i * 16;
     const col = this.colors;
     for (let v = 0; v < 4; v++) {
@@ -159,6 +212,11 @@ export class SkidMarks {
     const position = this.geometry.getAttribute("position") as THREE.BufferAttribute;
     const color = this.geometry.getAttribute("color") as THREE.BufferAttribute;
     const birth = this.geometry.getAttribute("aBirth") as THREE.BufferAttribute;
+    if (this.uv) {
+      this.uv.clearUpdateRanges();
+      this.uv.addUpdateRange(from * 8, count * 8);
+      this.uv.needsUpdate = true;
+    }
     position.clearUpdateRanges();
     color.clearUpdateRanges();
     birth.clearUpdateRanges();
@@ -182,6 +240,9 @@ export class SkidMarks {
   dispose(): void {
     this.geometry.dispose();
     this.material.dispose();
+    this.pressed?.normalMap?.dispose();
+    this.pressed?.roughnessMap?.dispose(); // shared with aoMap
+    this.pressed?.dispose();
     this.mesh.removeFromParent();
   }
 }

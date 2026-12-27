@@ -4,7 +4,6 @@ import * as THREE from "three";
 import {
   applySkyState,
   createFullscreenTriangle,
-  createSkyLutTexture,
   createSkyMaterial,
 } from "./skyMaterial";
 import { CloudPanorama } from "./CloudVolume";
@@ -27,11 +26,10 @@ function bindCamera(mesh: THREE.Mesh, material: THREE.ShaderMaterial) {
 }
 
 /** The visible sky, drawn first behind everything. */
-export function SkyDome({ state, low, volume }: { state: SkyState; low: boolean; volume: boolean }) {
+export function SkyDome({ state, image, low, volume }: { state: SkyState; image: THREE.Texture; low: boolean; volume: boolean }) {
   const material = useMemo(() => createSkyMaterial("view", low, volume), [low, volume]);
   const clouds = useRef<CloudPanorama | null>(null);
   const cloudy = volume && state.preset.clouds.coverage > 0;
-  const lut = useMemo(() => createSkyLutTexture(state.solution.lut), [state]);
   const mesh = useMemo(() => {
     const m = new THREE.Mesh(triangle, material);
     m.name = "sky-dome";
@@ -41,10 +39,10 @@ export function SkyDome({ state, low, volume }: { state: SkyState; low: boolean;
     bindCamera(m, material);
     return m;
   }, [material]);
-  useEffect(() => {
-    applySkyState(material, state, lut);
+  useLayoutEffect(() => {
+    applySkyState(material, state, image);
     clouds.current?.invalidate();
-  }, [material, state, lut]);
+  }, [material, state, image]);
   useEffect(() => {
     if (!volume) return;
     const panorama = new CloudPanorama(triangle, material.uniforms);
@@ -58,7 +56,6 @@ export function SkyDome({ state, low, volume }: { state: SkyState; low: boolean;
     };
   }, [material, volume]);
   useEffect(() => () => material.dispose(), [material]);
-  useEffect(() => () => lut.dispose(), [lut]);
   useFrame(({ clock, gl, camera }, dt) => {
     (material.uniforms.uSky.value as THREE.Vector4).z = clock.elapsedTime;
     const panorama = clouds.current;
@@ -75,7 +72,7 @@ export function SkyDome({ state, low, volume }: { state: SkyState; low: boolean;
  * light), prefiltered with PMREM and installed as scene.environment. A red
  * ground hemisphere gives the warm bounce light of the desert floor.
  */
-export function SkyEnvironment({ state, intensity }: { state: SkyState; intensity: number }) {
+export function SkyEnvironment({ state, image, intensity }: { state: SkyState; image: THREE.Texture; intensity: number }) {
   const gl = useThree((s) => s.gl);
   const scene = useThree((s) => s.scene);
   // The sky shader and the prefilter are kept between times of day: compiling
@@ -99,17 +96,15 @@ export function SkyEnvironment({ state, intensity }: { state: SkyState; intensit
   // Before the first compile, not after it: a material compiled without an
   // environment has to be compiled again with one.
   useLayoutEffect(() => {
-    const lut = createSkyLutTexture(state.solution.lut);
-    applySkyState(capture.material, state, lut);
+    applySkyState(capture.material, state, image);
     const target = capture.pmrem.fromScene(capture.envScene, 0, 0.1, 100);
     const previous = scene.environment;
     scene.environment = target.texture;
-    lut.dispose();
     return () => {
       if (scene.environment === target.texture) scene.environment = previous;
       target.dispose();
     };
-  }, [capture, scene, state]);
+  }, [capture, scene, state, image]);
   useEffect(() => {
     scene.environmentIntensity = intensity;
   }, [scene, intensity]);

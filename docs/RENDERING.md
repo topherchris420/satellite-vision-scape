@@ -12,6 +12,15 @@ How Pine Gap is lit, and which parts run on which tier. Everything here is prese
 
 Phones draw straight to the canvas with no post-processing, as they did before.
 
+## Taking the Mustang out
+
+Start in **Play**, choose the Mustang and drive off the asphalt onto the red dirt. Use the eye icon to set **Medium** or above. Select **Dusk** to see the long shadows and light in the dust. The driving blur switch is in the same quality menu. It lasts for this visit and stays off with reduced motion. Low and phones retain the simpler path.
+
+- **Tires and dust.** Grounded wheels press a tread into dirt, gravel and grass. Asphalt gets a skid only when a tire slips. A seeded height field supplies the normal map, occlusion, roughness and broken edges. Wheel travel sets tread spacing. Wheel load changes how strongly the imprint reads. The relief is visual and leaves collision heights and grip alone. Dust and the brief jets at the wheels reuse the particle pool.
+- **Sky and shadows.** Medium and higher use a generated 512 × 256 half-float HDR panorama from the atmospheric solve for the sky and the light reflected by materials. The sun disc, clouds and stars remain separate. This works on SDR screens too. The near shadow filter scales with the sun angle. For daylight play, shadow-map samples along each view ray stop at the first surface. Medium takes six samples, High ten and Ultra fourteen. The effect fades out as the camera rises above the player.
+- **Water and foliage.** On High and Ultra the nearest visible pool or pond within 65 m gets a planar reflection. The basins share a 384 × 256 target updated every other frame. Leaf transmission estimates subsurface scattering from optical thickness and shadowed backlight. This is a thin-leaf approximation.
+- **Speed and color.** At speeds above 5 m/s the shutter reprojects scenery through the previous camera. It protects the car's volume, rejects samples across depth edges and caps the streak at 12 pixels. A cut, pause or long stall resets it. This models camera motion, so independently moving objects have no separate velocity buffer. The existing ambient occlusion, bloom and time-of-day AgX grade finish the image. HUD text stays outside the effect.
+
 ## Global illumination
 
 Shade at Pine Gap is not grey. The red ground lights the underside of a radome, a white dome lights the ground beside it, and a corridor between two sheds is darker than the open plain. The site's own light now does that.

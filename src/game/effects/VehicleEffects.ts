@@ -1,7 +1,10 @@
 import * as THREE from "three";
+import { EFFECTS } from "../config";
 import type { GameEvents } from "../core/events";
 import type { Vehicle } from "../vehicles/Vehicle";
-import type { GroundQuery, SurfaceKind } from "../world/GroundQuery";
+import type { MustangPhysics } from "../vehicles/mustang/MustangPhysics";
+import { SURFACE_PROPERTIES, type GroundQuery, type SurfaceKind } from "../world/GroundQuery";
+import type { DustSystem } from "./DustSystem";
 import { Debris } from "./Debris";
 import { FlameSheet } from "./FlameSheet";
 import { Jitter } from "./Jitter";
@@ -32,6 +35,9 @@ const BURN_SECONDS = 28;
 
 interface Trail {
   on: boolean;
+  surface: SurfaceKind | null;
+  distance: number;
+  dustCarry: number;
   x: number;
   z: number;
   /** The last laid edge pair (left and right of the tyre). */
@@ -93,6 +99,7 @@ export class VehicleEffects {
   constructor(
     sprite: THREE.Texture | null,
     private readonly ground: GroundQuery,
+    private readonly dust: DustSystem | null = null,
   ) {
     this.root.name = "vehicle-effects";
     this.smoke = new Puffs(700, sprite, {
@@ -142,6 +149,9 @@ export class VehicleEffects {
       s = {
         trails: Array.from({ length: 4 }, () => ({
           on: false,
+          surface: null,
+          distance: 0,
+          dustCarry: 0,
           x: 0,
           z: 0,
           ax: 0,
@@ -273,6 +283,9 @@ export class VehicleEffects {
     const steerC = Math.cos(p.steerAngle);
     const steerS = Math.sin(p.steerAngle);
     const halfWidth = v.spec.tyreWidth * 0.5;
+    // The soft body exposes the loaded contact points even after a wheel bends.
+    const wheels = (p as Partial<MustangPhysics>).car?.wheels;
+    const speed = p.speed;
     for (let i = 0; i < 4; i++) {
       const [lx, lz] = p.wheelLocal[i];
       let lat = p.lateralSpeed + p.yawRate * lz;
@@ -280,22 +293,38 @@ export class VehicleEffects {
       let lon = braking ? Math.abs(vLong) * 0.32 : 0;
       if (i >= 2 && handbrake) lon = Math.abs(vLong) * 0.75;
       const slip = Math.hypot(lat, lon) * p.contact;
-      const tone = TONE[p.wheelSurface[i]];
-      const strength = tone ? clamp01((slip - SLIP_START) / (SLIP_FULL - SLIP_START)) : 0;
+      const surface = p.wheelSurface[i];
+      const tone = TONE[surface];
       const t = s.trails[i];
-      // The wheel's contact patch on the rendered body.
-      const x = r.x + lx * c + lz * sn;
-      const z = r.z - lx * sn + lz * c;
-      if (strength <= 0 || !tone) {
+      const wheel = wheels?.[i];
+      // Never run a strip through water, over a jump or across a material boundary.
+      const loaded = wheel ? wheel.load > 200 : p.contact >= 0.5;
+      if (t.surface !== surface || !tone || !loaded) {
+        t.on = false;
+        t.dustCarry = s.tyreCarry[i] = 0;
+        t.surface = surface;
+        if (!tone || !loaded) continue;
+      }
+      const x = wheel?.hx ?? r.x + lx * c + lz * sn;
+      const z = wheel?.hz ?? r.z - lx * sn + lz * c;
+      if (i >= 2) this.tyreDust(t, v, speed, surface, x, z, dt);
+      // A rolling tyre compacts loose earth even without a skid. Limit the
+      // extra samples to the player's car and Mustangs on detailed tiers.
+      const rolling = this.skids.relief && (v.driven || v.guest) && !tone.smoke && speed > 0.25;
+      const pressure = rolling ? 0.72 * clamp01((wheel?.load ?? 3500) / 3500) : 0;
+      const strength = Math.max(pressure, clamp01((slip - SLIP_START) / (SLIP_FULL - SLIP_START)));
+      if (strength <= 0) {
         if (t.on) this.closeTrail(t, x, z, tone);
+        s.tyreCarry[i] = 0;
         continue;
       }
       const sideways = Math.min(1, Math.abs(lat) / Math.max(2, Math.abs(vLong)));
       const hw = halfWidth * (1 + sideways * 0.7);
       if (!t.on) {
         // Start a trail: edges across the wheel's heading, fading in.
-        const nx = c;
-        const nz = -sn;
+        const nx = vLong < 0 ? c : -c;
+        const nz = vLong < 0 ? -sn : sn;
+        t.distance = 0;
         this.setEdges(t, x, z, nx, nz, hw);
         t.on = true;
         t.alpha = 0;
@@ -315,7 +344,7 @@ export class VehicleEffects {
           const alphaA = t.alpha;
           this.setEdges(t, x, z, nx, nz, hw);
           t.alpha = tone.alpha * strength;
-          if (len < 6) {
+          if (len < 6 && (ax - bx) * nx + (az - bz) * nz > 0) {
             this.skids.add(
               ax,
               ay,
@@ -335,7 +364,14 @@ export class VehicleEffects {
               alphaA,
               t.alpha,
               this.time,
+              !tone.smoke,
+              t.distance,
+              len,
             );
+            t.distance += len;
+          } else {
+            // Reversal or respawn: start a new strip instead of crossing its edges.
+            t.distance = t.alpha = 0;
           }
         }
       }
@@ -368,6 +404,44 @@ export class VehicleEffects {
     }
   }
 
+  /** Each rear tyre has its own emission budget. Loose soil lifts in a
+   * narrow, short jet at the tread before the pooled dust spreads downwind. */
+  private tyreDust(
+    t: Trail,
+    v: Vehicle,
+    speed: number,
+    surface: SurfaceKind,
+    x: number,
+    z: number,
+    dt: number,
+  ): void {
+    if (!this.dust) return;
+    const p = v.physics;
+    const dustiness = SURFACE_PROPERTIES[surface].dust;
+    const rate = dustiness * EFFECTS.tyreDustRate * (Math.max(0, speed - 1.5) / 10 + p.slip * 0.25);
+    t.dustCarry += rate * dt;
+    if (t.dustCarry < 1) return;
+    const ground = this.ground.heightAt(x, z);
+    const kick = clamp01(speed / 25 + p.slip / 10) * dustiness;
+    const j = this.jitter;
+    while (t.dustCarry >= 1) {
+      t.dustCarry--;
+      const jet = dustiness > 0.5 && j.next() < 0.35;
+      const wake = jet ? -0.32 : -0.15;
+      this.dust.emit(
+        x + j.signed() * 0.12,
+        ground + 0.1,
+        z + j.signed() * 0.12,
+        p.vx * wake + j.signed() * (0.5 + kick),
+        j.range(0.35, 0.95) + kick * (jet ? 1.6 : 0.35),
+        p.vz * wake + j.signed() * (0.5 + kick),
+        jet ? 0.24 : 0.85 + kick * 1.05,
+        jet ? 0.55 : j.range(1.35, 2.3),
+        0.2 + kick * (jet ? 0.48 : 0.28),
+      );
+    }
+  }
+
   private setEdges(t: Trail, x: number, z: number, nx: number, nz: number, hw: number): void {
     t.x = x;
     t.z = z;
@@ -380,15 +454,15 @@ export class VehicleEffects {
   }
 
   /** The tyre caught again: taper the trail out to where the wheel is now. */
-  private closeTrail(t: Trail, x: number, z: number, tone: MarkTone | null): void {
+  private closeTrail(t: Trail, x: number, z: number, tone: MarkTone): void {
     t.on = false;
-    if (!tone) return;
     const dx = x - t.x;
     const dz = z - t.z;
     const len = Math.hypot(dx, dz);
     if (len < 0.08 || len > 6) return;
     const nx = -dz / len;
     const nz = dx / len;
+    if ((t.ax - t.bx) * nx + (t.az - t.bz) * nz <= 0) return;
     const hw = Math.hypot(t.ax - t.bx, t.az - t.bz) / 2;
     const ax = x + nx * hw;
     const az = z + nz * hw;
@@ -413,11 +487,18 @@ export class VehicleEffects {
       t.alpha,
       0,
       this.time,
+      !tone.smoke,
+      t.distance,
+      len,
     );
   }
 
   private endTrails(s: FxState): void {
-    for (const t of s.trails) t.on = false;
+    s.tyreCarry.fill(0);
+    for (const t of s.trails) {
+      t.on = false;
+      t.dustCarry = 0;
+    }
   }
 
   /** Smoke from a damaged engine; flames and a glow while a wreck burns. */
@@ -622,7 +703,6 @@ export class VehicleEffects {
       this.endTrails(s);
       this.extinguish(s);
       s.smokeCarry = 0;
-      s.tyreCarry.fill(0);
     }
   }
 
