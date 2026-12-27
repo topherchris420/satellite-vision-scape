@@ -6,7 +6,7 @@
   <a href="docs/media/pine-gap-need4speed.mp4?raw=true">
     <img src="docs/media/pine-gap-need4speed.gif" alt="Watch the need4Speed trailer. A white Mustang races past the radomes and kicks up red dust at dusk in the Pine Gap simulator." width="100%" />
   </a><br />
-  <a href="docs/media/pine-gap-need4speed.mp4?raw=true"><strong>▶ Watch need4Speed with sound</strong></a> · 24 seconds<br />
+  <a href="docs/media/pine-gap-need4speed.mp4?raw=true"><strong>▶ Watch need4Speed with sound</strong></a> · 0:24<br />
   Drive a Mustang around the virtual surveillance base. Enjoy the scenery.
 </p>
 
