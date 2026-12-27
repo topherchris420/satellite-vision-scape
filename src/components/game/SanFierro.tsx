@@ -1,3 +1,7 @@
+import { roadFinish, dressPavement } from "@/game/effects/RoadFinish";
+import { VehicleVisual } from "@/game/vehicles/VehicleVisual";
+import { VehicleMaterialLibrary } from "@/game/vehicles/VehicleMaterials";
+import { UTILITY_4X4 } from "@/game/vehicles/VehicleSpec";
 import { PROVING_HREF } from "@/lib/chapters";
 import { useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 import { Canvas, useFrame } from "@react-three/fiber";
@@ -54,6 +58,23 @@ function District({ keys, position, car, driving, onNear, campaign }: {
   const last = useRef<Interaction>(null);
   const cameraTarget = useRef(new THREE.Vector3());
   const chris = useChristopher();
+  const street = useMemo(() => {
+    const detail = roadFinish();
+    const asphalt = dressPavement(new THREE.MeshStandardMaterial({ color: "#464249" }), detail);
+    const library = new VehicleMaterialLibrary();
+    const wagon = new VehicleVisual(UTILITY_4X4, {
+      callsign: "SF-12", paint: "#913c30", canvas: "#422825", rear: "hardtop", roof: "bare",
+    }, library, true);
+    // Keep the original family car footprint and the campaign's movement envelope.
+    wagon.root.scale.set(0.9, 0.83, 0.72);
+    return { asphalt, detail, wagon, library };
+  }, []);
+  useEffect(() => () => {
+    street.wagon.dispose();
+    street.library.dispose();
+    street.asphalt.dispose();
+    street.detail.dispose();
+  }, [street]);
   const ines = useMemo(() => {
     const v = new CharacterVisual({ variant: "technician", palette: "visitor" });
     v.root.name = "ines-calder";
@@ -90,7 +111,11 @@ function District({ keys, position, car, driving, onNear, campaign }: {
     previous.current = { ...p };
     if (chris && !driving) chris.applyPose(animators.current.chris.update(dt, { ...STILL, speed }));
     ines.applyPose(animators.current.ines.update(dt, { ...STILL, speed: 0 }));
-    if (driving) car.current = { ...p };
+    if (driving) {
+      const travel = Math.hypot(p.x - car.current.x, p.z - car.current.z);
+      for (const wheel of street.wagon.wheels) wheel.spin.rotation.x += travel / (UTILITY_4X4.tyreRadius * street.wagon.root.scale.y);
+      car.current = { ...p };
+    }
     avatar.current?.position.set(p.x, 0, p.z);
     vehicle.current?.position.set(car.current.x, 0, car.current.z);
     cameraTarget.current.set(p.x, 13, p.z + 17);
@@ -101,14 +126,16 @@ function District({ keys, position, car, driving, onNear, campaign }: {
     if (id !== last.current) { last.current = id; onNear(id); }
   });
   return <>
-    <color attach="background" args={["#a5bac5"]} />
-    <fog attach="fog" args={["#a5bac5", 55, 125]} />
-    <ambientLight intensity={1.4} />
-    <directionalLight position={[12, 35, -10]} intensity={2} />
-    <mesh rotation={[-Math.PI / 2, 0, 0]}><planeGeometry args={[100, 100]} /><meshStandardMaterial color="#42474a" /></mesh>
+    <color attach="background" args={["#f3c69d"]} />
+    <fog attach="fog" args={["#f3c69d", 55, 125]} />
+    <hemisphereLight args={["#daedff", "#df9970", 1.5]} />
+    <directionalLight castShadow color="#ffd399" position={[48, 45, -60]} intensity={3.1}
+      shadow-camera-left={-72} shadow-camera-right={72} shadow-camera-top={72} shadow-camera-bottom={-72}
+      shadow-camera-far={190} shadow-normalBias={0.06} shadow-mapSize={[1024, 1024]} />
+    <mesh receiveShadow rotation={[-Math.PI / 2, 0, 0]} material={street.asphalt}><planeGeometry args={[100, 100]} /></mesh>
     {buildings.map((b, i) => <group key={i} position={[b.x, 0, b.z]}>
-      <mesh position={[0, 0.12, 0]}><boxGeometry args={[19, 0.24, 19]} /><meshStandardMaterial color="#9a9384" /></mesh>
-      <mesh position={[0, b.h / 2, 0]}><boxGeometry args={[b.w, b.h, b.d]} /><meshStandardMaterial color={["#a78b73", "#c5b7a2", "#7e9297", "#b8a88f"][i % 4]} /></mesh>
+      <mesh receiveShadow position={[0, 0.12, 0]}><boxGeometry args={[19, 0.24, 19]} /><meshStandardMaterial color="#9a9384" /></mesh>
+      <mesh castShadow receiveShadow position={[0, b.h / 2, 0]}><boxGeometry args={[b.w, b.h, b.d]} /><meshStandardMaterial color={["#a78b73", "#c5b7a2", "#7e9297", "#b8a88f"][i % 4]} /></mesh>
       <mesh position={[0, b.h + 0.15, 0]}><boxGeometry args={[b.w + 0.35, 0.3, b.d + 0.35]} /><meshStandardMaterial color="#4c5052" /></mesh>
       {[-4, 0, 4].map((x) => <mesh key={x} position={[x, b.h * 0.65, b.d / 2 + 0.03]}><boxGeometry args={[2, 1.7, 0.08]} /><meshStandardMaterial color="#293e47" roughness={0.35} /></mesh>)}
     </group>)}
@@ -132,9 +159,7 @@ function District({ keys, position, car, driving, onNear, campaign }: {
     </group>
     <primitive object={ines.root} />
     <group ref={vehicle}>
-      <mesh position={[0, 0.65, 0]}><boxGeometry args={[1.8, 0.65, 3.5]} /><meshStandardMaterial color="#7c3834" /></mesh>
-      <mesh position={[0, 1.13, 0.15]}><boxGeometry args={[1.55, 0.55, 1.65]} /><meshStandardMaterial color="#304c58" /></mesh>
-      {[-0.9, 0.9].flatMap((x) => [-1.1, 1.1].map((z) => <mesh key={x + ":" + z} position={[x, 0.35, z]} rotation={[0, 0, Math.PI / 2]}><cylinderGeometry args={[0.36, 0.36, 0.24, 12]} /><meshStandardMaterial color="#202326" /></mesh>))}
+      <primitive object={street.wagon.root} />
     </group>
   </>;
 }
@@ -214,7 +239,7 @@ export function SanFierro() {
     ? evidence.find((item) => item.id === campaign.collected[0]) : undefined;
 
   return <main className="relative h-[100dvh] overflow-hidden bg-[#1c292f] text-white">
-    <Canvas camera={{ position: [0, 13, 17], fov: 55 }} dpr={[1, 1.5]} fallback={<p className="p-6">WebGL is required. <a href={CHAPTER_HREF["pine-gap"]}>Return to Pine Gap.</a></p>}>
+    <Canvas shadows="basic" camera={{ position: [0, 13, 17], fov: 55 }} dpr={[1, 1.5]} fallback={<p className="p-6">WebGL is required. <a href={CHAPTER_HREF["pine-gap"]}>Return to Pine Gap.</a></p>}>
       <District keys={keys} position={position} car={car} driving={driving} campaign={campaign} onNear={setInteraction} />
     </Canvas>
     <section className="pointer-events-none absolute inset-x-0 top-0 flex flex-col items-start gap-2 p-3 sm:flex-row-reverse sm:justify-between sm:p-5">

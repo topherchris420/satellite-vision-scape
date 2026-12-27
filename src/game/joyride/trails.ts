@@ -43,12 +43,14 @@ export function createTrails(art: RaceArt, lite: boolean) {
         car.y - ground < 0.12 &&
         car.speed > 4 &&
         (drifting || (braking && car.speed > 16) || landed);
-      if (slip) {
+      // Loose material at the lane edge lifts even without a skid.
+      const dusty = Math.abs(car.x) > 5.65 && car.speed > 12 && car.y - ground < 0.12;
+      if (slip || (dusty && !reducedMotion)) {
         const angle = heading(car.s) + car.yaw;
         const c = Math.cos(angle),
           s = Math.sin(angle);
         path(car.s, car.x, ground, up);
-        smoke.setTint(landed ? 0xffbc79 : 0xe9e0fa);
+        smoke.setTint(landed || dusty ? 0xffbb78 : 0xffe6cf);
         for (const wheel of wheels) {
           const x = wheel.side * WHEEL.track;
           at.set(up.x + c * x + s * WHEEL.rearX, ground, up.z + s * x - c * WHEEL.rearX);
@@ -60,7 +62,7 @@ export function createTrails(art: RaceArt, lite: boolean) {
             bz = at.z + edge.z;
           const { a, b } = wheel;
           // Cut the ribbon across pauses and teleports. Never join two separate drifts.
-          if (laying && Math.hypot(ax - a.x, az - a.z) < 7) {
+          if (slip && laying && Math.hypot(ax - a.x, az - a.z) < 7) {
             marks.add(
               a.x,
               a.y,
@@ -94,7 +96,7 @@ export function createTrails(art: RaceArt, lite: boolean) {
             -c * 5 + s * spread,
             0.62 + rng() * 0.48,
             0.83,
-            Math.min(0.37, dt * 12) * (reducedMotion ? 0.33 : 1),
+            Math.min(slip ? 0.37 : 0.15, dt * (slip ? 12 : 5)) * (reducedMotion ? 0.33 : 1),
           );
         }
       }

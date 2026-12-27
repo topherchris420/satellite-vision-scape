@@ -411,8 +411,11 @@ export function makeAsphalt(opts: { road: boolean; width?: number; tint?: THREE.
           float aAlong = vSUv.y * uWidth;
           float aEdge = uWidth * 0.5 - abs(aX);
           float aLane = abs(abs(aX) - uWidth * 0.25);
-          aTrack = exp(-pow((aLane - 0.78) / 0.32, 2.0)) * (0.7 + 0.3 * sNoise(vec2(aAlong * 0.2, aX)));
-          aCol = mix(aCol, aCol * 0.82 + vec3(0.012), aTrack * 0.5);
+          aTrack = exp(-pow(abs(aLane - 0.78) / 0.32, 2.0)) * (0.7 + 0.3 * sNoise(vec2(aAlong * 0.2, aX)));
+          // A polished wheel path with a dark central groove and dust pushed to the lips.
+          float aRidge = 1.0 - smoothstep(0.03, 0.08 + fwidth(aLane), abs(abs(aLane - 0.78) - 0.19));
+          aCol *= 1.0 - 0.24 * aTrack;
+          aCol += uDust * aRidge * aTrack * 0.07;
           aOil = smoothstep(0.58, 0.82, sFbm(vec2(aAlong * 0.35, aX * 1.5))) * exp(-pow(aLane / 0.45, 2.0));
           aCol *= 1.0 - aOil * 0.5;
           // patch repairs: darker fresh asphalt rectangles
@@ -453,7 +456,7 @@ export function makeAsphalt(opts: { road: boolean; width?: number; tint?: THREE.
         after: "#include <roughnessmap_fragment>",
         code: /* glsl */ `
         roughnessFactor = texture2D(tAsArm, aUv).g;
-        roughnessFactor = roughnessFactor - aTrack * 0.15 - aOil * 0.35 - aPaint * 0.15 + aDust * 0.2 + aCrack * 0.1;
+        roughnessFactor = roughnessFactor - aTrack * 0.21 - aOil * 0.35 - aPaint * 0.15 + aDust * 0.2 + aCrack * 0.1;
         roughnessFactor = clamp(roughnessFactor, 0.25, 1.0);
         `,
       },
@@ -461,7 +464,7 @@ export function makeAsphalt(opts: { road: boolean; width?: number; tint?: THREE.
         after: "#include <normal_fragment_maps>",
         code: /* glsl */ `
         normal = sApplyNormal(normal, tAsNor, aUv, 1.2 * (1.0 - aPaint * 0.7) * (1.0 - clamp(aDust, 0.0, 1.0) * 0.7));
-        normal = sBump(-vViewPosition, normal, -aCrack * 0.012, 1.0);
+        normal = sBump(-vViewPosition, normal, -aCrack * 0.012 - aTrack * 0.006, 1.0);
         `,
       },
     ],
@@ -473,16 +476,16 @@ export function makeAsphalt(opts: { road: boolean; width?: number; tint?: THREE.
 // edge breaks up with noise (alpha test) so the pad has no hard rim.
 // `edgeMode` 0 = ribbon (uv.x across), 1 = radial apron (uv in metres / 6).
 // ---------------------------------------------------------------------------
-export function makeGravel(edgeMode: 0 | 1, radius = 1) {
+export function makeGravel(edgeMode: 0 | 1, radius = 1, wheelRuts = false) {
   const mat = new THREE.MeshStandardMaterial({ color: "#ffffff", roughness: 1, metalness: 0, side: THREE.DoubleSide });
   return patchMaterial(mat, {
-    key: `s-gravel-${edgeMode}`,
+    key: `s-gravel-${edgeMode}-${wheelRuts}`,
     uniforms: { tGrDiff: M.gravelDiff, tGrNor: M.gravelNor, uDust: DUST, uRadius: { value: radius } },
-    defines: { S_EDGE: edgeMode },
+    defines: { S_EDGE: edgeMode, S_TRACK: Number(wheelRuts) },
     fragmentHeader: /* glsl */ `
       uniform sampler2D tGrDiff; uniform sampler2D tGrNor; uniform float uRadius;
       ${HELPERS}
-      float gDust; vec2 gUv;`,
+      float gDust; float gRut; vec2 gUv;`,
     fragment: [
       {
         after: "#include <map_fragment>",
@@ -500,12 +503,21 @@ export function makeGravel(edgeMode: 0 | 1, radius = 1) {
         gDust = clamp(1.0 - smoothstep(0.015, 0.4, gBreak) + (gN - 0.5) * 0.5, 0.0, 1.0);
         float gLum = dot(gTex, vec3(0.3, 0.59, 0.11)) / 0.28;
         vec3 gCol = mix(gTex * vec3(0.72, 0.5, 0.4), uDust * (0.5 + 0.45 * gLum), 0.6 + gDust * 0.4);
-        diffuseColor.rgb = gCol * diffuseColor.rgb;
+        gRut = 0.0;
+        #if S_TRACK == 1
+          float gWheel = abs(abs(vSUv.x - 0.5) - 0.20);
+          gRut = (1.0 - smoothstep(0.018, 0.075 + fwidth(gWheel), gWheel)) * (0.55 + 0.45 * gN);
+        #endif
+        diffuseColor.rgb = gCol * diffuseColor.rgb * (1.0 - 0.27 * gRut);
         `,
       },
       {
         after: "#include <normal_fragment_maps>",
-        code: `normal = sApplyNormal(normal, tGrNor, gUv, 1.0 - gDust * 0.5);`,
+        code: `normal = sApplyNormal(normal, tGrNor, gUv, 1.0 - gDust * 0.5);
+          #if S_TRACK == 1
+            normal = sBump(-vViewPosition, normal, -0.017 * gRut, 1.0);
+          #endif
+        `,
       },
     ],
   });

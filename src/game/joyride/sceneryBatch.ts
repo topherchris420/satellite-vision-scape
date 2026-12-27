@@ -1,4 +1,5 @@
 import * as T from "three";
+import { SUN } from "./sunset";
 import { heading, path } from "./course";
 
 export type Point = [number, number, number];
@@ -43,7 +44,8 @@ export function sceneryMaterials() {
       fragmentShader: `varying vec2 localUV;
         void main(){
           float d=length(localUV*2.-1.);
-          gl_FragColor=vec4(.016,.009,.028,.57*(1.-smoothstep(.21,1.,d)));
+          float visibility=1.-smoothstep(26.,92.,1./gl_FragCoord.w);
+          gl_FragColor=vec4(.016,.009,.028,.46*visibility*(1.-smoothstep(.21,1.,d)));
           #include <colorspace_fragment>
         }`,
     }),
@@ -249,6 +251,19 @@ export function sceneryBatch(parts: ReturnType<typeof primitives>) {
     orient.setFromEuler(euler.set(-Math.PI / 2, yaw, 0, "YXZ"));
     emit(parts.quad, local(x, 0.008, z), new T.Vector3(w, d, 1), 0, "shade", 0);
   }
+  // Project the endpoints once at scene construction. The soft-edged
+  // strips share the contact-shadow batch, even on the lightweight path.
+  function castStrip(a: Point, b: Point, width: number) {
+    const start = local(...a).addScaledVector(SUN, -a[1] / SUN.y);
+    const end = local(...b).addScaledVector(SUN, -b[1] / SUN.y);
+    const dx = end.x - start.x, dz = end.z - start.z;
+    const length = Math.hypot(dx, dz);
+    if (length < 0.01) return;
+    const center = start.lerp(end, 0.5);
+    center.y = 0.009;
+    orient.setFromEuler(euler.set(-Math.PI / 2, Math.atan2(dx, dz), 0, "YXZ"));
+    emit(parts.quad, center, new T.Vector3(width, length * 1.25, 1), 0, "shade", 0);
+  }
   function pin(x: number, y: number, z: number, color: Tint, scale = 1) {
     const w = local(x, y, z);
     points.push(w.x, w.y, w.z);
@@ -306,6 +321,7 @@ export function sceneryBatch(parts: ReturnType<typeof primitives>) {
     post,
     rock,
     contact,
+    castStrip,
     pin,
     triangle,
     panel: surfaces.panel,

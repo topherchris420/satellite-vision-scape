@@ -2,7 +2,6 @@ import { useMemo } from "react";
 import * as THREE from "three";
 import { roadPath, interiorRoads, dirtTracks, dryWatercourse, buildings, domes } from "@/lib/site-layout";
 import { createGroundRibbon as buildTerrainRibbon } from "@/lib/site-geometry";
-import { getSiteTextures, setRepeat } from "@/lib/site-textures";
 import { terrainHeight } from "@/lib/terrain";
 import { galvanisedMat, lampLensMat, makeAsphalt, makeConcrete, makeGravel } from "./structures/materials";
 import { createKerb, distanceToPath } from "./structures/geometry";
@@ -11,6 +10,7 @@ import { createKerb, distanceToPath } from "./structures/geometry";
 const mainRoadMat = makeAsphalt({ road: true, width: 6, markings: true });
 const interiorRoadMat = makeAsphalt({ road: true, width: 5, tint: "#f2efe8" });
 const shoulderMat = makeGravel(0);
+const dirtTrackMat = makeGravel(0, 1, true);
 const creekMat = makeGravel(0);
 creekMat.color.set("#d8c6aa");
 const kerbMat = makeConcrete("#c7c0b2");
@@ -85,10 +85,6 @@ function fill(matrices: THREE.Matrix4[]) {
 
 export function Roads() {
   const lights = useStreetLights();
-  const tex = getSiteTextures();
-
-  const dirtMap = useMemo(() => setRepeat(tex.dirtColor, 2, 24), [tex]);
-  const dirtRough = useMemo(() => setRepeat(tex.dirtRough, 2, 24), [tex]);
 
   const roadGeom = useMemo(() => buildTerrainRibbon(roadPath, 6, 0.09, false), []);
   const interiorGeoms = useMemo(
@@ -142,15 +138,7 @@ export function Roads() {
       </instancedMesh>
       {/* Winding dirt tracks over the eastern hills */}
       {dirtGeoms.map((g, i) => (
-        <mesh key={`dirt-${i}`} geometry={g} receiveShadow>
-          <meshStandardMaterial
-            map={dirtMap}
-            roughnessMap={dirtRough}
-            color="#b39a72"
-            roughness={1}
-            side={THREE.DoubleSide}
-          />
-        </mesh>
+        <mesh key={`dirt-${i}`} geometry={g} material={dirtTrackMat} receiveShadow />
       ))}
     </group>
   );

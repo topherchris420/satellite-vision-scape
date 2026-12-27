@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { SUN } from "./sunset";
 import { groundHeight } from "./course";
 import type { Rider } from "./model";
 
@@ -97,6 +98,12 @@ export function underCar(art: RaceArt, body: THREE.Group, isPlayer: boolean, lit
   const floor = new THREE.Group();
   art.root.add(floor);
   const shade = art.patch(floor, 0x06051b, 0, 0, 3.2, 6.1, true);
+  // A projected penumbra keeps the car grounded without a shadow-map pass.
+  // Project in world space so steering cannot rotate the light source.
+  const cast = art.patch(floor, 0x24172a, 0, 0, 3.5, 7.4, true);
+  cast.name = "sun-shadow";
+  cast.rotation.order = "YXZ";
+  const sunYaw = Math.atan2(SUN.x, SUN.z);
   const neon = art.patch(floor, 0x24e7ff, 0, 0, 4.05, 5.1);
   const contact = new THREE.Group();
   floor.add(contact);
@@ -115,6 +122,12 @@ export function underCar(art: RaceArt, body: THREE.Group, isPlayer: boolean, lit
     floor.position.copy(body.position);
     floor.position.y = y;
     floor.rotation.set(y > 0 ? -r.pitch : 0, body.rotation.y, 0, "YXZ");
+    const distance = (gap + 0.52) * Math.hypot(SUN.x, SUN.z) / SUN.y;
+    const yaw = sunYaw - body.rotation.y;
+    cast.position.set(-Math.sin(yaw) * distance, 0.012, -Math.cos(yaw) * distance);
+    cast.rotation.y = yaw;
+    cast.visible = y === 0 && gap < 3;
+    cast.material.opacity = 0.58 / (1 + gap);
     shade.material.opacity = 0.93 / (1 + gap * 0.38);
     shade.scale.set(3.2 + 0.26 * gap, 6.1 + 0.5 * gap, 1);
     neon.material.opacity = 0.55 / (1 + gap);

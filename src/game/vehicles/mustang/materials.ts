@@ -124,7 +124,10 @@ const OCCLUSION = /* glsl */ `#include <aomap_fragment>
 
 /** Red dust the car has picked up: heavier low down, a film on what faces up. */
 const DUST = /* glsl */ `
-float muDust = smoothstep( 0.62, 0.16, vRest.y + ( muNoise( vRest * 5.0 ) - 0.5 ) * 0.3 ) * 0.5;
+// Streaks follow the body, including when the soft skin deforms.
+float muSpray = muNoise( vRest * vec3( 9., 24., 5. ) );
+float muDust = ( 1. - smoothstep( .21, .83, vRest.y + ( muNoise( vRest * 5.0 ) - 0.5 ) * .39 ) )
+  * ( .32 + .5 * muSpray );
 muDust += smoothstep( 0.6, 1.0, vRestNormal.y ) * 0.05;
 muDust = clamp( muDust * ( 0.5 + muNoise( vRest * 23.0 ) * 0.8 ), 0.0, 1.0 ) * uDust;
 `;
@@ -188,7 +191,7 @@ diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.36, 0.15, 0.065 ), muDust );`,
 #ifdef USE_CLEARCOAT
   // Orange peel: sprayed enamel is never quite flat.
   float muPeel = ( muNoise( vRest * 260.0 ) + muNoise( vRest * 610.0 ) * 0.5 ) * 0.000032;
-  clearcoatNormal = muBump( normalize( clearcoatNormal + muCrease * faceDirection ), - vViewPosition, muPeel * smoothstep( 9.0, 2.0, vViewPosition.z ) );
+  clearcoatNormal = muBump( normalize( clearcoatNormal + muCrease * faceDirection ), - vViewPosition, muPeel * ( 1. - smoothstep( 2.0, 9.0, vViewPosition.z ) ) );
 #endif`,
       )
       .replace(

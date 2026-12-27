@@ -1,3 +1,4 @@
+import { dressPavement, roadFinish } from "../effects/RoadFinish";
 import * as T from "three";
 import { SECTIONS, point, RAMPS, rampY, type Course, type Obstacle } from "./Course";
 import { courseRibbonTile, ribbonGeometry } from "./Ribbon";
@@ -47,9 +48,10 @@ export class Scenery {
     { mesh: T.InstancedMesh; index: number; matrix: T.Matrix4 }[]
   >();
   private readonly removed = new Set<Obstacle>();
+  private readonly detail = roadFinish();
   private readonly sky: T.Mesh;
   private readonly sea: T.ShaderMaterial;
-  private readonly sun = new T.DirectionalLight("#ffe4bf", 2.35);
+  private readonly sun = new T.DirectionalLight("#ffd7a2", 3.25);
   constructor(course: Course) {
     const root = this.root;
     this.sky = new T.Mesh(
@@ -62,9 +64,9 @@ export class Scenery {
         fragmentShader: `varying vec3 v;
       void main(){
         vec3 d=normalize(v);float h=clamp(d.y,0.,1.);
-        vec3 color=mix(vec3(1.,.78,.51),vec3(.22,.57,.84),smoothstep(-.035,.22,h));
+        vec3 color=mix(vec3(1.,.61,.32),vec3(.23,.52,.79),smoothstep(.01,.37,h));
         color=mix(color,vec3(.055,.23,.56),smoothstep(.1,.77,h));
-        float a=distance(d,normalize(vec3(.63,.21,1.)));
+        float a=distance(d,normalize(vec3(.63,.36,1.)));
         color+=vec3(1.,.66,.26)*(.55*exp(-4.*a)+.45*exp(-13.*a)+1.8*(1.-smoothstep(.035,.04,a)));
         gl_FragColor=vec4(color,1.);
         #include <colorspace_fragment>
@@ -81,7 +83,10 @@ export class Scenery {
         vec2 p=v.xz;vec3 d=normalize(v-cameraPosition);
         float r=sin(3.3*p.x+.55*p.y+sin(1.4*p.y+time)+time)+sin(1.53*p.x+.08*p.y-time);
         float glow=pow(max(0.,dot(normalize(d.xz),normalize(vec2(.63,1.)))),30.);
-        vec3 color=mix(vec3(.014,.23,.29),vec3(.15,.51,.58),r*.14+.4);
+        vec3 color=mix(vec3(.018,.15,.19),vec3(.12,.46,.49),r*.14+.4);
+        float crest = 1.-smoothstep(.0,.15+fwidth(r),abs(r-.4));
+        color+=vec3(.12,.27,.23)*crest*max(0.,-d.y);
+        color=mix(color,vec3(.74,.65,.53),.62*pow(1.-abs(d.y),5.));
         color+=vec3(.89,.6,.24)*glow*(.35+smoothstep(.9,1.7,r));
         gl_FragColor=vec4(mix(color,vec3(.92,.78,.61),smoothstep(120.,740.,length(v-cameraPosition))),1.);
         #include <colorspace_fragment>
@@ -106,14 +111,16 @@ export class Scenery {
     sun.shadow.camera.updateProjectionMatrix();
     sun.shadow.normalBias = 0.035;
     sun.shadow.bias = -0.0003;
-    root.add(water, this.sky, sun, sun.target, new T.HemisphereLight("#e1f0ff", "#e4bf99", 2.02));
+    root.add(water, this.sky, sun, sun.target, new T.HemisphereLight("#e1f0ff", "#e4b082", 1.46));
     const box = new T.BoxGeometry(),
       rock = new T.DodecahedronGeometry(0.61),
       tree = new T.ConeGeometry(0.6, 1, 7),
       cylinder = new T.CylinderGeometry(0.5, 0.5, 1, 10),
       tyre = new T.TorusGeometry(0.42, 0.17, 6, 16);
     const stone = new T.MeshLambertMaterial({ flatShading: true });
-    const pavement = new T.MeshLambertMaterial({ map: grit(), side: T.DoubleSide });
+    const pavement = dressPavement(
+      new T.MeshStandardMaterial({ map: grit(), side: T.DoubleSide }), this.detail, true,
+    );
     const batches = new Map<T.BufferGeometry, Map<string, Stamp[]>>();
     const transform = new T.Object3D();
     function stamp(
@@ -197,11 +204,11 @@ export class Scenery {
     };
     const ribbon = (verts: Row[], uv: number[], material: T.Material) =>
       addRibbon(ribbonGeometry(verts, uv), material);
-    const bank = new T.MeshLambertMaterial({
-      color: "#948466",
+    const bank = dressPavement(new T.MeshStandardMaterial({
+      color: "#b07855",
       flatShading: true,
       side: T.DoubleSide,
-    });
+    }), this.detail);
     // Keep the original 32-segment culling granularity along the route.
     // Only the four same-material static bank strips share a draw call.
     for (let start = 0; start < SECTIONS.length; start += 32) {
@@ -379,7 +386,7 @@ export class Scenery {
       for (let j = 0; j < 2; j++)
         block((i + j) % 2 ? dark : ivory, (i - 7.5) * 0.45, 0.038, j * 0.45, 0.45, 0.014, 0.45);
     }
-    const apron = new T.Mesh(new T.PlaneGeometry(111, 284), pavement.clone());
+    const apron = new T.Mesh(new T.PlaneGeometry(111, 284), dressPavement(pavement.clone(), this.detail));
     apron.material.map = pavement.map!.clone();
     apron.material.map.repeat.set(12, 32);
     apron.material.color.set("#dedacb");
@@ -473,7 +480,7 @@ export class Scenery {
   }
   update(broken: Obstacle[], pos: T.Vector3, time: number) {
     this.sky.position.copy(pos);
-    this.sun.position.set(pos.x + 38, pos.y + 42, pos.z + 28);
+    this.sun.position.set(pos.x + 31.5, pos.y + 18, pos.z + 50);
     this.sun.target.position.copy(pos);
     this.sea.uniforms.time.value = time;
     for (const mesh of this.root.children) {
@@ -499,6 +506,7 @@ export class Scenery {
   }
   dispose() {
     this.sun.shadow.dispose();
+    this.detail.dispose();
     const used = new Set<T.Material>();
     this.root.traverse((o) => {
       if (o instanceof T.InstancedMesh) o.dispose();

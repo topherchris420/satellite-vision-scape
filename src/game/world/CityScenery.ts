@@ -1,3 +1,4 @@
+import { dressPavement, roadFinish } from "../effects/RoadFinish";
 import * as THREE from "three";
 import { MeshBatcher } from "../core/MeshBatcher";
 import { AVENUE, CITY_BLOCKS, CITY_BOUNDS, RAMPS, type CityBlock, type District } from "./buildCityWorld";
@@ -9,16 +10,16 @@ export function cityScenery(frontage: Record<number, string> = {}) {
   const skyGeometry = new THREE.SphereGeometry(333, 48, 24);
   const skyPosition = skyGeometry.getAttribute("position");
   const skyColors: number[] = [];
-  const haze = new THREE.Color("#ecc0a2"),
+  const haze = new THREE.Color("#ffbf87"),
     high = new THREE.Color("#7795ac"),
-    sun = new THREE.Color("#ffe1a1");
+    sun = new THREE.Color("#fff1c4");
   const color = new THREE.Color(),
     direction = new THREE.Vector3();
   const sunrise = new THREE.Vector3(-0.25, 0.16, 1).normalize();
   for (let i = 0; i < skyPosition.count; i++) {
     direction.fromBufferAttribute(skyPosition, i).normalize();
     color.copy(haze).lerp(high, Math.min(1, Math.max(0, direction.y) * 1.55));
-    color.lerp(sun, Math.pow(Math.max(0, direction.dot(sunrise)), 42) * 0.88);
+    color.lerp(sun, Math.pow(Math.max(0, direction.dot(sunrise)), 34) * 0.98);
     skyColors.push(color.r, color.g, color.b);
   }
   skyGeometry.setAttribute("color", new THREE.Float32BufferAttribute(skyColors, 3));
@@ -28,6 +29,18 @@ export function cityScenery(frontage: Record<number, string> = {}) {
     depthWrite: false,
     fog: false,
   });
+  skyMat.onBeforeCompile = (shader) => {
+    shader.uniforms.sunrise = { value: sunrise };
+    shader.vertexShader = "varying vec3 skyRay;\n" + shader.vertexShader.replace(
+      "#include <begin_vertex>", "#include <begin_vertex>\nskyRay = position;",
+    );
+    shader.fragmentShader = "varying vec3 skyRay; uniform vec3 sunrise;\n" + shader.fragmentShader.replace(
+      "#include <color_fragment>",
+      `#include <color_fragment>
+      float radius = length(normalize(skyRay)-sunrise);
+      diffuseColor.rgb += vec3(1.,.64,.24)*(.45*exp(-radius*14.)+3.*(1.-smoothstep(.029,.033,radius)));`,
+    );
+  };
   const sky = new THREE.Mesh(skyGeometry, skyMat);
   sky.position.z = 108;
   sky.frustumCulled = false;
@@ -206,6 +219,8 @@ export function cityScenery(frontage: Record<number, string> = {}) {
   box(-12.28, 1.15, -0.8, 0.015, 0.12, 0.44, "#91d4a5");
   box(-12.5, 0.97, 0.66, 0.88, 0.04, 0.88, "#b29a6b");
   const { halfWidth, minZ, maxZ } = CITY_BOUNDS;
+  const detail = roadFinish();
+  dressPavement(material("#57515a"), detail);
   box(0, -0.14, (minZ + maxZ) / 2, 2 * halfWidth, 0.28, maxZ - minZ, "#57515a");
   for (let z = minZ + 10; z < maxZ; z += 10) {
     box(0, 0.012, z, 0.14, 0.024, 4, "#e8c574");
@@ -341,6 +356,7 @@ export function cityScenery(frontage: Record<number, string> = {}) {
     sky,
     contactShadow,
     dispose() {
+      detail.dispose();
       shadeGeometry.dispose();
       shadeMaterial.dispose();
       waterGeometry.dispose();
