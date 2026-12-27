@@ -19,11 +19,11 @@ const films = [
   },
   {
     id: "gameplay",
-    title: "Edited gameplay",
-    duration: "0:38",
+    title: "Gameplay trailer",
+    duration: "0:40",
     src: gameplay,
     poster: gameplayPoster,
-    note: "Highlights from the playable chase with the original HUD and game audio. Captured frame by frame with scripted controls.",
+    note: "The remastered trailer adds new camera angles to a scripted chase, captured frame by frame with the original HUD and game audio.",
   },
   {
     id: "full",
@@ -31,7 +31,7 @@ const films = [
     duration: "0:57",
     src: full,
     poster: fullPoster,
-    note: "The same drive without cuts. Scripted controls, three jumps and 16,781 points in 54.93 seconds of game time.",
+    note: "The same remastered chase, uncut, with the in-game cameras and HUD. The scripted drive ends after 54.93 seconds with three jumps and 16,781 points.",
   },
 ];
 
