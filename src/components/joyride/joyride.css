@@ -399,3 +399,13 @@
 .joy:not(.joy-live) .joy-surface[aria-hidden] {
   visibility: hidden;
 }
+
+@media (max-width: 400px) {
+  .joy-nav a,
+  .joy-nav button {
+    min-width: 34px;
+    padding-inline: 6px;
+    font-size: 12px;
+    gap: 3px;
+  }
+}

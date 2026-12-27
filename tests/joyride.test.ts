@@ -9,6 +9,7 @@ import {
   path,
 } from "../src/game/joyride/course";
 import type { JoyrideInput, JoyrideState } from "../src/game/joyride/model";
+import { VIEWS, nextView, weatherAt, displayBudget } from "../src/game/joyride/presentation";
 import { LIMIT, STEP, newRun, step } from "../src/game/joyride/simulation";
 
 const idle: JoyrideInput = {
@@ -19,14 +20,15 @@ const idle: JoyrideInput = {
   handbrake: false,
 };
 
-function ticks(run: JoyrideState, count: number, controls: Partial<JoyrideInput> = {}) {
+function frames(run: JoyrideState, count: number, controls: Partial<JoyrideInput> = {}) {
   const input = { ...idle, ...controls };
-  for (let i = 0; i < count; i++) step(run, input);
+  // Replay the original 60 Hz input tapes at the same wall-clock durations.
+  for (let i = 0; i < Math.round(count / (60 * STEP)); i++) step(run, input);
 }
 
 function expectFrozen(run: JoyrideState) {
   const final = structuredClone(run);
-  ticks(run, 60, { throttle: true, steer: 1, boost: true });
+  frames(run, 60, { throttle: true, steer: 1, boost: true });
   expect(run).toEqual(final);
 }
 
@@ -84,7 +86,8 @@ describe("Joyride", () => {
     const smashes = new Set(run.panels.map((p) => p.hitAt).filter((t) => t >= 0));
     expect(smashes.size).toBe(3);
     const bonus = Math.round((LIMIT - run.elapsed) * 100);
-    expect(run.score).toBe(7500 + 500 * smashes.size + bonus);
+    expect(run.driftPoints).toBeGreaterThan(0);
+    expect(run.score).toBeCloseTo(7500 + 500 * smashes.size + bonus + run.driftPoints, 8);
     const replay = newRun();
     for (const input of tape) step(replay, input);
     expect(replay).toEqual(run);
@@ -109,15 +112,15 @@ describe("Joyride", () => {
     const run = newRun();
     const active = () => run.police.filter((unit) => unit.active).length;
     expect(active()).toBe(2);
-    ticks(run, 120, { boost: true });
+    frames(run, 120, { boost: true });
     expect(run.boosting).toBe(true);
     expect(run.car.speed).toBeGreaterThan(40);
     expect(run.stars).toBeGreaterThan(2);
     expect(active()).toBeGreaterThan(2);
-    ticks(run, 90, { boost: true });
+    frames(run, 90, { boost: true });
     expect(run.nitro).toBe(0);
     expect(run.boosting).toBe(false);
-    ticks(run, 30);
+    frames(run, 30);
     expect(run.nitro).toBeGreaterThan(0);
     step(run, { ...idle, boost: true });
     expect(run.boosting).toBe(false);
@@ -128,7 +131,7 @@ describe("Joyride", () => {
       const run = newRun();
       Object.assign(run.car, { s: 80, speed: 47 });
       run.nitro = 10;
-      ticks(run, 36, { throttle: true, steer, handbrake: true, boost: true });
+      frames(run, 36, { throttle: true, steer, handbrake: true, boost: true });
       return run;
     };
     const straight = slide(0);
@@ -140,7 +143,7 @@ describe("Joyride", () => {
     expect(drift.nitro).toBeGreaterThan(straight.nitro);
     expect(drift.combo).toBe(2);
     expect(drift.score).toBeGreaterThan(drift.longestDrift * 9);
-    ticks(drift, 24);
+    frames(drift, 24);
     expect(drift.combo).toBe(0);
   });
 
@@ -148,7 +151,7 @@ describe("Joyride", () => {
     const run = newRun();
     const ramp = RAMPS[0];
     Object.assign(run.car, { s: ramp.s - ramp.length - 0.1, speed: 15 });
-    ticks(run, 300);
+    frames(run, 300);
     expect(run.lastLanding).toBeGreaterThan(0);
     expect(run.lastCrash).toBeGreaterThan(run.lastLanding);
     expect(run.roadblocks.some((u) => !u.active)).toBe(true);
@@ -158,16 +161,103 @@ describe("Joyride", () => {
 
   test("a stopped car gets busted near police, but times out when alone", () => {
     const pinned = newRun();
-    ticks(pinned, 300, { brake: true });
+    frames(pinned, 300, { brake: true });
     expect(pinned.status).toBe("busted");
     expect(pinned.capture).toBe(1);
     expectFrozen(pinned);
     const alone = newRun();
     alone.heat = 0;
-    ticks(alone, LIMIT / STEP, { brake: true });
+    frames(alone, LIMIT * 60, { brake: true });
     expect(alone.status).toBe("timeout");
     expect(alone.elapsed).toBeCloseTo(LIMIT);
     expect(alone.police.some((u) => u.active)).toBe(false);
     expectFrozen(alone);
+  });
+});
+
+describe("Joyride storm drive", () => {
+  test("speed and steering load break rear grip without a handbrake, countersteering catches it", () => {
+    expect(STEP).toBe(1 / 120);
+    for (const steer of [-1, 1]) {
+      const run = newRun();
+      run.heat = 0;
+      run.car.speed = 41;
+      frames(run, 9, { steer, throttle: true });
+      expect(run.drifting).toBe(false);
+      expect(run.driftPoints).toBe(0);
+      frames(run, 17, { steer, throttle: true });
+      expect(run.drifting).toBe(true);
+      expect(steer * run.driftAngle).toBeGreaterThan(0.16);
+      expect(run.score).toBeGreaterThan(0);
+      expect(run.driftPoints).toBe(run.score);
+      const amount = run.driftPoints;
+      frames(run, 10, { steer: -steer });
+      expect(run.lastCrash).toBe(-1);
+      expect(run.drifting).toBe(false);
+      expect(run.driftAngle).toBeCloseTo(0);
+      expect(run.driftPoints).toBe(amount);
+      const slow = newRun();
+      frames(slow, 28, { steer, throttle: true });
+      expect(slow.driftPoints).toBe(0);
+      expect(slow.driftAngle).toBe(0);
+    }
+  });
+  test("braking wins over boost and throttle, with progressive nose dive and no reverse", () => {
+    const run = newRun();
+    run.heat = 0;
+    frames(run, 90, { throttle: true });
+    const peak = run.car.speed;
+    expect(run.car.pitch).toBeGreaterThan(0);
+    const brake = { throttle: true, brake: true, boost: true };
+    frames(run, 12, brake);
+    expect(run.boosting).toBe(false);
+    expect(run.car.speed).toBeLessThan(peak);
+    expect(run.car.pitch).toBeLessThan(0);
+    frames(run, 100, brake);
+    expect(run.car.speed).toBe(0);
+    expect(run.car.pitch).toBe(0);
+  });
+  test("steering in flight cannot earn a slide or supply traction", () => {
+    const run = newRun();
+    Object.assign(run.car, { y: 4, speed: 39 });
+    run.airtime = STEP;
+    frames(run, 30, { steer: 1, throttle: true, boost: true, handbrake: true });
+    expect(run.driftPoints).toBe(0);
+    expect(run.car.speed).toBe(39);
+    expect(run.lateral).toBe(0);
+    expect(run.boosting).toBe(false);
+  });
+  test("the four views wrap, and showers ease while daylight falls", () => {
+    let i = 0;
+    for (const camera of ["Chase", "Hood", "Cockpit", "Wide"]) {
+      expect(VIEWS[i]).toBe(camera);
+      i = nextView(i);
+    }
+    expect(i).toBe(0);
+    expect(weatherAt(10).rain).toBeCloseTo(1);
+    expect(weatherAt(0).rain).toBeCloseTo(weatherAt(20).rain);
+    expect(weatherAt(10).mist).toBeGreaterThan(weatherAt(20).mist);
+    expect(weatherAt(60).night).toBeGreaterThan(weatherAt(0).night);
+    for (let t = 0; t <= LIMIT; t++) {
+      const w = weatherAt(t);
+      expect(w.rain).toBeGreaterThan(0);
+      expect(w.night).toBeLessThanOrEqual(1);
+      expect(weatherAt(t)).toEqual(w);
+    }
+  });
+  test("FPS uses real time, scales pixels down and recovers within budget", () => {
+    const budget = displayBudget(1000000);
+    for (let i = 0; i < 24; i++) budget.sample(1 / 24);
+    expect(budget.fps).toBeCloseTo(24);
+    const lower = budget.pixels;
+    expect(lower).toBeLessThan(1000000);
+    budget.reset();
+    expect(budget.fps).toBe(0);
+    for (let i = 0; i < 210; i++) budget.sample(1 / 60);
+    expect(budget.pixels).toBeGreaterThan(lower);
+    expect(budget.pixels).toBeLessThanOrEqual(1000000);
+    for (let i = 0; i < 40; i++) budget.sample(0.5);
+    expect(budget.fps).toBeCloseTo(2);
+    expect(budget.pixels).toBe(185000);
   });
 });

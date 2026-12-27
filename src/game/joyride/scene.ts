@@ -1,6 +1,9 @@
 import * as T from "three";
 import { roadFinish } from "../effects/RoadFinish";
-import { LENGTH } from "./course";
+import { heading, LENGTH, path } from "./course";
+import type { JoyrideState } from "./model";
+import { weatherAt } from "./presentation";
+import { lens, rainfall } from "./storm";
 import { landscape } from "./landscape";
 import { primitives, sceneryBatch, sceneryMaterials } from "./sceneryBatch";
 import { asphalt, ranges, shoulders, noiseTile, SUN, sunsetSky } from "./sunset";
@@ -19,7 +22,7 @@ export function createScene(renderer: T.WebGLRenderer, lite: boolean) {
   const sky = sunsetSky(tile);
   const ridges = ranges();
   world.add(sky, ridges);
-  // The static sky is sampled once, before adding any cars or road furniture.
+  // Capture the opening light once. Modulate its intensity as dusk advances.
   let environment: T.WebGLRenderTarget | null = null;
   if (
     renderer.extensions.has("EXT_color_buffer_float") ||
@@ -43,10 +46,19 @@ export function createScene(renderer: T.WebGLRenderer, lite: boolean) {
   sun.position.copy(SUN);
   const rim = new T.DirectionalLight(0x72c5ff, 0.83);
   rim.position.set(-3, 2.4, 4);
-  world.add(new T.HemisphereLight(0xc4d9ff, 0xdc865d, 1.16), sun, rim);
+  const fill = new T.HemisphereLight(0xc4d9ff, 0xdc865d, 1.16);
+  world.add(fill, sun, rim);
+  const haze = scene.fog;
+  const sunset = new T.Color(0xff9685),
+    twilight = new T.Color(0x283762);
+  const rain = rainfall(lite);
+  const optics = lens(lite);
+  scene.add(rain.lines);
   const materials = sceneryMaterials();
   const parts = primitives(lite);
-  const chunks: T.Group[] = [];
+  const chunks: { group: T.Group; bounds: T.Box3 }[] = [];
+  const frustum = new T.Frustum();
+  const projection = new T.Matrix4();
   // Extend the course beyond the start and finish so a chase camera never
   // sees the edge of the scenery during the countdown or finish animation.
   for (let from = -CHUNK; from < LENGTH + CHUNK; from += CHUNK) {
@@ -55,12 +67,16 @@ export function createScene(renderer: T.WebGLRenderer, lite: boolean) {
     trackside(kit, from, from + CHUNK);
     const group = kit.finish(materials);
     group.name = "Joyride track " + from;
-    chunks.push(group);
+    // The merged geometry has a very loose bounding sphere. Test the
+    // complete box, including its mirrored extent and lamp halos.
+    const bounds = new T.Box3().setFromObject(group).expandByScalar(6);
+    bounds.min.y = -bounds.max.y;
+    chunks.push({ group, bounds });
     world.add(group);
   }
   parts.dispose();
   world.traverse((o) => {
-    o.layers.enable(MIRROR_LAYER);
+    if (!(o instanceof T.Mesh && o.material === materials.shade)) o.layers.enable(MIRROR_LAYER);
     if (o !== ridges) {
       o.updateMatrixWorld(true);
       o.matrixAutoUpdate = false;
@@ -73,6 +89,7 @@ export function createScene(renderer: T.WebGLRenderer, lite: boolean) {
   mirror.matrixAutoUpdate = false;
   const reflectY = new T.Matrix4().makeScale(1, -1, 1);
   const detail = roadFinish();
+  if (lite) detail.anisotropy = 1;
   const road = asphalt(tile, detail, target?.texture ?? null);
   const dirt = shoulders(tile, detail);
   // Draw near opaque geometry first to avoid shading all of the hidden sky
@@ -86,12 +103,39 @@ export function createScene(renderer: T.WebGLRenderer, lite: boolean) {
     if (o instanceof T.Mesh || o instanceof T.Points) geometries.add(o.geometry);
   });
   let disposed = false;
-  function render(camera: T.PerspectiveCamera, s: number) {
+  function render(camera: T.PerspectiveCamera, state: JoyrideState, reduced: boolean) {
     if (disposed) return;
-    const distance = lite ? 275 : 380;
+    const { car, elapsed } = state;
+    const { s } = car;
+    const weather = weatherAt(elapsed);
+    const { night } = weather;
+    haze.density = weather.mist;
+    haze.color.copy(sunset).lerp(twilight, Math.pow(night, 0.38));
+    sun.intensity = 3.85 - 3.32 * night;
+    fill.intensity = 1.06 - 0.5 * night;
+    rim.intensity = 0.9 + 0.45 * night;
+    scene.environmentIntensity = 1 - 0.64 * night;
+    ridges.material.color.setRGB(1 - 0.88 * night, 1 - 0.42 * night, 1 + night);
+    sky.material.uniforms.weather.value.set(reduced ? 0 : elapsed, weather.rain, night);
+    const asphalt = road.material.uniforms;
+    asphalt.storm.value.set(weather.rain, night, haze.density);
+    asphalt.haze.value.copy(haze.color);
+    dirt.material.uniforms.haze.value.copy(haze.color);
+    dirt.material.uniforms.night.value = night;
+    const yaw = heading(s) + car.yaw;
+    path(s, car.x, car.y, asphalt.chassis.value);
+    asphalt.lamps.value.set(Math.sin(yaw), Math.cos(yaw), state.braking || state.drifting ? 1 : 0);
+    rain.update(elapsed, weather.rain, car.speed, heading(s), reduced);
+    camera.updateWorldMatrix(true, false);
+    frustum.setFromProjectionMatrix(
+      projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse),
+    );
+    const distance = Math.min(lite ? 275 : 380, 2.25 / haze.density);
     for (let i = 0; i < chunks.length; i++) {
       const end = i * CHUNK;
-      chunks[i].visible = end >= s - distance && end - CHUNK <= s + distance;
+      const { group, bounds } = chunks[i];
+      group.visible =
+        end >= s - distance && end - CHUNK <= s + distance && frustum.intersectsBox(bounds);
     }
     const destination = renderer.getRenderTarget();
     if (destination) resolutionXY.set(destination.width, destination.height);
@@ -101,7 +145,6 @@ export function createScene(renderer: T.WebGLRenderer, lite: boolean) {
     ridges.position.set(camera.position.x, 0, camera.position.z);
     dirt.position.set(camera.position.x, -0.04, camera.position.z);
     if (target) {
-      camera.updateWorldMatrix(true, false);
       mirror.projectionMatrix.copy(camera.projectionMatrix);
       mirror.projectionMatrixInverse.copy(camera.projectionMatrixInverse);
       mirror.matrix.copy(reflectY).multiply(camera.matrixWorld).multiply(reflectY);
@@ -115,7 +158,7 @@ export function createScene(renderer: T.WebGLRenderer, lite: boolean) {
       }
     }
     height.value = resolutionXY.y;
-    renderer.render(scene, camera);
+    optics.draw(renderer, scene, camera, resolutionXY, reduced ? 0 : car.speed);
   }
   function dispose() {
     if (disposed) return;
@@ -126,6 +169,8 @@ export function createScene(renderer: T.WebGLRenderer, lite: boolean) {
     geometries.clear();
     for (const mat of Object.values(materials)) mat.dispose();
     for (const mesh of [sky, ridges, road, dirt]) mesh.material.dispose();
+    rain.dispose();
+    optics.dispose();
     target?.dispose();
     environment?.dispose();
     tile.dispose();

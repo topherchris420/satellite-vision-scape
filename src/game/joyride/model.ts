@@ -40,6 +40,9 @@ export interface JoyrideState {
   braking: boolean;
   drifting: boolean;
   driftMeters: number;
+  driftPoints: number;
+  turnLoad: number;
+  acceleration: number;
   longestDrift: number;
   combo: number;
   lastDrift: number;

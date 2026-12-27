@@ -1,7 +1,7 @@
 import { curvature, HALF_WIDTH, LENGTH, RAMPS } from "./course";
 import type { JoyrideInput, JoyrideState, Pursuer, Rider } from "./model";
 
-export const STEP = 1 / 60;
+export const STEP = 1 / 120;
 export const LIMIT = 82;
 const EDGE = HALF_WIDTH - 1;
 const BODY = 0.92;
@@ -46,6 +46,9 @@ export function newRun(): JoyrideState {
     braking: false,
     drifting: false,
     driftMeters: 0,
+    driftPoints: 0,
+    turnLoad: 0,
+    acceleration: 0,
     longestDrift: 0,
     combo: 0,
     lastDrift: -1,
@@ -73,7 +76,7 @@ export function newRun(): JoyrideState {
 function crash(state: JoyrideState, severity: number) {
   state.car.speed *= 1 - severity;
   state.lastImpact = state.lastCrash = state.elapsed;
-  state.combo = 0;
+  state.combo = state.turnLoad = state.driftMeters = state.driftAngle = 0;
   state.drifting = false;
   state.heat += 0.35;
 }
@@ -83,8 +86,18 @@ function drive(state: JoyrideState, input: JoyrideInput) {
     dt = STEP;
   const airborne = state.airtime > 0;
   const turn = clamp(input.steer, -1, 1);
-  const steering = approach(c.steer, turn * 0.49, dt * 3.2);
-  const drift = !airborne && input.handbrake && Math.abs(steering) > 0.13 && c.speed > 12;
+  // A quick tap corrects the line. Only sustained, fast cornering loads
+  // the rear enough to step out. Countersteering unloads it immediately.
+  const returning = turn * c.steer <= 0;
+  const steering = approach(c.steer, turn * 0.49, dt * (returning ? 4.2 : 3.05));
+  const steer = steering / 0.49;
+  const load = !airborne && turn * steer > 0.78 && c.speed > 29;
+  state.turnLoad = load
+    ? approach(state.turnLoad, Math.sign(steer), dt * (4.4 + (c.speed - 29) * 0.06))
+    : approach(state.turnLoad, 0, dt * 9);
+  const slide = load && Math.abs(state.turnLoad) >= 0.9;
+  const locked = !airborne && input.handbrake && Math.abs(steer) > 0.26 && c.speed > 12;
+  const drift = locked || slide;
   const nitro =
     input.boost &&
     !input.brake &&
@@ -97,30 +110,44 @@ function drive(state: JoyrideState, input: JoyrideInput) {
   c.steer = steering;
   if (!airborne) {
     // Quadratic drag gives a sustainable top speed around 152 km/h without boost.
-    const engine = nitro ? 24 : input.throttle ? 10.6 : 0;
-    const braking = input.brake ? 21 : input.handbrake ? (drift ? 6.3 : 10) : 0;
-    const accel = engine - 1.45 - 0.00515 * c.speed * c.speed - braking;
-    c.speed = clamp(c.speed + dt * accel, 0, 61);
-    const steer = steering / 0.49;
-    const bend = curvature(c.s);
-    // A held turn sets the target lateral speed. Momentum carries the car
-    // towards the outside of a bend. The handbrake loosens the rear tyres.
+    const engine = input.brake ? 0 : nitro ? 24 : input.throttle ? 10.6 : 0;
+    const braking = input.brake ? 18 : input.handbrake ? (locked ? 6.3 : 10) : 0;
+    const drag = 1.45 + 0.00515 * c.speed * c.speed + (drift ? 1.6 * Math.abs(steer) : 0);
+    // The drivetrain takes up load progressively. Braking cuts torque
+    // immediately and develops full pressure more quickly than the throttle.
+    if (input.brake) state.acceleration = Math.min(0, state.acceleration);
+    state.acceleration = approach(
+      state.acceleration,
+      engine - drag - braking,
+      dt * (input.brake ? 175 : nitro ? 140 : 86),
+    );
+    c.speed = clamp(c.speed + dt * state.acceleration, 0, 61);
+    if (c.speed === 0) state.acceleration = 0;
+    if (state.ramp < 0)
+      c.pitch = approach(c.pitch, clamp(state.acceleration * 0.0015, -0.03, 0.022), dt * 0.22);
+
     const lateralSpeed = Math.min(12, c.speed * 0.52);
-    const grip = drift ? 3.8 : 7.5;
-    state.lateral +=
-      (steer * lateralSpeed - state.lateral) * grip * dt - 1.74 * bend * c.speed * c.speed * dt;
-    state.lateral = clamp(state.lateral, -lateralSpeed, lateralSpeed);
+    const bendForce = 1.74 * curvature(c.s) * c.speed ** 2;
+    const grip = locked ? 3.8 : slide ? 4.4 : 7.5;
+    const sideForce = (steer * lateralSpeed - state.lateral) * grip - bendForce;
+    state.lateral = clamp(
+      state.lateral + clamp(sideForce, -48, 48) * dt,
+      -lateralSpeed,
+      lateralSpeed,
+    );
+    const slip = locked ? 0.55 : slide ? clamp(0.23 + (c.speed - 29) * 0.008, 0, 0.43) : 0;
     state.driftAngle = approach(
       state.driftAngle,
-      drift ? steer * 0.55 : 0,
-      dt * (drift ? 1.45 : 1.85),
+      steer * slip,
+      dt * (drift ? 1.65 : returning ? 2.1 : 1.6),
     );
     c.yaw = Math.atan2(state.lateral, Math.max(9, c.speed)) * 0.6 + state.driftAngle;
-    c.roll = approach(c.roll, steer * 0.054, dt * 0.56);
+    c.roll = approach(c.roll, steer * Math.min(0.056, c.speed * 0.003), dt * 0.46);
   } else {
     // No extra grip or engine thrust in flight.
-    c.roll *= 0.98;
-    state.driftAngle *= 0.96;
+    state.acceleration = 0;
+    c.roll *= Math.exp(-1.2 * dt);
+    state.driftAngle *= Math.exp(-2.45 * dt);
   }
   state.nitro = clamp(
     state.nitro + dt * (nitro ? -31 : drift ? 20 : !input.boost && c.speed > 10 ? 1.85 : 0),
@@ -152,7 +179,9 @@ function drive(state: JoyrideState, input: JoyrideInput) {
     state.longestDrift = Math.max(state.longestDrift, state.driftMeters);
     state.lastDrift = state.elapsed;
     state.combo = Math.min(4, 1 + Math.floor(state.driftMeters / 20));
-    state.score += forward * dt * 9 * state.combo;
+    const points = forward * dt * 9 * state.combo;
+    state.score += points;
+    state.driftPoints += points;
     state.heat += 0.34 * dt;
   } else if (state.lastDrift < 0 || state.elapsed - state.lastDrift > 0.35) {
     state.driftMeters = 0;
