@@ -930,9 +930,14 @@ export function SiteScene({ fieldEntry = null }: { fieldEntry?: string | null })
           Next: take the Mustang out, race an AI agent&apos;s recorded run, or walk the site in your own time.
         </p>
         {!(ready && (game || gameError)) && !fieldEntry && (
-          <a className="relative mt-4 rounded-lg border border-pink-300/30 px-4 py-3 text-xs font-bold text-pink-200 hover:bg-pink-950" href="/joyride">
-            Play Joyride · Mustang chase ↗
-          </a>
+          <div className="relative mt-4 flex flex-wrap justify-center gap-2 text-xs font-bold">
+            <a className="rounded-lg border border-pink-300/30 px-4 py-3 text-pink-200 hover:bg-pink-950" href="/joyride">
+              Play Joyride ↗
+            </a>
+            <a className="rounded-lg border border-white/25 px-4 py-3 text-white hover:bg-white/10" href="/joyride?watch=cinematic">
+              Watch trailers
+            </a>
+          </div>
         )}
       </div>
 

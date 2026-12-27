@@ -1,0 +1,129 @@
+import { useRef, useState } from "react";
+import { ArrowLeft, ArrowUpRight, Play } from "lucide-react";
+import cinematic from "../../../docs/media/pine-gap-joyride.mp4?url";
+import gameplay from "../../../docs/media/pine-gap-joyride-gameplay.mp4?url";
+import gameplayPoster from "../../../docs/media/pine-gap-joyride-gameplay.jpg?url";
+import full from "../../../docs/media/pine-gap-joyride-full-run.mp4?url";
+import fullPoster from "../../../docs/media/pine-gap-joyride-full-run.jpg?url";
+import "./films.css";
+
+// Vite emits the same recordings used in the README. No off-site player or second set of masters.
+const films = [
+  {
+    id: "cinematic",
+    title: "Cinematic",
+    duration: "0:24",
+    src: cinematic,
+    poster: "/joyride.jpg",
+    note: "The staged film that inspired Joyride. Two cruisers close in on the Mustang at sunset.",
+  },
+  {
+    id: "gameplay",
+    title: "Edited gameplay",
+    duration: "0:38",
+    src: gameplay,
+    poster: gameplayPoster,
+    note: "Highlights from the playable chase with the original HUD and game audio. Captured frame by frame with scripted controls.",
+  },
+  {
+    id: "full",
+    title: "Full run",
+    duration: "0:57",
+    src: full,
+    poster: fullPoster,
+    note: "The same drive without cuts. Scripted controls, three jumps and 16,781 points in 54.93 seconds of game time.",
+  },
+];
+
+export function JoyrideFilmLinks() {
+  return (
+    <nav className="jr-film-links" aria-label="Watch Joyride">
+      {films.map((film) => (
+        <a key={film.id} href={`/joyride?watch=${film.id}`}>
+          <Play size={13} fill="currentColor" aria-hidden />
+          {film.title}
+          <small>{film.duration}</small>
+        </a>
+      ))}
+    </nav>
+  );
+}
+
+type Film = (typeof films)[number];
+
+function Screening({ film }: { film: Film }) {
+  const video = useRef<HTMLVideoElement>(null);
+  const [started, setStarted] = useState(false);
+  const [failed, setFailed] = useState(false);
+  return (
+    <section className="jr-screen" aria-label={film.title}>
+      <div className="jr-picture">
+        <video
+          ref={video}
+          aria-label={`Joyride · ${film.title}`}
+          src={film.src}
+          poster={film.poster}
+          controls
+          playsInline
+          preload="none"
+          onPlay={() => setStarted(true)}
+          onError={() => setFailed(true)}
+        />
+        {!started && !failed && (
+          <button
+            type="button"
+            aria-label={`Play ${film.title}`}
+            onClick={() => {
+              const player = video.current;
+              if (!player) return;
+              player.focus();
+              // Leave native controls available if the browser declines scripted playback.
+              void player.play().catch(() => setStarted(true));
+            }}
+          >
+            <Play fill="currentColor" size={28} aria-hidden />
+          </button>
+        )}
+      </div>
+      <div className="jr-caption">
+        <h2>{film.title}</h2>
+        <a href={film.src}>Open MP4 <ArrowUpRight size={15} aria-hidden /></a>
+      </div>
+      {failed && <p role="alert">Playback failed. Try opening the MP4 directly.</p>}
+      <p>{film.note}</p>
+    </section>
+  );
+}
+
+export function JoyrideFilms({ watch }: { watch: string }) {
+  const selected = films.find((film) => film.id === watch) ?? films[0];
+  return (
+    <main className="jr-films">
+      <div className="jr-theater">
+        <header>
+          <a href="/"><ArrowLeft size={17} aria-hidden /> Pine Gap</a>
+          <a href="/joyride">Play Joyride <ArrowUpRight size={18} aria-hidden /></a>
+        </header>
+        <h1>Joyride <span>Films</span></h1>
+        <div className="jr-program">
+          <Screening film={selected} key={selected.id} />
+          <nav aria-label="Joyride films">
+            {films.map((film) => (
+              <a
+                key={film.id}
+                href={`/joyride?watch=${film.id}`}
+                aria-current={film === selected ? "page" : undefined}
+              >
+                <img src={film.poster} width="160" height="90" alt="" />
+                <span>
+                  {film.title}
+                  <small>{film === selected ? "Selected · " : ""}{film.duration}</small>
+                </span>
+              </a>
+            ))}
+          </nav>
+        </div>
+      </div>
+    </main>
+  );
+}

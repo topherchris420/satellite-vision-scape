@@ -1,3 +1,4 @@
+import { JoyrideFilmLinks } from "@/components/joyride/JoyrideFilms";
 import { useState, type ReactNode } from "react";
 import { ChevronDown, Compass, Flag, Footprints, MoonStar } from "lucide-react";
 import { createRaceTarget } from "@/game/freeroam/RaceTracker";
@@ -129,6 +130,7 @@ export function Landing({
           <div className="mt-1 text-xs text-white/80">Three jumps. 82 seconds. One Mustang.</div>
         </div>
       </a>
+      <JoyrideFilmLinks />
 
       <div className="relative mt-5 overflow-hidden rounded-xl border border-white/15 bg-[#1a0f0b]">
         <button
