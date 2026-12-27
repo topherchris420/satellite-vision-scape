@@ -15,7 +15,7 @@ const films = [
     duration: "0:24",
     src: cinematic,
     poster: "/joyride.jpg",
-    note: "The staged film that inspired Joyride. Two cruisers close in on the Mustang at sunset.",
+    note: "A 1080p remaster of the staged film that inspired Joyride. Two cruisers close in on the Mustang at sunset.",
   },
   {
     id: "gameplay",

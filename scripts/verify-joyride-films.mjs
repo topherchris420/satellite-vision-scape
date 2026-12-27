@@ -41,7 +41,11 @@ try {
       else await button.press("Enter");
       await page.waitForFunction(() => document.querySelector("video").currentTime > 0.1);
       assert.equal(await player.evaluate((v) => Math.round(v.duration)), seconds);
-      assert.equal(await player.evaluate((v) => !v.muted && v.videoWidth > 0), true);
+      assert.equal(await player.evaluate((v) => v.muted), false);
+      assert.deepEqual(
+        await player.evaluate((v) => [v.videoWidth, v.videoHeight]),
+        watch === "cinematic" ? [1920, 1080] : [1280, 720],
+      );
       assert.equal(new Set(requests).size, 1);
       await player.evaluate((v) => { v.currentTime = v.duration - 2; });
       await page.waitForFunction(() => {

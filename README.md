@@ -5,8 +5,8 @@
 <table align="center">
   <tr>
     <td width="50%" align="center">
-      <a href="docs/media/pine-gap-joyride.mp4?raw=true"><img src="docs/media/pine-gap-joyride.gif" alt="In the original stunt film, a white Mustang smashes through a barricade and jumps two cruisers." width="100%" /></a><br />
-      <a href="docs/media/pine-gap-joyride.mp4?raw=true"><strong>▶ Original cinematic</strong></a> · 0:24
+      <a href="docs/media/pine-gap-joyride.mp4?raw=true"><img src="docs/media/pine-gap-joyride.gif" alt="A white Mustang breaks through a barricade and jumps two police cruisers at sunset." width="100%" /></a><br />
+      <a href="docs/media/pine-gap-joyride.mp4?raw=true"><strong>▶ Remastered cinematic</strong></a> · 0:24
     </td>
     <td width="50%" align="center">
       <a href="docs/media/pine-gap-joyride-gameplay.mp4?raw=true"><img src="docs/media/pine-gap-joyride-gameplay.jpg" alt="The white Mustang drifts through a wet bend at sunset. The HUD shows four wanted stars." width="100%" /></a><br />
@@ -19,7 +19,7 @@
   Two cruisers on your tail. Three jumps. 82 seconds.<br />
   <a href="https://geotwn.vercel.app/joyride"><strong>Play Joyride</strong></a> ·
   <a href="docs/media/pine-gap-joyride-full-run.mp4?raw=true"><strong>Full run (remastered)</strong></a> · 0:57<br />
-  <sub>The cinematic inspired this fictional course. Both remasters show one scripted drive, captured frame by frame with the original HUD and game audio. Only the trailer adds new camera angles.</sub>
+  <sub>The staged cinematic inspired this fictional course. The gameplay trailer and full run show the same scripted drive, captured frame by frame with the original HUD and game audio. Only the gameplay trailer adds camera angles.</sub>
 </p>
 
 <h2 align="center">A red desert. A white Mustang.<br />An AI with a time to beat.</h2>
