@@ -25,7 +25,7 @@ export interface Settings {
 }
 
 /** A first visit follows the system's own preferences. */
-export function defaults(reducedMotion = false, coarse = false): Settings {
+export function defaults(reducedMotion = false): Settings {
   return {
     mode: "arcade",
     graphics: "auto",
@@ -34,7 +34,7 @@ export function defaults(reducedMotion = false, coarse = false): Settings {
     flashing: !reducedMotion,
     hud: 1,
     contrast: false,
-    autoGas: coarse,
+    autoGas: false,
     rumble: true,
     captions: true,
     ghost: true,

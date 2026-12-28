@@ -26,15 +26,19 @@ const A = 0,
   RT = 7,
   VIEW = 8,
   MENU = 9,
+  UP = 12,
+  DOWN = 13,
   LEFT = 14,
   RIGHT = 15;
 
-export type PadAction = "confirm" | "pause" | "restart" | "camera";
+export type PadAction = "confirm" | "pause" | "restart" | "camera" | "previous" | "next";
 const presses: [number, PadAction][] = [
   [A, "confirm"],
   [MENU, "pause"],
   [VIEW, "restart"],
   [Y, "camera"],
+  [UP, "previous"],
+  [DOWN, "next"],
 ];
 
 export interface PadFrame {
@@ -49,8 +53,13 @@ export interface PadFrame {
 /** Held state is per device read, so a press is reported once however often it is polled. */
 export function padReader() {
   const held = new Set<number>();
-  let first = true;
+  let first = true,
+    swallowed = false;
   return {
+    /** The press that started the run is not also a request for nitrous. */
+    swallow() {
+      swallowed = true;
+    },
     reset() {
       held.clear();
       first = true;
@@ -69,19 +78,24 @@ export function padReader() {
         }
       }
       first = false;
+      if (!down(A)) swallowed = false;
       const pad4 = Number(down(RIGHT)) - Number(down(LEFT));
       const steer = pad4 || stick(pad.axes[0] ?? 0);
       const input = {
         throttle: pedal(RT),
         brake: pedal(LT),
         steer,
-        boost: down(A) || down(RB),
+        boost: (down(A) && !swallowed) || down(RB),
         handbrake: down(B),
       };
       return {
         input,
         rear: down(LB),
-        used: steer !== 0 || input.throttle > 0 || input.brake > 0 || pad.buttons.some((b) => b.pressed),
+        used:
+          steer !== 0 ||
+          input.throttle > 0 ||
+          input.brake > 0 ||
+          pad.buttons.some((b) => b.pressed),
         pressed,
       };
     },

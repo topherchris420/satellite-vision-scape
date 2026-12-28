@@ -134,6 +134,11 @@ export function corridor(s: number, x: number): [number, number] {
   return x < YARD.divider ? [-EDGE, YARD.divider - wedge] : [YARD.divider + wedge, right];
 }
 
+/** The road's right-hand edge, which bulges round the yard. */
+export function rightEdge(s: number): number {
+  return corridor(s, 100)[1] + HALF_WIDTH - EDGE;
+}
+
 export const inYard = (s: number, x: number) => s > YARD.start && s < YARD.end && x > YARD.divider;
 
 /** Depth of standing water under a point, 0 to 1. */

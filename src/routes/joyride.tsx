@@ -9,7 +9,7 @@ export const Route = createFileRoute("/joyride")({
       {
         name: "description",
         content:
-          "Take the white Mustang on a fictional dusk chase. Drift to earn nitrous, jump police roadblocks and beat the lockdown.",
+          "Take the white Mustang on a fictional dusk chase. Drift for nitrous, slip the patrol, jump the roadblocks and beat the lockdown.",
       },
       { property: "og:title", content: "Joyride · Pine Gap" },
       { property: "og:image", content: "/joyride.jpg" },

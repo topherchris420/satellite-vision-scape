@@ -9,17 +9,61 @@ import {
   Music,
   Pause,
   RotateCcw,
+  Settings2,
   Volume2,
   VolumeX,
   Zap,
 } from "lucide-react";
 import type { JoyrideState } from "@/game/joyride/model";
 import type { Runtime } from "@/game/joyride/runtime";
-import { LIMIT } from "@/game/joyride/simulation";
+import { CHALLENGES, type ChallengeId } from "@/game/joyride/challenges";
+import { activePad, combine, padReader, rumble, type PadAction } from "@/game/joyride/gamepad";
+import { parseGhost } from "@/game/joyride/ghost";
+import { blank, improve, parseRecord, type Best } from "@/game/joyride/records";
+import { RULES, type Mode } from "@/game/joyride/rules";
+import { defaults, restore, type Settings } from "@/game/joyride/settings";
 import { instruments } from "./instruments";
+import { JoyrideOptions } from "./JoyrideOptions";
 import "./joyride.css";
 
-const bestKey = "pine-gap.joyride.best.v1";
+// The course and the scoring changed together, so these start fresh beside the old best score.
+const settingsKey = "pine-gap.joyride.settings.v1";
+const recordKey = (mode: Mode) => "pine-gap.joyride.record.v2." + mode;
+const ghostKey = (mode: Mode) => "pine-gap.joyride.ghost.v1." + mode;
+/** Storage is optional: private browsing, a full quota or a blocked frame. */
+function read(key: string): string | null {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+function write(key: string, value: string) {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    /* the run still counts, it is just not remembered */
+  }
+}
+
+const MODES: { mode: Mode; name: string; text: string }[] = [
+  {
+    mode: "arcade",
+    name: "Arcade",
+    text: "Anti-lock brakes and stability control. Longer police warnings.",
+  },
+  {
+    mode: "expert",
+    name: "Expert",
+    text: "No assists: wheels lock, the tail steps out, wet roads bite.",
+  },
+];
+interface Outcome {
+  run: JoyrideState;
+  /** The fastest escape before this one, if there was one. */
+  previous: number;
+  fresh: ChallengeId[];
+}
 type Screen =
   | "loading"
   | "ready"
@@ -59,10 +103,24 @@ export function Joyride() {
     showFps.current = !showFps.current;
     setFpsVisible(showFps.current);
   }, []);
-  const [sound, setSound] = useState(true),
-    [music, setMusic] = useState(true);
-  const [best, setBest] = useState(0);
-  const [result, setResult] = useState<JoyrideState | null>(null);
+  const [settings, setSettings] = useState<Settings>(() => defaults());
+  const chosen = useRef(settings);
+  const [restored, setRestored] = useState(false);
+  const [options, setOptions] = useState(false);
+  const panel = useRef(false);
+  const [pad, setPad] = useState(false);
+  const menu = useRef<HTMLElement>(null);
+  const [records, setRecords] = useState<{ [K in Mode]: Best }>(() => ({
+    arcade: blank(),
+    expert: blank(),
+  }));
+  const kept = useRef(records);
+  const [outcome, setOutcome] = useState<Outcome | null>(null);
+  const result = outcome?.run ?? null;
+  const { sound, music, mode } = settings;
+  const { limit } = RULES[mode];
+  const { graphics } = settings;
+  const best = records[mode];
 
   function show(next: Screen) {
     current.current = next;
@@ -71,9 +129,26 @@ export function Joyride() {
   const play = useCallback((restart: boolean) => {
     if (!runtime.current || current.current === "error") return;
     buttons.current.clear();
-    if (restart) setResult(null);
+    if (restart) setOutcome(null);
+    panel.current = false;
+    setOptions(false);
     show("playing");
-    runtime.current.play(restart);
+    if (restart) {
+      const { mode } = chosen.current;
+      runtime.current.play(true, mode, parseGhost(read(ghostKey(mode)), mode));
+    } else runtime.current.play(false);
+  }, []);
+  const change = useCallback(<K extends keyof Settings>(key: K, value: Settings[K]) => {
+    const next = { ...chosen.current, [key]: value };
+    chosen.current = next;
+    setSettings(next);
+    write(settingsKey, JSON.stringify(next));
+    // A different graphics path is a new renderer, built by the effect below.
+    if (key !== "graphics") runtime.current?.configure(next);
+  }, []);
+  const toggleOptions = useCallback((on: boolean) => {
+    panel.current = on;
+    setOptions(on);
   }, []);
   const pause = useCallback(() => {
     if (current.current !== "playing") return;
@@ -87,31 +162,102 @@ export function Joyride() {
   }
 
   useEffect(() => {
-    let alive = true;
+    // Read storage once, before the renderer is built from it.
+    const base = defaults(matchMedia("(prefers-reduced-motion: reduce)").matches);
+    chosen.current = restore(read(settingsKey), base);
+    kept.current = {
+      arcade: parseRecord(read(recordKey("arcade"))),
+      expert: parseRecord(read(recordKey("expert"))),
+    };
+    setSettings(chosen.current);
+    setRecords(kept.current);
     enableTouch(matchMedia("(any-pointer:coarse)").matches);
-    let high = 0;
-    try {
-      high = Number(localStorage.getItem(bestKey)) || 0;
-      setBest(high);
-    } catch {
-      /* storage is optional */
-    }
+    setRestored(true);
+  }, []);
+
+  useEffect(() => {
+    if (!restored) return;
+    let alive = true;
+    show("loading");
+    setOutcome(null);
     const surface = canvas.current!;
     const held = buttons.current;
+    const reader = padReader();
+    let padInUse = false;
+    /** Buttons do the same thing whether they are read by the race loop or by the menu. */
+    function press(action: PadAction) {
+      const now = current.current;
+      if (now === "playing") {
+        if (action === "pause") pause();
+        else if (action === "restart") play(true);
+        else if (action === "camera") runtime.current?.cycle();
+        return;
+      }
+      if (action === "pause" && now === "paused") return play(false);
+      if (action === "restart" && now !== "loading") return play(true);
+      const items = [
+        ...(menu.current?.querySelectorAll<HTMLElement>("button:enabled,a,input:enabled") ?? []),
+      ];
+      const at = items.indexOf(document.activeElement as HTMLElement);
+      if (action === "previous" || action === "next") {
+        const by = action === "next" ? 1 : -1;
+        const to = at < 0 ? (by > 0 ? 0 : items.length - 1) : at + by;
+        items[(to + items.length) % items.length]?.focus();
+      } else if (action === "confirm") {
+        reader.swallow();
+        if (at >= 0) items[at].click();
+        else if (now !== "loading" && now !== "error") play(now !== "paused");
+      }
+    }
+    function poll() {
+      const device = activePad();
+      if (!device) {
+        if (padInUse) {
+          // The controller went to sleep or came unplugged. Do not drive on without it.
+          padInUse = false;
+          setPad(false);
+          reader.reset();
+          pause();
+        }
+        return null;
+      }
+      const frame = reader.read(device);
+      if (frame.used && !padInUse) {
+        padInUse = true;
+        setPad(true);
+      }
+      for (const action of frame.pressed) press(action);
+      return frame;
+    }
+    // The race loop polls once a frame. Between races a slower check is enough.
+    const idle = window.setInterval(() => {
+      if (current.current !== "playing" && !document.hidden) poll();
+    }, 50);
+
     function input() {
       const down = new Set(held.values());
-      runtime.current?.lookBack(down.has("rear"));
-      return {
-        throttle: down.has("gas") || (auto.current && !down.has("brake")),
+      const frame = poll();
+      runtime.current?.lookBack(down.has("rear") || !!frame?.rear);
+      const keys = {
+        throttle: down.has("gas"),
         brake: down.has("brake"),
         steer: Number(down.has("right")) - Number(down.has("left")),
         boost: down.has("nitro"),
         handbrake: down.has("drift"),
       };
+      const both = frame ? combine(keys, frame.input) : keys;
+      if ((auto.current || chosen.current.autoGas) && !both.brake) both.throttle = true;
+      return both;
     }
-    function present(state: JoyrideState, view: string, fps: number) {
+    function present(state: JoyrideState, view: string, fps: number, gap?: number) {
       if (!alive) return;
-      instruments(hud.current!, state, auto.current, view, showFps.current ? fps : undefined);
+      instruments(hud.current!, state, {
+        touch: auto.current,
+        view,
+        fps: showFps.current ? fps : undefined,
+        gap,
+        settings: chosen.current,
+      });
       const value =
         Math.round(state.car.speed * 3.6) +
         " km/h · " +
@@ -126,16 +272,15 @@ export function Joyride() {
         view;
       if (stats.current && stats.current.value !== value) stats.current.value = value;
       if (state.status === "running") return;
-      if (state.status === "escaped" && Math.floor(state.score) > high) {
-        high = Math.floor(state.score);
-        setBest(high);
-        try {
-          localStorage.setItem(bestKey, String(high));
-        } catch {
-          /* private browsing */
-        }
+      const before = kept.current[state.mode];
+      const { record, fresh, fastest } = improve(before, state);
+      if (state.status === "escaped") {
+        kept.current = { ...kept.current, [state.mode]: record };
+        setRecords(kept.current);
+        write(recordKey(state.mode), JSON.stringify(record));
+        if (fastest) write(ghostKey(state.mode), JSON.stringify(runtime.current!.recording()));
       }
-      setResult(state);
+      setOutcome({ run: state, previous: before.time, fresh });
       show(state.status);
     }
     function fail() {
@@ -147,12 +292,24 @@ export function Joyride() {
     void import("@/game/joyride/runtime")
       .then(async ({ createRuntime }) => {
         if (!alive) return;
-        const game = await createRuntime(surface, input, present, fail);
+        const game = await createRuntime(
+          surface,
+          {
+            input,
+            present,
+            feel(strong, weak, ms) {
+              if (padInUse && chosen.current.rumble) rumble(activePad(), strong, weak, ms);
+            },
+            failed: fail,
+          },
+          chosen.current,
+        );
         if (!alive || current.current === "error") {
           game.dispose();
           return;
         }
         runtime.current = game;
+        game.configure(chosen.current);
         show("ready");
       })
       .catch(fail);
@@ -165,6 +322,7 @@ export function Joyride() {
       const running = current.current === "playing";
       if (
         !running &&
+        !panel.current &&
         e.code === "Enter" &&
         !(e.target instanceof HTMLButtonElement || e.target instanceof HTMLAnchorElement)
       ) {
@@ -178,11 +336,13 @@ export function Joyride() {
       }
       if (e.code === "Escape" || e.code === "KeyP") {
         if (e.repeat) return;
-        if (running) pause();
+        if (panel.current) toggleOptions(false);
+        else if (running) pause();
         else if (current.current === "paused") play(false);
         return;
       }
       if (!running) return;
+      if (!e.repeat) runtime.current?.audio.wake();
       if (e.code === "KeyC" && !e.repeat) runtime.current?.cycle();
       if (actions[e.code]) {
         e.preventDefault();
@@ -198,6 +358,7 @@ export function Joyride() {
     document.addEventListener("visibilitychange", visibility);
     return () => {
       alive = false;
+      window.clearInterval(idle);
       surface.removeEventListener("webglcontextlost", fail);
       window.removeEventListener("keydown", key);
       window.removeEventListener("keyup", key);
@@ -207,7 +368,7 @@ export function Joyride() {
       runtime.current?.dispose();
       runtime.current = null;
     };
-  }, [pause, play, toggleFps]);
+  }, [pause, play, toggleFps, toggleOptions, restored, graphics]);
 
   function hold(action: Action) {
     function release(e: PointerEvent<HTMLButtonElement>) {
@@ -237,9 +398,28 @@ export function Joyride() {
         : screen === "timeout"
           ? "Lockdown"
           : "Pine Gap";
+  const drivingModes = (
+    <fieldset className="joy-modes">
+      <legend>Driving</legend>
+      {MODES.map((m) => (
+        <label key={m.mode}>
+          <input
+            type="radio"
+            name="joy-mode"
+            checked={mode === m.mode}
+            onChange={() => change("mode", m.mode)}
+          />
+          <span>
+            <b>{m.name}</b> {RULES[m.mode].limit} s<small>{m.text}</small>
+          </span>
+        </label>
+      ))}
+    </fieldset>
+  );
   return (
     <main className={"joy " + (playing ? "joy-live" : "")}>
       <canvas
+        key={graphics}
         ref={canvas}
         className="joy-surface"
         aria-label="White Mustang on a fictional Pine Gap stunt course"
@@ -281,7 +461,7 @@ export function Joyride() {
           )}
         </div>
       ) : (
-        <section className={"joy-menu " + (paused || result ? "joy-overlay" : "")}>
+        <section ref={menu} className={"joy-menu " + (paused || result ? "joy-overlay" : "")}>
           <div className="joy-nav">
             <a href="/">
               <ArrowLeft size={17} /> Pine Gap
@@ -292,14 +472,14 @@ export function Joyride() {
             <button onClick={() => enableTouch(!touch)} aria-pressed={touch}>
               Touch {touch ? "on" : "off"}
             </button>
+            <button aria-expanded={options} onClick={() => toggleOptions(!options)}>
+              <Settings2 size={16} /> Options
+            </button>
             <button
               aria-label="Music"
               title="Music"
               aria-pressed={music}
-              onClick={() => {
-                runtime.current?.audio.setMusic(!music);
-                setMusic(!music);
-              }}
+              onClick={() => change("music", !music)}
               disabled={!runtime.current}
             >
               <Music size={17} />
@@ -308,115 +488,183 @@ export function Joyride() {
               aria-label="Sound"
               title="Sound"
               aria-pressed={sound}
-              onClick={() => {
-                runtime.current?.audio.setSound(!sound);
-                setSound(!sound);
-              }}
+              onClick={() => change("sound", !sound)}
               disabled={!runtime.current}
             >
               {sound ? <Volume2 size={18} /> : <VolumeX size={18} />}
             </button>
           </div>
-          <div className="joy-content">
-            <div className="joy-kicker">
-              <i /> {result || paused ? "Pine Gap  /  Joyride" : "Fictional stunt course"}
-            </div>
-            <h1 className={result || paused ? "joy-outcome" : ""}>
-              {title}
-              {!result && !paused && <span>Joyride</span>}
-            </h1>
-            {result ? (
-              <div className="joy-summary">
-                <p>
-                  {screen === "busted"
-                    ? "They boxed you in. Use nitrous to pull away."
-                    : screen === "timeout"
-                      ? "Time ran out. Save a boost for the straights."
-                      : "You beat the lockdown. Can you top that score?"}
-                </p>
-                <div>
-                  <b>{Math.floor(result.score).toLocaleString("en-US")} pts</b>{" "}
-                  {result.elapsed.toFixed(2)} s · {result.jumps}/3 jumps
-                </div>
-                <p>
-                  Best jump {Math.round(result.bestJump)} m · Longest drift{" "}
-                  {Math.floor(result.longestDrift)} m ·{" "}
-                  {Math.floor(result.driftPoints).toLocaleString("en-US")} drift pts
-                </p>
+          {options ? (
+            <JoyrideOptions
+              settings={settings}
+              change={change}
+              running={paused}
+              close={() => toggleOptions(false)}
+            />
+          ) : (
+            <div className="joy-content">
+              <div className="joy-kicker">
+                <i /> {result || paused ? "Pine Gap  /  Joyride" : "Fictional stunt course"}
               </div>
-            ) : (
-              <>
-                <h2>Three roadblocks. {LIMIT} seconds.</h2>
-                <p>
-                  Take a hard turn at speed to slide. Countersteer to catch it. Drift to refill
-                  nitrous, then boost over the cruisers.
-                </p>
-              </>
-            )}
-            {performance && (
-              <div className="joy-fps" aria-label="Frame timing">
-                <b>{performance.fps.toFixed(1)} FPS average</b> · {performance.seconds.toFixed(1)} s
-                · {performance.frames} frames
-                <br />
-                {Math.round(performance.withinBudget * 100)}% within 20 ms · 95th percentile{" "}
-                {performance.p95 > 1000 ? ">1000" : performance.p95} ms
-                <br />
-                {performance.graphics} · Last frame {performance.width} × {performance.height}
-              </div>
-            )}
-            <div className="joy-cta">
-              {screen === "error" ? (
-                <>
-                  <button onClick={() => location.reload()}>Reload</button>
-                  <p role="alert">Couldn’t start the course. Check WebGL 2 and your connection.</p>
-                </>
+              <h1 className={result || paused ? "joy-outcome" : ""}>
+                {title}
+                {!result && !paused && <span>Joyride</span>}
+              </h1>
+              {outcome ? (
+                <Summary outcome={outcome} />
               ) : (
                 <>
-                  <button disabled={screen === "loading"} onClick={() => play(!paused)}>
-                    {screen === "loading"
-                      ? "Loading Mustang…"
-                      : paused
-                        ? "Resume"
-                        : result
-                          ? "Run it back"
-                          : "Start pursuit"}
-                    <ChevronRight />
-                  </button>
-                  {paused ? (
-                    <button className="joy-restart" onClick={() => play(true)}>
-                      <RotateCcw size={16} /> Restart
-                    </button>
-                  ) : (
-                    best > 0 && (
-                      <strong>
-                        Best escape
-                        <br />
-                        {best.toLocaleString("en-US")} pts
-                      </strong>
-                    )
-                  )}
+                  <h2>Three roadblocks. {limit} seconds.</h2>
+                  <p>
+                    Slide hard turns to refill nitrous, then boost over the cruisers. When one lines
+                    up beside you, brake or swerve.
+                  </p>
                 </>
               )}
+              {!paused && !outcome && drivingModes}
+              {performance && (
+                <div className="joy-fps" aria-label="Frame timing">
+                  <b>{performance.fps.toFixed(1)} FPS average</b> · {performance.seconds.toFixed(1)}{" "}
+                  s · {performance.frames} frames
+                  <br />
+                  {Math.round(performance.withinBudget * 100)}% within 20 ms · 95th percentile{" "}
+                  {performance.p95 > 1000 ? ">1000" : performance.p95} ms
+                  <br />
+                  {performance.graphics} · Last frame {performance.width} × {performance.height}
+                </div>
+              )}
+              <div className="joy-cta">
+                {screen === "error" ? (
+                  <>
+                    <button onClick={() => location.reload()}>Reload</button>
+                    <p role="alert">
+                      Couldn’t start the course. Check WebGL 2 and your connection.
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <button disabled={screen === "loading"} onClick={() => play(!paused)}>
+                      {screen === "loading"
+                        ? "Loading Mustang…"
+                        : paused
+                          ? "Resume"
+                          : result
+                            ? "Run it back"
+                            : "Start pursuit"}
+                      <ChevronRight />
+                    </button>
+                    {paused ? (
+                      <button className="joy-restart" onClick={() => play(true)}>
+                        <RotateCcw size={16} /> Restart
+                      </button>
+                    ) : (
+                      best.time > 0 && (
+                        <strong>
+                          Best {mode}
+                          <br />
+                          {best.time.toFixed(2)} s · {best.score.toLocaleString("en-US")} pts
+                          <br />
+                          {best.medals.length} / {CHALLENGES.length} medals
+                        </strong>
+                      )
+                    )}
+                  </>
+                )}
+              </div>
+              {outcome && (
+                <>
+                  <Medals outcome={outcome} medals={records[outcome.run.mode].medals} />
+                  {drivingModes}
+                </>
+              )}
+              {!paused && !result && <JoyrideFilmLinks />}
+              {pad ? (
+                <p className="joy-keys">
+                  <kbd>RT</kbd> gas · <kbd>LT</kbd> brake · <kbd>A</kbd> or <kbd>RB</kbd> nitro ·{" "}
+                  <kbd>B</kbd> + turn to drift
+                  <br />
+                  <kbd>Y</kbd> camera · Hold <kbd>LB</kbd> to look back · <kbd>Menu</kbd> pause ·{" "}
+                  <kbd>View</kbd> retry
+                  <br />
+                  D-pad up / down and <kbd>A</kbd> work this menu
+                </p>
+              ) : touch ? (
+                <p className="joy-keys">
+                  Auto gas is on. Hold Drift in a turn to slide. Tap the camera for chase, hood,
+                  cockpit or wide.
+                </p>
+              ) : (
+                <p className="joy-keys">
+                  <kbd>WASD</kbd> / arrows to drive · <kbd>Shift</kbd> nitro · <kbd>Space</kbd> +
+                  turn to drift
+                  <br />
+                  <kbd>C</kbd> chase / hood / cockpit / wide · Hold <kbd>V</kbd> to look back
+                  <br />
+                  <kbd>F</kbd> FPS · <kbd>Esc</kbd> pause · <kbd>R</kbd> retry
+                </p>
+              )}
             </div>
-            {!paused && !result && <JoyrideFilmLinks />}
-            {touch ? (
-              <p className="joy-keys">
-                Auto gas is on. Hold Drift in a turn to slide. Tap the camera for chase, hood,
-                cockpit or wide.
-              </p>
-            ) : (
-              <p className="joy-keys">
-                <kbd>WASD</kbd> / arrows to drive · <kbd>Shift</kbd> nitro · <kbd>Space</kbd> + turn
-                to drift
-                <br />
-                <kbd>C</kbd> chase / hood / cockpit / wide · Hold <kbd>V</kbd> to look back
-                <br />
-                <kbd>F</kbd> FPS · <kbd>Esc</kbd> pause · <kbd>R</kbd> retry
-              </p>
-            )}
-          </div>
+          )}
         </section>
       )}
     </main>
+  );
+}
+
+/** What happened, in numbers. The difference to your last best is printed, not judged. */
+function Summary({ outcome: { run, previous } }: { outcome: Outcome }) {
+  const escaped = run.status === "escaped";
+  const difference = run.elapsed - previous;
+  return (
+    <div className="joy-summary">
+      <p>
+        {run.status === "busted"
+          ? "They boxed you in. Take the open side, or use nitrous to break through."
+          : run.status === "timeout"
+            ? "Time ran out. Save a boost for the straights."
+            : "You beat the lockdown with " + (run.limit - run.elapsed).toFixed(1) + " s left."}
+      </p>
+      <div>
+        <b>{Math.floor(run.score).toLocaleString("en-US")} pts</b> {run.elapsed.toFixed(2)} s ·{" "}
+        {run.jumps}/3 jumps
+      </div>
+      <p>
+        {escaped && previous > 0 && (
+          <>
+            Previous best {previous.toFixed(2)} s, difference {difference < 0 ? "−" : "+"}
+            {Math.abs(difference).toFixed(2)} s
+            <br />
+          </>
+        )}
+        Best jump {Math.round(run.bestJump)} m · Longest drift {Math.floor(run.longestDrift)} m ·{" "}
+        {Math.floor(run.driftPoints).toLocaleString("en-US")} drift pts
+        <br />
+        Rams dodged {run.dodges} · Blocks broken {run.breaks} · Bodywork{" "}
+        {Math.round((1 - run.damage) * 100)}%
+      </p>
+    </div>
+  );
+}
+
+function Medals({ outcome: { run, fresh }, medals }: { outcome: Outcome; medals: ChallengeId[] }) {
+  return (
+    <ul className="joy-medals" aria-label="Medals">
+      {CHALLENGES.map((c) => {
+        const won = medals.includes(c.id);
+        return (
+          <li key={c.id} className={won ? "joy-won" : ""}>
+            <i aria-hidden="true">{won ? "★" : "☆"}</i>
+            <span>
+              {c.name}
+              {fresh.includes(c.id) && <em> New</em>}
+              <small>
+                {c.goal(run.mode)}
+                <span className="sr-only">{won ? ", earned" : ", not earned yet"}</span>
+              </small>
+            </span>
+          </li>
+        );
+      })}
+    </ul>
   );
 }

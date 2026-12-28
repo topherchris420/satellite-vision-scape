@@ -1,5 +1,5 @@
 import * as T from "three";
-import { HALF_WIDTH, LENGTH, heading, path } from "./course";
+import { HALF_WIDTH, LENGTH, heading, path, rightEdge } from "./course";
 
 // One direction for the visible sun, vehicle highlights and cast shadows.
 export const SUN = new T.Vector3(0.31, 0.18, -1).normalize();
@@ -130,7 +130,7 @@ export function asphalt(tile: T.Texture, detail: T.Texture, reflection: T.Textur
   for (let s = -110; s <= LENGTH + 112; s += 2) {
     const index = positions.length / 3;
     const angle = heading(s);
-    for (const x of [-HALF_WIDTH - 0.32, HALF_WIDTH + 0.32]) {
+    for (const x of [-HALF_WIDTH - 0.32, rightEdge(s) + 0.32]) {
       path(s, x, 0, v);
       positions.push(v.x, v.y, v.z);
       uv.push(x, s);
@@ -155,6 +155,8 @@ export function asphalt(tile: T.Texture, detail: T.Texture, reflection: T.Textur
       sun: new T.Uniform(SUN),
       noiseMap: new T.Uniform(tile),
       screen: new T.Uniform(new T.Vector2()),
+      // The nearest standing water: centre, then half extents.
+      pool: new T.Uniform(new T.Vector4(0, -999, 1, 1)),
     },
     vertexShader: `
      varying vec2 vRoad, roadRight; varying vec3 toEye;
@@ -185,6 +187,7 @@ export function asphalt(tile: T.Texture, detail: T.Texture, reflection: T.Textur
     fragmentShader: `
      uniform vec2 screen;
      uniform vec3 storm,haze,chassis,lamps;
+     uniform vec4 pool;
      varying vec4 reflected;
      float tail(vec2 delta, vec2 jitter) {
        vec2 p=(delta+jitter)*vec2(4.65,.88);
@@ -224,9 +227,14 @@ export function asphalt(tile: T.Texture, detail: T.Texture, reflection: T.Textur
        float shine=max(0.,dot(reflect(-sun,normal),eye));
        col+=vec3(1.,.54,.22)*pow(shine,mix(123.,16.,rough))*(1.-rough)*.7;
        float wet=clamp(.52+.33*storm.x+.43*b.r-.27*rough-.22*k.g+.22*tread,.18,1.);
+       // Standing water is flat, dark and mirror-bright, with a wavering edge.
+       vec2 shore=(p-pool.xy)/pool.zw;
+       float water=1.-smoothstep(.62,.9,dot(shore,shore)+.3*(k.r-.5));
+       wet=mix(wet,1.,water);
        float fresnel=1.-smoothstep(.03,.87,eye.y);
        col*=mix(vec3(.48,.53,.76),vec3(.18,.24,.48),storm.y)*(1.-.43*wet);
-       vec2 jitter=(n.rg-.5)*.16+(k.gb-.5)*.25+tilt*.65;
+       vec2 jitter=((n.rg-.5)*.16+(k.gb-.5)*.25+tilt*.65)*(1.-.82*water);
+       col=mix(col,mix(vec3(.13,.10,.14),vec3(.035,.06,.14),storm.y),water*.8);
        #ifdef PLANAR
          vec2 st=gl_FragCoord.xy/screen;
          vec2 off=vec2(.018,.056)*jitter;

@@ -1,4 +1,15 @@
-import { CURVES, GATES, HALF_WIDTH, LENGTH, RAMPS, curvature } from "./course";
+import {
+  CONTAINERS,
+  CURVES,
+  GATES,
+  HALF_WIDTH,
+  LENGTH,
+  RAMPS,
+  SWEEP,
+  YARD,
+  curvature,
+  rightEdge,
+} from "./course";
 import type { SceneryBatch } from "./sceneryBatch";
 
 const metal = 0x283449,
@@ -7,6 +18,7 @@ const metal = 0x283449,
   black = 0x151923;
 const amber = 0xffad21,
   white = 0xfff3cf,
+  acid = 0xc9ee3a,
   cyan = 0x28e7ff,
   coral = 0xff2847;
 
@@ -19,10 +31,22 @@ export function trackside(kit: SceneryBatch, from: number, to: number) {
   for (let s = Math.ceil(from / 4) * 4; s < to; s += 4) {
     site(s);
     const bend = curvature(s);
+    // The right-hand rail follows the fence of the works yard.
+    const right = rightEdge(s);
+    const flare = Math.atan2(rightEdge(s + 2) - rightEdge(s - 2), 4);
     for (const a of [-1, 1]) {
-      const x = a * (HALF_WIDTH + 0.28);
+      const edge = a > 0 ? right : HALF_WIDTH;
+      const x = a * (edge + 0.28);
+      if (a > 0 && flare) {
+        const span = (4.1 * (1 - x * bend)) / Math.cos(flare);
+        box(x, 0.51, 0, 0.35, 1.02, span, concrete, false, 0, -flare);
+        box(x, 1.04, 0, 0.36, 0.053, span, s % 8 === 0 ? black : amber, false, 0, -flare);
+        continue;
+      }
       // Curved sections need different inside and outside rail lengths.
       const length = 4.035 * (1 - x * bend);
+      if (s > SWEEP.start && s < SWEEP.end && s % 8 === 0)
+        box(x - a * 0.21, 0.42, 0, 0.05, 0.2, 2.2, acid, true);
       if (bend !== 0 || s < 75 || RAMPS.some((r) => s > r.s - 43 && s < r.blockade + 32)) {
         const height = bend !== 0 ? 1.02 : 0.66;
         box(x, height / 2, 0, 0.35, height, length, concrete);
@@ -36,7 +60,7 @@ export function trackside(kit: SceneryBatch, from: number, to: number) {
         box(x - a * 0.064, 0.56, 0, 0.025, 0.092, 0.27, white, true);
       }
       if (s % 28 === 0) {
-        const side = a * (HALF_WIDTH + 1.35);
+        const side = a * (edge + 1.35);
         castStrip([side, 0, 0], [side, 9.8, 0], 0.51);
         box(side, 4.9, 0, 0.15, 9.8, 0.15, metal);
         box(side, 9.6, 0, 2.2, 0.125, 0.14, metal);
@@ -52,6 +76,7 @@ export function trackside(kit: SceneryBatch, from: number, to: number) {
     if (s > LENGTH) break;
     site(s);
     for (const side of [-1, 1]) {
+      if (side > 0 && s > YARD.start - 6 && s < YARD.end + 6) continue;
       const x = side * 9.35,
         tint = side > 0 ? coral : cyan;
       box(x, 2.9, 0, 0.3, 5.8, 0.25, metal);
@@ -72,7 +97,7 @@ export function trackside(kit: SceneryBatch, from: number, to: number) {
   for (const turn of CURVES) {
     const outside = -Math.sign(turn.angle);
     for (let s = turn.start - 8; s < turn.end; s += 8) {
-      if (!inside(s)) continue;
+      if (!inside(s) || (outside > 0 && s > YARD.start && s < YARD.end + 4)) continue;
       site(s, outside * (HALF_WIDTH + 1));
       box(0, 1.7, 0, 0.22, 3.4, 0.21, silver);
       box(-outside * 0.13, 2.24, 0, 0.19, 2.54, 3.6, black);
@@ -95,6 +120,7 @@ export function trackside(kit: SceneryBatch, from: number, to: number) {
       box(0, 9.28, 0, 12.8, 0.1, 0.34, (s - start) % 12 === 0 ? coral : cyan, true);
     }
   }
+  buildYard(kit, inside);
   for (const ramp of RAMPS) if (inside(ramp.s)) buildRamp(kit, ramp);
   if (inside(LENGTH)) {
     site(LENGTH);
@@ -174,5 +200,84 @@ function buildRamp(kit: SceneryBatch, ramp: (typeof RAMPS)[number]) {
       box(side, 0.014, along, 0.21, 0.028, 3.3, coral, true);
     }
     pin(edge, height + 0.12, 0, cyan, 1.3);
+  }
+}
+
+/** The way in is signed before the bend, split by a cushion, and lit like a night shift. */
+function buildYard(kit: SceneryBatch, inside: (s: number) => boolean) {
+  const { site, box, pin, rod, contact, castStrip } = kit;
+  const { divider, half, nose, split, rejoin, start, end } = YARD;
+  const wide = half - 1;
+  // Arrow boards over the shoulder. Legible in the wet from the tunnel mouth.
+  for (const [s, x] of [
+    [start - 2, 9.1],
+    [start + 22, 13.4],
+  ]) {
+    if (!inside(s)) continue;
+    site(s, x);
+    for (const a of [-1, 1]) box(a * 1.7, 2.6, 0, 0.16, 5.2, 0.16, metal);
+    box(0, 4.5, 0, 4.3, 1.5, 0.2, black);
+    for (let i = -1; i <= 1; i++)
+      for (const dir of [-1, 1])
+        rod(
+          [i * 1.2 - 0.3, 4.5 + dir * 0.5, -0.16],
+          [i * 1.2 + 0.3, 4.5, -0.16],
+          0.1,
+          acid,
+          5,
+          1,
+          true,
+        );
+    pin(0, 4.5, -0.4, acid, 3.4);
+  }
+  for (let s = nose; s < rejoin + 10; s += 4) {
+    if (!inside(s)) continue;
+    const taper = Math.min(1, (s - nose + 2) / (split - nose), (rejoin + 11 - s) / 10);
+    site(s, divider);
+    const w = Math.max(0.3, wide * 2 * taper);
+    box(0, 0.46, 0, w, 0.92, 3.7, concrete);
+    box(0, 0.94, 0, w, 0.06, 3.7, (s / 4) % 2 ? amber : black);
+    if (s % 8 === 0)
+      for (const a of [-1, 1]) box((a * w) / 2, 0.7, 0, 0.05, 0.12, 0.5, coral, true);
+  }
+  if (inside(nose)) {
+    // Water barrels take the sting out of the point where the lanes part.
+    site(nose - 3, divider);
+    for (let i = 0; i < 3; i++) {
+      kit.post(0, -i * 1.05, 0, 1.05, 0.44, i % 2 ? white : amber, 10);
+      pin(0, 1.2, -i * 1.05, amber, 1.5);
+    }
+  }
+  for (const [i, c] of CONTAINERS.entries()) {
+    if (!inside(c.s)) continue;
+    site(c.s, c.x);
+    const color = i ? 0x8f3b2b : 0x24606b;
+    contact(0, 0, c.width * 3.2, c.length * 2.9);
+    castStrip([0, 0, 0], [0, 2.6, 0], c.width * 2.4);
+    box(0, 1.3, 0, c.width * 2, 2.6, c.length * 2, color);
+    for (let z = -2.6; z <= 2.6; z += 0.65)
+      for (const a of [-1, 1]) box(a * c.width, 1.3, z, 0.07, 2.36, 0.2, color);
+    // The face you meet first says which way to go round.
+    const way = i ? -1 : 1;
+    for (let k = -1; k <= 1; k++)
+      for (const dir of [-1, 1])
+        rod(
+          [k * 0.7 - way * 0.2, 1.5 + dir * 0.42, -c.length - 0.04],
+          [k * 0.7 + way * 0.2, 1.5, -c.length - 0.04],
+          0.07,
+          amber,
+          5,
+          1,
+          true,
+        );
+    pin(0, 1.5, -c.length - 0.3, amber, 2.2);
+  }
+  for (let s = start + 36; s < end; s += 32) {
+    if (!inside(s)) continue;
+    site(s, rightEdge(s) + 1.1);
+    box(0, 4, 0, 0.18, 8, 0.18, metal);
+    box(-0.9, 7.9, 0, 1.9, 0.2, 0.5, black);
+    box(-0.9, 7.78, 0, 1.7, 0.06, 0.4, white, true);
+    pin(-0.9, 7.7, 0, 0xffd9a0, 3.2);
   }
 }

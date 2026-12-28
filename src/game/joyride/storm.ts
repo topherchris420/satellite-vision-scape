@@ -1,5 +1,8 @@
 import * as T from "three";
 import { mulberry32 } from "@/lib/freeroam/rng";
+import { heading, path } from "./course";
+import type { JoyrideState } from "./model";
+import { flash, strikeClock } from "./presentation";
 
 /** A camera-relative volume snapped to a world-space lattice. Two vertices
  * per drop, one draw, no simulation RNG, respawn loop or per-frame upload. */
@@ -60,6 +63,71 @@ export function rainfall(lite: boolean) {
     },
     dispose() {
       lines.removeFromParent();
+      geometry.dispose();
+      material.dispose();
+    },
+  };
+}
+
+/** One forked bolt, far ahead and off to a side. Drawn only for the half second it lasts. */
+export function lightning() {
+  const rng = mulberry32(60611);
+  const vertices: number[] = [];
+  function fork(x: number, y: number, floor: number, width: number, branches: number) {
+    while (y > floor) {
+      const nx = x + (rng() - 0.5) * 30,
+        ny = Math.max(floor, y - 14 - rng() * 20);
+      vertices.push(x - width, y, 0, x + width, y, 0, nx - width, ny, 0);
+      vertices.push(x + width, y, 0, nx + width, ny, 0, nx - width, ny, 0);
+      if (branches && rng() < 0.32) fork(nx, ny, ny - 60, width * 0.5, 0);
+      x = nx;
+      y = ny;
+    }
+  }
+  fork(0, 330, 0, 1.5, 1);
+  const geometry = new T.BufferGeometry();
+  geometry.setAttribute("position", new T.Float32BufferAttribute(vertices, 3));
+  const material = new T.MeshBasicMaterial({
+    color: 0xdfe6ff,
+    fog: false,
+    transparent: true,
+    depthWrite: false,
+    side: T.DoubleSide,
+  });
+  const mesh = new T.Mesh(geometry, material);
+  mesh.visible = false;
+  mesh.frustumCulled = false;
+  const clock = strikeClock();
+  let placed = -1,
+    warm = false;
+  return {
+    mesh,
+    update(state: JoyrideState, flashing: boolean) {
+      const { index, age } = clock(state);
+      const power = flash(age);
+      mesh.visible = power > 0;
+      if (!mesh.visible) {
+        // Compile behind the menu, not at the first strike.
+        mesh.visible = !warm;
+        warm = true;
+        material.opacity = 0;
+        return 0;
+      }
+      if (placed !== index) {
+        placed = index;
+        const { s } = state.car;
+        // Square to the line of sight, on alternate sides of the road.
+        path(s, 0, 0, mesh.position);
+        const angle = heading(s) + (index % 2 ? 0.34 : -0.42);
+        mesh.position.x += Math.sin(angle) * 620;
+        mesh.position.z -= Math.cos(angle) * 620;
+        mesh.rotation.y = -angle;
+      }
+      material.opacity = flashing ? Math.min(1, power * 1.6) : 0.4 * Math.min(1, power * 2);
+      return flashing ? power : 0;
+    },
+    dispose() {
+      mesh.removeFromParent();
       geometry.dispose();
       material.dispose();
     },

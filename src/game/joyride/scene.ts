@@ -1,9 +1,10 @@
 import * as T from "three";
 import { roadFinish } from "../effects/RoadFinish";
-import { heading, LENGTH, path } from "./course";
+import { heading, LENGTH, path, PUDDLES } from "./course";
+import type { Comfort } from "./actors";
 import type { JoyrideState } from "./model";
-import { weatherAt } from "./presentation";
-import { lens, rainfall } from "./storm";
+import { conditions } from "./presentation";
+import { lens, lightning, rainfall } from "./storm";
 import { landscape } from "./landscape";
 import { primitives, sceneryBatch, sceneryMaterials } from "./sceneryBatch";
 import { asphalt, ranges, shoulders, noiseTile, SUN, sunsetSky } from "./sunset";
@@ -54,7 +55,9 @@ export function createScene(renderer: T.WebGLRenderer, lite: boolean) {
     twilight = new T.Color(0x283762);
   const rain = rainfall(lite);
   const optics = lens(lite);
-  scene.add(rain.lines);
+  const bolt = lightning();
+  const glare = new T.Color(0xb4c8ff);
+  scene.add(rain.lines, bolt.mesh);
   const materials = sceneryMaterials();
   const parts = primitives(lite);
   const chunks: { group: T.Group; bounds: T.Box3; clip: ReturnType<typeof trackVisibility>[] }[] =
@@ -116,25 +119,32 @@ export function createScene(renderer: T.WebGLRenderer, lite: boolean) {
   function render(
     camera: T.PerspectiveCamera,
     state: JoyrideState,
-    reduced: boolean,
+    { reducedMotion: reduced, flashing }: Comfort,
     submit?: (frustum: T.Frustum, origin: T.Vector3) => void,
   ) {
     if (disposed) return;
     const { car, elapsed } = state;
     const { s } = car;
-    const weather = weatherAt(elapsed);
-    const { night } = weather;
+    const weather = conditions(elapsed, s);
+    // A strike lifts the whole sky at once. With flashing off, only the far
+    // bolt shows, and the light on the road never changes.
+    const strike = bolt.update(state, flashing);
+    const night = weather.night * (1 - 0.4 * strike);
     haze.density = weather.mist;
-    haze.color.copy(sunset).lerp(twilight, Math.pow(night, 0.38));
+    haze.color.copy(sunset).lerp(twilight, Math.pow(weather.night, 0.38));
+    if (strike > 0) haze.color.lerp(glare, 0.42 * strike);
     sun.intensity = 3.85 - 3.32 * night;
     fill.intensity = 1.06 - 0.5 * night;
-    rim.intensity = 0.9 + 0.45 * night;
+    rim.intensity = 0.9 + 0.45 * night + 3.4 * strike;
     scene.environmentIntensity = 1 - 0.64 * night;
     ridges.material.color.setRGB(1 - 0.88 * night, 1 - 0.42 * night, 1 + night);
     sky.material.uniforms.weather.value.set(reduced ? 0 : elapsed, weather.rain, night);
     const asphalt = road.material.uniforms;
     asphalt.storm.value.set(weather.rain, night, haze.density);
     asphalt.haze.value.copy(haze.color);
+    // Hold the pool you are leaving until it is behind every camera.
+    const water = PUDDLES.find((p) => p.s + p.length > s - 16);
+    if (water) asphalt.pool.value.set(water.x, water.s, water.width, water.length);
     dirt.material.uniforms.haze.value.copy(haze.color);
     dirt.material.uniforms.night.value = night;
     const yaw = heading(s) + car.yaw;
@@ -188,6 +198,7 @@ export function createScene(renderer: T.WebGLRenderer, lite: boolean) {
     for (const mat of Object.values(materials)) mat.dispose();
     for (const mesh of [sky, ridges, road, dirt]) mesh.material.dispose();
     rain.dispose();
+    bolt.dispose();
     optics.dispose();
     target?.dispose();
     environment?.dispose();

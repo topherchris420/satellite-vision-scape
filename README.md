@@ -16,7 +16,7 @@
 </table>
 
 <p align="center">
-  Two cruisers on your tail. Three jumps. 82 seconds.<br />
+  Two cruisers on your tail. Three jumps. 72 seconds.<br />
   <a href="https://geotwn.vercel.app/joyride"><strong>Play Joyride</strong></a> ·
   <a href="docs/media/pine-gap-joyride-full-run.mp4?raw=true"><strong>Full run (remastered)</strong></a> · 0:57<br />
   <sub>The staged cinematic inspired this fictional course. The gameplay trailer and full run show the same scripted drive, captured frame by frame with the original HUD and game audio. Only the gameplay trailer adds camera angles.</sub>
@@ -207,13 +207,18 @@ There are two ways into **99.9% SURE**. [Open Pine Gap in a browser](https://geo
 
 ### [Joyride](https://geotwn.vercel.app/joyride)
 
-Beat the 82-second lockdown on a 2.49 km sprint through a sunset rainstorm. Watch for neon arrows in the wet road as the light fades. The chase starts at two wanted stars. Nitrous, drifting and smashing barricades draw reinforcements. Open a gap or clear a roadblock to lose heat. If the cruisers pin you at low speed, get moving before the pink bar fills.
+Beat the lockdown on a 2.49 km sprint through a sunset rainstorm: 72 seconds in Arcade, 64 in Expert. A clean run takes about a minute. The course has three acts. Slide around the domes on the **radome perimeter**, choose the road or the short cut through the fictional **maintenance yard**, then clear the longest gap as the **storm front** breaks.
 
-- **Drive** with WASD or the arrow keys. Hold **Shift** for nitrous. Hold a hard turn at speed to slide, or use **Space** while turning to break traction sooner. Countersteer to catch the slide. Drift points count toward the total and refill the tank.
+- **Drive** with WASD or the arrow keys. Hold **Shift** for nitrous. Hold a hard turn at speed to slide, or use **Space** while turning to break traction sooner. Countersteer to catch the slide. Drifting refills the tank. Rain and standing water cost grip, most of all in Expert.
+- **Read the patrol.** A cruiser flashes amber before it moves. The HUD and a warning tone say what is coming and which way is open. Brake or swerve from a ram, take the gap in a box, or break through with nitrous. A hit costs speed and bodywork, not the run. If the cruisers pin you at low speed, get moving before the pink bar fills.
 - **Jump** by lining up with each ramp at speed. Clear the cruisers and land for 2,500 points and a nitrous refill. Each second left at the finish is worth 100 points.
+- **Come back** for six medals in each driving mode and a ghost of your fastest escape, with the gap to it in seconds.
+- **Use a controller** with the standard layout: triggers for gas and brake, **A** or **RB** for nitrous, **B** to drift, **Y** for the camera, **LB** to look back, **Menu** to pause.
 - **Change the view** with **C** to cycle through chase, hood, cockpit and wide. Hold **V** to look back. Press **F** for the frame rate, **Esc** or **P** to pause, and **R** to restart. On touchscreens the Mustang accelerates automatically. Hold a steering button and Drift together to slide.
 
-The course runs its own arcade handling at 120 fixed steps per second. Impacts cost speed. Rendering adapts resolution independently of the chase and HUD. Reduced motion disables camera shake, speed blur and cloud movement, and softens the rain. Only your best escape score is saved locally. Free Roam, the historical reconstruction and Jev’s recorded race stay separate.
+**Options** covers the graphics path, sharpness, camera motion, flashing lights, HUD size and contrast, captions, auto gas and controller rumble. [How the chase works](docs/JOYRIDE.md) lists the rules, the assists and the police moves.
+
+The course runs its own arcade handling at 120 fixed steps per second. Rendering adapts resolution independently of the chase and HUD. Settings, best runs, medals and ghosts stay in this browser. Free Roam, the historical reconstruction and Jev’s recorded race stay separate.
 
 #### Checking frame rate on a laptop
 
