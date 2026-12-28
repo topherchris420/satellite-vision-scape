@@ -128,6 +128,27 @@ describe("the car stands on the road", () => {
   });
 });
 
+test("the biggest drop of dirt still fits its cell, so none has a straight edge", () => {
+  const paint = paintMaterial(MUSTANGS.white.trim, true);
+  const shader = {
+    uniforms: {},
+    vertexShader: T.ShaderLib.physical.vertexShader,
+    fragmentShader: T.ShaderLib.physical.fragmentShader,
+  };
+  paint.onBeforeCompile(shader as never, null as never);
+  const read = (find: RegExp) => Number(shader.fragmentShader.match(find)![1]);
+  const biggest = read(/float r = mix\( [\d.]+, ([\d.]+),/);
+  const margin = read(/\( 1\. - ([\d.]+) \* r \);/);
+  const wobble = read(/\( 1\. \+ ([\d.]+) \* sin/);
+  const soft = read(/max\( px \* [\d.]+, r \* ([\d.]+) \)/);
+  for (let r = 0; r <= biggest; r += biggest / 20) {
+    const furthest = (1 - margin * r) / 2 + (r * (1 + soft)) / (1 - wobble);
+    expect(1 - margin * r).toBeGreaterThanOrEqual(0);
+    expect(furthest).toBeLessThanOrEqual(0.5);
+  }
+  paint.dispose();
+});
+
 describe("the street in the paint", () => {
   test("lamps, neon and tunnels stand where the paint and the road look for them", () => {
     const { lamp, fin, rib } = STREET;

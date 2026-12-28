@@ -80,7 +80,7 @@ The springs and the lumps use methods from [Jolt Physics](https://github.com/jro
 On both paths:
 
 - **Contact with the road.** The wheels stay on the ground while the body moves on its springs, drop into holes, and hang in the air. A dark patch worked out from the car's floor and tyres lies under each vehicle.
-- **Dirt.** Spray builds up low on the body and behind each wheel, cut by rain runs. It is computed per pixel, so it stays sharp up close.
+- **Dirt.** Spray builds up low on the body and behind each wheel, cut by rain runs. It is made of round drops in three sizes, computed per pixel, so it holds up close and fades to a tint from afar.
 - **Nitrous.** The flames are shaded as gas with a bright core and shock diamonds.
 
 The lamps, signs and tunnel ribs in the paint are calculated from their positions in `STREET` (`course.ts`), which also places the real ones. No extra view of the scene is drawn for them.

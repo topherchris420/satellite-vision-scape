@@ -133,6 +133,36 @@ muDust += smoothstep( 0.6, 1.0, vRestNormal.y ) * 0.05;
 muDust = clamp( muDust * ( 0.5 + muNoise( vRest * 23.0 ) * 0.8 ), 0.0, 1.0 ) * uDust;
 `;
 
+/** A turn about two axes, as GLSL. */
+function turned(a: number, b: number): string {
+  const e = new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(a, b, 0)).elements;
+  return `mat3( ${[0, 1, 2, 4, 5, 6, 8, 9, 10].map((i) => e[i].toFixed(4)).join(", ")} )`;
+}
+
+/**
+ * One size of spatter. Each cell of a lattice holds at most one drop, placed so it
+ * never touches the cell's walls: round, whole, and one lookup to find. `px` is the
+ * width of a pixel in cells. Drops smaller than that become the tint they add up to.
+ */
+const DROPS = /* glsl */ `
+vec3 muHash3( vec3 p ) {
+  p = fract( p * vec3( .1031, .1030, .0973 ) );
+  p += dot( p, p.yxz + 33.33 );
+  return fract( ( p.xxy + p.yxx ) * p.zyx );
+}
+float muDrops( vec3 p, float amount, float px ) {
+  vec3 cell = floor( p );
+  vec3 h = muHash3( cell ), k = muHash3( cell + 71.7 );
+  // Fewer drops means smaller ones too, so none is ever cut in half.
+  float r = mix( .14, .355, h.x * h.x ) * smoothstep( h.y, h.y + .3, amount * 1.3 );
+  vec3 q = p - cell - .5 - ( k - .5 ) * ( 1. - 2.8 * r );
+  // Not quite round: it hit at an angle and ran a little.
+  float d = length( q ) * ( 1. + .13 * sin( q.y * 9. / ( r + .05 ) + k.x * 6.3 ) * k.y );
+  float soft = max( px * .8, r * .2 );
+  float drop = ( 1. - smoothstep( r - soft, r + soft, d ) ) * step( .01, r ) * ( .55 + .45 * h.z );
+  return mix( drop, amount * .075, smoothstep( .2, .5, px ) );
+}`;
+
 /**
  * What a wet road throws at a car driven hard: a film along the sills, fans of
  * grit behind each wheel, drops that thin out with height, and the runs the
@@ -145,13 +175,19 @@ float muBack = vRest.z < ${WHEEL.rearX.toFixed(3)} + .2 ? ${WHEEL.rearX.toFixed(
 float muFan = smoothstep( .1, .42, muBack ) * exp( -max( 0., muBack - .4 ) * 1.5 ) * ( 1. - smoothstep( .3, .95, vRest.y - muBack * .16 ) );
 float muRun = muNoise( vec3( vRest.x * 46., vRest.y * 2.4, vRest.z * 46. ) );
 float muPatch = muNoise( vRest * vec3( 17., 15., 9. ) + 4. );
-float muDrop = muNoise( vRest * vec3( 215., 190., 120. ) );
-// Past where a drop is smaller than a pixel it is only a tint.
-float muFine = 1. - smoothstep( 2.6, 6.4, vViewPosition.z );
 float muThrown = clamp( .55 * muUp * muUp + .75 * muFan, 0., 1. );
-float muLeast = .90 - .30 * muThrown * ( .45 + muPatch );
 float muDust = muThrown * ( .13 + .30 * muRun * muRun + .20 * muPatch );
-muDust += mix( .11 * muThrown, .62 * smoothstep( muLeast, muLeast + .07, muDrop ), muFine );
+// Drops fly back and up from the tyre, and stretch that way. Each size has its own turn, which hides the lattice.
+vec3 muFly = vec3( vRest.x, vRest.y + vRest.z * .22, vRest.z * .68 );
+float muPx = length( fwidth( vRest ) );
+// The bonnet, the roof and the glass line stay clean, and most of the paint costs nothing extra.
+if ( muThrown > .004 ) {
+  float muMany = muThrown * ( .35 + 1.1 * muPatch );
+  float muWet = muDrops( ${turned(0.5, 1.1)} * muFly * 52., muMany * .8, muPx * 52. );
+  muWet = max( muWet, muDrops( ${turned(1.3, 0.4)} * muFly * 98. + 5., muMany, muPx * 98. ) );
+  muWet = max( muWet, .8 * muDrops( ${turned(2.2, 0.8)} * muFly * 196. + 9., muMany * 1.2, muPx * 196. ) );
+  muDust += .74 * muWet;
+}
 muDust = clamp( muDust, 0., .86 ) * uDust;
 `;
 
@@ -189,7 +225,7 @@ export function paintMaterial(trim: MustangTrim, rigid = false): THREE.MeshPhysi
       .replace("#include <common>", "#include <common>\nattribute vec3 surface;\nattribute vec4 rub;\nvarying vec3 vRub;\nvarying float vPlastic;")
       .replace("#include <begin_vertex>", "#include <begin_vertex>\nvRub = rub.xyz;\nvPlastic = surface.x;");
     shader.fragmentShader = shader.fragmentShader
-      .replace("#include <common>", `#include <common>\nuniform float uDust;\n${NOISE}\n${DAMAGE_PARS}`)
+      .replace("#include <common>", `#include <common>\nuniform float uDust;\n${NOISE}\n${DROPS}\n${DAMAGE_PARS}`)
       .replace(
         "#include <map_fragment>",
         `#include <map_fragment>
