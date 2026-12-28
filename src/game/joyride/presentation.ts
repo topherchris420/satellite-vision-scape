@@ -9,6 +9,29 @@ export function weatherAt(t: number) {
   return { rain, dusk, mist: 0.0065 + 0.0058 * rain, night: 0.26 * rain + 0.74 * dusk };
 }
 
+/** The storm breaks over the last act, whatever the race clock says. */
+export function conditions(t: number, s: number) {
+  const weather = weatherAt(t);
+  const storm = Math.max(0, Math.min(1, (s - 1660) / 160));
+  return { ...weather, storm, rain: weather.rain + (1 - weather.rain) * 0.75 * storm };
+}
+
+/**
+ * Lightning by position on the course, so every run of the finale has the same
+ * strikes in the same places. `age` is the time since the strike; the flash is
+ * one bright frame group with a single echo, well under three per second.
+ */
+const STRIKES = [1705, 1842, 1996, 2074, 2214, 2368, 2452];
+export function strikeAt(s: number): number {
+  let i = -1;
+  while (i + 1 < STRIKES.length && s >= STRIKES[i + 1]) i++;
+  return i;
+}
+export function flash(age: number): number {
+  if (age < 0 || age > 0.55) return 0;
+  return age < 0.16 ? 1 - age * 3.4 : 0.46 * (1 - (age - 0.16) / 0.39);
+}
+
 /** Measure elapsed display time, never the clamped physics delta. Allow
  * headroom at 60 Hz and avoid chasing isolated frames during shader warmup. */
 export function displayBudget(ceiling: number) {
