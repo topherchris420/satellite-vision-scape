@@ -141,7 +141,8 @@ export async function createRuntime(canvas: HTMLCanvasElement, hooks: Hooks, ini
   function jolt() {
     for (; felt < state.impacts.length; felt++) {
       const { kind, force } = state.impacts[felt];
-      if (kind === "landing") hooks.feel(0.25 + 0.5 * force, 0.2, 90 + 90 * force);
+      if (kind === "landing" || kind === "rough-road")
+        hooks.feel(0.25 + 0.5 * force, 0.2, 90 + 90 * force);
       else hooks.feel(0.3 + 0.7 * force, 0.3 + 0.4 * force, 110 + 190 * force);
       buzz = state.elapsed + 0.25;
     }
@@ -237,9 +238,9 @@ export async function createRuntime(canvas: HTMLCanvasElement, hooks: Hooks, ini
       if (running) pause();
       if (restart) {
         report.clear();
-        state = newRun(mode);
+        state = newRun(mode, settings.aerialFinale);
         recorder = ghostRecorder(mode);
-        rival = best && ghostPlayer(best);
+        rival = !settings.aerialFinale && best ? ghostPlayer(best) : null;
         accumulator = boostFov = lift = felt = buzz = 0;
       }
       audio.resume();

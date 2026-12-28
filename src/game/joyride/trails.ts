@@ -176,7 +176,13 @@ function sparks(art: RaceArt, lite: boolean) {
         const fresh = impact?.t === hit;
         side = fresh ? impact!.x : state.scraping ? Math.sign(car.x) : 0;
         amount = fresh ? Math.min(1, 0.25 + impact!.force) : 0.3;
-        const s = car.s + (fresh ? (impact!.kind === "landing" ? -1.44 : 1.86 * impact!.z) : 0.6);
+        const s =
+          car.s +
+          (fresh
+            ? impact!.kind === "landing" || impact!.kind === "rough-road"
+              ? -1.44
+              : 1.86 * impact!.z
+            : 0.6);
         path(s, car.x + side * 0.25, car.y, chips.position);
         chips.rotation.y = Math.PI - heading(s);
       }

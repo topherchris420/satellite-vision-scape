@@ -194,7 +194,7 @@ export class JoyrideAudio {
   }
 
   private contact({ kind, force }: Impact): void {
-    if (kind === "landing") {
+    if (kind === "landing" || kind === "rough-road") {
       this.audio.land("asphalt", 2 + 5 * force);
       this.audio.impact(2 + 9 * force);
     } else this.audio.vehicleStrike(5 + 24 * force, MATERIAL[kind]);
