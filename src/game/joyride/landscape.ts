@@ -1,6 +1,6 @@
 import * as T from "three";
 import type { Point, SceneryBatch } from "./sceneryBatch";
-import { LENGTH } from "./course";
+import { LENGTH, YARD } from "./course";
 
 const SECTOR = LENGTH / 3;
 const { sin, cos } = Math,
@@ -246,27 +246,31 @@ export function landscape(kit: SceneryBatch, from: number, to: number, lite: boo
       if (s < from || s >= to) return null;
       return [s, i === 1 ? -x : x];
     }
+    /** Step back from the works yard. Everything else stays where it was. */
+    const beside = (s: number, x: number, reach: number) =>
+      x > 0 && s > YARD.start - 14 && s < YARD.end + 14 ? Math.max(x, 20.5 + reach) : x;
     for (const [d, a, r] of domes) {
       const at = position(d, a);
-      if (at) dome(at[0], at[1], r);
+      if (at) dome(at[0], beside(at[0], at[1], r), r);
     }
     for (const [d, a, r, yaw, elevation] of dishes) {
       const at = position(d, a);
-      if (at) dish(at[0], at[1], r, yaw, elevation);
+      if (at) dish(at[0], beside(at[0], at[1], r), r, yaw, elevation);
     }
     for (const [d, a, w, depth, h] of hangars) {
       const at = position(d, a);
-      if (at) hangar(at[0], at[1], w, depth, h);
+      if (at) hangar(at[0], beside(at[0], at[1], w / 2 + 2), w, depth, h);
     }
     for (const [d, a, h] of towers) {
       const at = position(d, a);
-      if (at) tower(at[0], at[1], h);
+      if (at) tower(at[0], beside(at[0], at[1], 3), h);
     }
   }
   for (let i = 0; i < (to - from) * (lite ? 0.25 : 0.46); i++) {
     const s = from + rand() * (to - from),
       sign = rand() > 0.5 ? -1 : 1,
       x = (12.8 + rand() ** 1.68 * 42) * sign;
+    if (x > 0 && x < 21 && s > YARD.start - 8 && s < YARD.end + 8) continue;
     if (zones.some(([z, q, w, d]) => Math.abs(z - s) < d + 1 && Math.abs(q - x) < w + 1)) continue;
     site(s, x);
     if (i % 5 === 0) {

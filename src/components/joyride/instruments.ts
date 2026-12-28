@@ -1,7 +1,19 @@
 import { Vector3 } from "three";
-import { heading, LENGTH, path, RAMPS } from "@/game/joyride/course";
+import {
+  clearanceSpeed,
+  heading,
+  LENGTH,
+  path,
+  RAMPS,
+  rightEdge,
+  SECTORS,
+  sectorAt,
+  SWEEP,
+  YARD,
+} from "@/game/joyride/course";
 import type { JoyrideState } from "@/game/joyride/model";
-import { LIMIT } from "@/game/joyride/simulation";
+import { strikeClock } from "@/game/joyride/presentation";
+import type { Settings } from "@/game/joyride/settings";
 
 const ink = "#0a0e20",
   pink = "#ff2180",
@@ -11,6 +23,7 @@ const ink = "#0a0e20",
 const tau = Math.PI * 2;
 const centre = new Vector3(),
   point = new Vector3();
+const storm = strikeClock();
 
 function radar(g: CanvasRenderingContext2D, state: JoyrideState) {
   const c = state.car;
@@ -51,6 +64,22 @@ function radar(g: CanvasRenderingContext2D, state: JoyrideState) {
     g.strokeStyle = col;
     g.stroke();
   }
+  if (Math.abs(c.s - YARD.nose) < 230) {
+    // The works yard is a second lane, so draw it as one.
+    g.beginPath();
+    for (let s = YARD.nose; s <= YARD.end; s += 6) {
+      locate(s, (YARD.divider + Math.max(YARD.divider, rightEdge(s))) / 2);
+      g.lineTo(point.x, point.z);
+    }
+    g.lineWidth = 3;
+    g.strokeStyle = "#ffcf42";
+    g.stroke();
+  }
+  const caller = state.police[state.playUnit];
+  if (caller?.active && caller.tell > 0 && Math.abs(caller.s - c.s) < 125) {
+    locate(caller.s, caller.x);
+    circle(point.x, point.z, 7, white);
+  }
   for (const p of [...RAMPS, ...state.police, ...state.roadblocks]) {
     if (Math.abs(p.s - c.s) > 125) continue;
     const ramp = "blockade" in p;
@@ -72,46 +101,97 @@ function radar(g: CanvasRenderingContext2D, state: JoyrideState) {
   g.fill();
 }
 
-function prompt(r: JoyrideState): [string, string] {
+type Message = [text: string, color: string, detail?: string];
+const amber = "#ffcf42";
+const word = (side: number) => (side < 0 ? "LEFT" : "RIGHT");
+
+/** The move being signalled now, and which way it comes from or leaves open. */
+export function threat(r: JoyrideState) {
+  const unit = r.police[r.playUnit];
+  if (r.play === "none" || !unit?.active || unit.tell <= 0.05 || unit.lunge < 0) return null;
+  const from = Math.sign(unit.x - r.car.x) || 1;
+  return { play: r.play, tell: unit.tell, from, open: r.play === "ram" ? -from : r.boxOpen };
+}
+
+export function prompt(r: JoyrideState): Message {
   const recent = (t: number, d: number) => t >= 0 && r.elapsed - t < d;
+  const { s, x, speed } = r.car;
   if (r.capture > 0.05) {
-    if (Math.abs(r.car.x) > 6) return [r.car.x < 0 ? "STEER RIGHT" : "STEER LEFT", pink];
+    if (Math.abs(x) > 6 && s < YARD.start) return ["STEER " + word(-x), pink];
     return ["FLOOR IT!", pink];
   }
   if (recent(r.lastCrash, 0.78)) return ["IMPACT", pink];
   if (r.airtime > 0) return ["AIR TIME   " + r.airtime.toFixed(2) + " s", acid];
+  const danger = threat(r);
+  if (danger?.play === "ram")
+    return ["RAM FROM " + word(danger.from), pink, "Brake or swerve " + word(danger.open)];
+  if (danger?.play === "box")
+    return ["BOXED IN", pink, "Gap " + word(danger.open) + ", or nitro through"];
+  if (danger) return ["CUTTING ACROSS", pink, "Go " + word(danger.open)];
   if (recent(r.lastClear, 1.65)) return ["CLEARED   +2,500", acid];
-  if (recent(r.lastSmash, 0.58)) return ["SMASH   +500", "#ffcf42"];
+  if (recent(r.lastSweep, 1.5)) return ["DOME SWEEP   +1,500", acid];
+  if (recent(r.lastYard, 1.5)) return ["YARD CUT   +1,500", acid];
+  if (recent(r.lastBreak, 1)) return ["BLOCK BROKEN   +600", acid];
+  if (recent(r.lastDodge, 1)) return ["DODGED   +400", acid];
+  if (recent(r.lastThread, 1.2)) return ["THREADED   +750", acid];
+  if (recent(r.lastSmash, 0.58)) return ["SMASH   +500", amber];
+  if (r.lastSweep < 0 && s > SWEEP.start && s < SWEEP.end)
+    return [
+      "SLIDE   " + Math.floor(r.sweep) + " / " + SWEEP.target + " M",
+      r.sweep ? acid : cyan,
+      r.sweep ? undefined : "Hold a hard turn",
+    ];
   if (r.drifting || (r.combo > 0 && recent(r.lastDrift, 0.32)))
     return ["DRIFT   " + Math.floor(r.driftMeters) + " M   ×" + r.combo, acid];
-  const ramp = RAMPS.find((p) => p.s > r.car.s && p.s - r.car.s < 160);
+  const ramp = RAMPS.find((p) => p.s > s && p.s - s < 160);
   if (ramp) {
-    const line = ramp.x - r.car.x;
+    const line = ramp.x - x;
     const hint =
       Math.abs(line) < ramp.width * 0.36
-        ? r.car.speed < 35
+        ? speed < clearanceSpeed(ramp) + 1
           ? "BOOST"
           : "JUMP"
-        : line > 0
-          ? "MOVE RIGHT"
-          : "MOVE LEFT";
-    return [hint + "    " + Math.ceil(ramp.s - r.car.s) + " M", cyan];
+        : "MOVE " + word(line);
+    return [hint + "    " + Math.ceil(ramp.s - s) + " M", cyan];
   }
-  if (LENGTH - r.car.s < 240) return ["FINISH   " + Math.ceil(LENGTH - r.car.s) + " M", acid];
-  if (r.boosting) return ["NITRO", cyan];
+  if (s > YARD.start - 45 && s < YARD.nose - 6)
+    return ["YARD CUT   " + Math.ceil(YARD.nose - s) + " M", amber, "Keep right for the short way"];
+  if (LENGTH - s < 240) return ["FINISH   " + Math.ceil(LENGTH - s) + " M", acid];
   if (recent(r.lastTag, 0.65)) return ["SIDESWIPE", pink];
+  const sector = sectorAt(s);
+  if (sector && s - SECTORS[sector].from < 105)
+    return [SECTORS[sector].name.toUpperCase(), white, "Act " + (sector + 1) + " of 3"];
+  if (r.boosting) return ["NITRO", cyan];
   if (r.stars === 0) return ["LOST THE TAIL", acid];
   if (r.elapsed < 3) return ["LOSE THE TAIL", acid];
   return ["", white];
+}
+
+/** What the tyres are doing, in a word, when it is not simply gripping. */
+function surface(r: JoyrideState): [string, string] | null {
+  if (r.airtime > 0) return null;
+  if (r.lock > 0.35) return ["LOCKED", pink];
+  if (r.water > 0.15) return ["WATER", cyan];
+  if (r.yard === "in") return ["LOOSE", amber];
+  if (r.drifting) return ["SLIDE", acid];
+  return null;
+}
+
+export interface Readout {
+  /** On-screen pedals are showing, so the instruments sit above them. */
+  touch: boolean;
+  view: string;
+  fps?: number;
+  /** Seconds behind (positive) or ahead of the best run here. */
+  gap?: number;
+  settings: Pick<Settings, "hud" | "contrast" | "captions">;
 }
 
 /** Native pixel HUD independent of the adaptive 3D drawing buffer. */
 export function instruments(
   canvas: HTMLCanvasElement,
   r: JoyrideState,
-  touch: boolean,
-  view = "Chase",
-  fps?: number,
+  { touch, view, fps, gap, settings }: Readout,
 ) {
   const g = canvas.getContext("2d");
   if (!g) return;
@@ -126,8 +206,14 @@ export function instruments(
   g.clearRect(0, 0, w, h);
   const small = w < 680,
     short = h < 500;
-  const size = Math.min(1.35, Math.max(0.68, Math.min(w / 1060, h / 680)));
   const margin = small ? 13 : short ? 18 : 32;
+  // A larger HUD stops growing where its two halves would meet.
+  const size = Math.min(
+    settings.hud * Math.min(1.35, Math.max(0.68, Math.min(w / 1060, h / 680))),
+    (w - margin * 2) / 372,
+    h / 400,
+  );
+  const solid = "#07091ef2";
   const top = short ? 12 : small ? 18 : 28;
   const text = (
     value: string,
@@ -153,7 +239,11 @@ export function instruments(
   g.save();
   g.translate(margin, top);
   g.scale(size, size);
-  const t = Math.ceil(Math.max(0, LIMIT - r.elapsed) * 10);
+  if (settings.contrast) {
+    g.fillStyle = solid;
+    g.fillRect(-10, -10, 184, gap !== undefined || fps !== undefined ? 132 : 110);
+  }
+  const t = Math.ceil(Math.max(0, r.limit - r.elapsed) * 10);
   const clock =
     Math.floor(t / 600) + ":" + String(Math.floor(t / 10) % 60).padStart(2, "0") + "." + (t % 10);
   text(clock, 0, 30, 39, t <= 120 ? pink : white, "left");
@@ -164,11 +254,39 @@ export function instruments(
   g.fillRect(0, 38, (164 * r.car.s) / LENGTH, 5);
   text("JUMPS   " + r.jumps + " / 3", 0, 65, 18, white, "left");
   text(view.toUpperCase(), 164, 65, 18, cyan, "right");
-  if (fps !== undefined) text((fps ? fps.toFixed(1) : "···") + " FPS", 0, 87, 17, cyan, "left");
+  // Bodywork empties as the car takes hits. Notches keep it readable without the colour.
+  const body = 1 - r.damage;
+  for (let i = 0; i < 10; i++) {
+    g.fillStyle = i < body * 10 - 0.05 ? (body < 0.45 ? pink : white) : "#ffffff3d";
+    g.fillRect(62 + i * 10.3, 77, 8, 7);
+  }
+  text("BODY", 0, 86, 18, white, "left");
+  if (gap !== undefined)
+    text(
+      "BEST RUN  " + (gap < 0 ? "−" : "+") + Math.abs(gap).toFixed(2) + " s",
+      0,
+      108,
+      18,
+      cyan,
+      "left",
+    );
+  if (fps !== undefined)
+    text(
+      (fps ? fps.toFixed(1) : "···") + " FPS",
+      gap === undefined ? 0 : 164,
+      gap === undefined ? 108 : 128,
+      17,
+      cyan,
+      gap === undefined ? "left" : "right",
+    );
   g.restore();
   g.save();
   g.translate(w - margin, top);
   g.scale(size, size);
+  if (settings.contrast) {
+    g.fillStyle = solid;
+    g.fillRect(-166, -10, 176, 96);
+  }
   for (let j = 0; j < 5; j++) {
     g.beginPath();
     for (let i = 0; i < 10; i++) {
@@ -187,30 +305,78 @@ export function instruments(
   text("DRIFT  " + Math.floor(r.driftPoints).toLocaleString("en-US"), 0, 75, 18, acid, "right");
   g.restore();
 
-  const [msg, col] = prompt(r);
+  const danger = threat(r);
+  if (danger) {
+    // Colour, shape and side all say the same thing: solid wedges come at you, open arrows lead out.
+    const reach = Math.min(230 * size, w * 0.37);
+    const wedge = (side: number, way: number, color: string, filled: boolean) => {
+      g.save();
+      g.translate(w / 2 + side * reach, h * 0.52);
+      g.scale(size, size);
+      for (let i = 0; i < 3; i++) {
+        const on = danger.tell * 3 > (way === side ? i : 2 - i);
+        const at = (i - 1) * 20;
+        g.beginPath();
+        g.moveTo(at - way * 8, -24);
+        g.lineTo(at + way * 9, 0);
+        g.lineTo(at - way * 8, 24);
+        if (filled) g.closePath();
+        g.lineJoin = "round";
+        g.lineWidth = filled ? 3 : 7;
+        g.strokeStyle = filled ? ink : on ? color : color + "55";
+        if (!filled && settings.contrast) {
+          g.save();
+          g.lineWidth = 12;
+          g.strokeStyle = ink;
+          g.stroke();
+          g.restore();
+        }
+        if (filled) {
+          g.fillStyle = on ? color : color + "44";
+          g.fill();
+        }
+        g.stroke();
+      }
+      g.restore();
+    };
+    if (danger.play !== "box") wedge(danger.from, -danger.from, pink, true);
+    wedge(danger.open, danger.open, acid, false);
+  }
+
+  const [msg, col, detail] = prompt(r);
   if (msg) {
     g.save();
     g.translate(
       w / 2,
-      top + (small || (touch && w >= 561) ? (w < 420 ? 122 : 105) : short ? 60 : 40) * size,
+      top + (small || (touch && w >= 561) ? (w < 420 ? 145 : 128) : short ? 60 : 40) * size,
     );
     g.scale(size, size);
+    g.font = "30px JoyRace, sans-serif";
+    let half = Math.max(119, g.measureText(msg).width / 2 + 22);
+    if (detail) {
+      g.font = "19px JoyRace, sans-serif";
+      half = Math.max(half, g.measureText(detail).width / 2 + 22);
+    }
+    const tall = detail ? 70 : 47;
     g.transform(1, 0, -0.2, 1, 0, 0);
-    g.fillStyle = "#08091ee8";
-    g.fillRect(-119, -25, 238, 47);
+    g.fillStyle = settings.contrast ? "#07091e" : "#08091ee8";
+    g.fillRect(-half, -25, half * 2, tall);
     g.fillStyle = col;
-    g.fillRect(-120, -25, 5, 47);
+    g.fillRect(-half - 1, -25, 5, tall);
     if (r.capture > 0) {
       g.fillStyle = pink;
-      g.fillRect(-119, 22, 238 * r.capture, 5);
+      g.fillRect(-half, tall - 25, half * 2 * r.capture, 5);
     }
     g.transform(1, 0, 0.2, 1, 0, 0);
     text(msg, 0, 10, 30, col);
+    if (detail) text(detail, 0, 34, 19);
     g.restore();
   }
 
   const bottom = touch ? (short ? 80 : 112) : 20;
-  const dial = touch && short ? 0.49 : size;
+  // On a narrow phone the pause and camera buttons sit between the two dials.
+  const dial =
+    touch && short ? 0.49 : touch && w <= 560 ? Math.min(size, (w / 2 - 66 - margin) / 150) : size;
   g.save();
   g.translate(margin + 66 * dial, h - bottom - 66 * dial);
   g.scale(dial, dial);
@@ -222,8 +388,10 @@ export function instruments(
   const speed = Math.round(r.car.speed * 3.6);
   g.beginPath();
   g.arc(0, 0, 74, 0, tau);
-  g.fillStyle = "#0a0e2099";
+  g.fillStyle = settings.contrast ? solid : "#0a0e2099";
   g.fill();
+  const tyres = surface(r);
+  if (tyres) text(tyres[0], 0, -40, 17, tyres[1]);
   for (let i = 0; i < 47; i++) {
     g.save();
     g.rotate((i / 46 - 0.5) * 4.55);
@@ -239,12 +407,16 @@ export function instruments(
   }
   text("NITRO", 0, 70, 16, cyan);
   g.restore();
-  const caption =
-    r.elapsed < 2.2
+  const { age } = storm(r);
+  const caption = !settings.captions
+    ? ""
+    : r.elapsed < 2.2
       ? "Dispatch, the white Mustang’s back."
       : r.jumps === 1 && r.elapsed - r.lastClear < 1.86
         ? "Did he just jump us?"
-        : "";
+        : age > 0.3 && age < 1.7
+          ? "[Thunder]"
+          : "";
   if (caption) {
     const fs = Math.min(22, Math.max(15, 20 * size)),
       y = h - bottom - (small && !short ? 118 : touch ? 16 : Math.max(61, h * 0.03 + 42));

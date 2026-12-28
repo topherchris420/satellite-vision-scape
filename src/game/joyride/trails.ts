@@ -24,6 +24,29 @@ export function createTrails(art: RaceArt, lite: boolean) {
   let lastTime = -1,
     laying = false;
   let rng = mulberry32(71418);
+  let vent = 0;
+
+  /** A tired radiator. The first sign that the bodywork is most of the way gone. */
+  function steam(state: JoyrideState, dt: number, reducedMotion: boolean) {
+    const { car, damage, elapsed } = state;
+    if (damage < 0.55 || elapsed < vent) return;
+    vent = elapsed + (lite ? 0.12 : 0.07);
+    const angle = heading(car.s) + car.yaw;
+    path(car.s, car.x, car.y + 0.95, at);
+    const reach = 1.55 + car.speed * dt;
+    smoke.setTint(0xd8dfe8);
+    smoke.emit(
+      at.x + Math.sin(angle) * reach,
+      at.y,
+      at.z - Math.cos(angle) * reach,
+      Math.sin(angle) * car.speed * 0.72,
+      1.5,
+      -Math.cos(angle) * car.speed * 0.72,
+      0.28 + 0.3 * damage,
+      0.55,
+      (reducedMotion ? 0.05 : 0.13) * damage,
+    );
+  }
 
   return (state: JoyrideState, dt: number, reducedMotion: boolean) => {
     const { elapsed, car, braking, drifting } = state;
@@ -32,25 +55,29 @@ export function createTrails(art: RaceArt, lite: boolean) {
       smoke.clear();
       bursts.reset();
       laying = false;
+      vent = 0;
       rng = mulberry32(71418);
     }
     const moved = elapsed > lastTime && dt > 0;
     lastTime = elapsed;
     if (moved) {
+      steam(state, dt, reducedMotion);
       const landed = state.lastLanding >= 0 && elapsed - state.lastLanding < 0.35;
       const ground = groundHeight(car.s, car.x);
       const slip =
         car.y - ground < 0.12 &&
         car.speed > 4 &&
-        (drifting || (braking && car.speed > 16) || landed);
+        (drifting || (braking && car.speed > 16) || landed || state.lock > 0.4);
+      // Standing water goes up in sheets from under the arches.
+      const spray = state.water > 0.12 && car.speed > 9;
       // Loose material at the lane edge lifts even without a skid.
       const dusty = Math.abs(car.x) > 5.65 && car.speed > 12 && car.y - ground < 0.12;
-      if (slip || (dusty && !reducedMotion)) {
+      if (slip || spray || (dusty && !reducedMotion)) {
         const angle = heading(car.s) + car.yaw;
         const c = Math.cos(angle),
           s = Math.sin(angle);
         path(car.s, car.x, ground, up);
-        smoke.setTint(landed || dusty ? 0xffbb78 : 0xffe6cf);
+        smoke.setTint(spray ? 0xbfdcff : landed || dusty ? 0xffbb78 : 0xffe6cf);
         for (const wheel of wheels) {
           const x = wheel.side * WHEEL.track;
           at.set(up.x + c * x + s * WHEEL.rearX, ground, up.z + s * x - c * WHEEL.rearX);
@@ -86,17 +113,18 @@ export function createTrails(art: RaceArt, lite: boolean) {
           }
           a.set(ax, ground, az);
           b.set(bx, ground, bz);
-          const spread = (rng() - 0.5) * 3.6;
+          const spread = spray ? wheel.side * (3 + 3 * rng()) : (rng() - 0.5) * 3.6;
           smoke.emit(
             at.x,
             ground + 0.23,
             at.z,
             s * 5 + c * spread,
-            1.25 + rng(),
+            (spray ? 3.4 : 1.25) + rng(),
             -c * 5 + s * spread,
             0.62 + rng() * 0.48,
             0.83,
-            Math.min(slip ? 0.37 : 0.15, dt * (slip ? 12 : 5)) * (reducedMotion ? 0.33 : 1),
+            Math.min(spray ? 0.5 : slip ? 0.37 : 0.15, dt * (spray ? 20 : slip ? 12 : 5)) *
+              (reducedMotion ? 0.33 : 1),
           );
         }
       }
@@ -127,30 +155,42 @@ function sparks(art: RaceArt, lite: boolean) {
     chips.setColorAt(i, new THREE.Color(i % 3 ? 0xffad27 : 0xfff5c4));
     return { x: (rng() - 0.5) * 20, y: 2 + rng() * 5, z: rng() * 13 + 3, delay: rng() * 0.074 };
   });
-  let start = -1;
+  let start = -1,
+    side = 0,
+    amount = 1;
   return {
     reset() {
       start = -1;
     },
     update(state: JoyrideState, reducedMotion: boolean) {
-      const { car, lastImpact, lastLanding, elapsed } = state;
-      const hit = Math.max(lastImpact, lastLanding);
+      const { car, elapsed, impacts } = state;
+      const impact = impacts.at(-1);
+      let hit = impact?.t ?? -1;
+      // A rail keeps throwing them for as long as you lean on it.
+      if (state.scraping && elapsed - Math.max(start, hit) > 0.16) hit = elapsed;
+      else hit = Math.max(hit, start);
       chips.visible = hit >= 0 && elapsed - hit < 0.72 && !reducedMotion;
       if (!chips.visible) return;
       if (start !== hit) {
         start = hit;
-        const s = car.s + (hit === lastLanding ? -1.44 : 1.86);
-        path(s, car.x, car.y, chips.position);
+        const fresh = impact?.t === hit;
+        side = fresh ? impact!.x : state.scraping ? Math.sign(car.x) : 0;
+        amount = fresh ? Math.min(1, 0.25 + impact!.force) : 0.3;
+        const s = car.s + (fresh ? (impact!.kind === "landing" ? -1.44 : 1.86 * impact!.z) : 0.6);
+        path(s, car.x + side * 0.25, car.y, chips.position);
         chips.rotation.y = Math.PI - heading(s);
       }
       let n = 0;
-      for (const ray of rays) {
+      for (const [i, ray] of rays.entries()) {
+        if (i > count * amount) break;
         const t = elapsed - start - ray.delay;
         if (t < 0 || t > 0.65) continue;
         const y = 0.16 + t * ray.y - 5.9 * t * t;
         if (y < 0) continue;
-        chip.position.set(Math.sign(ray.x) * 0.69 + t * ray.x, y, t * ray.z);
-        chip.rotation.set(-Math.atan2(ray.y - 11.8 * t, ray.z), Math.atan2(ray.x, ray.z), 0, "YXZ");
+        // Off the side that touched. The driver's right is -X here.
+        const x = side ? -Math.sign(side) * Math.abs(ray.x) * 0.35 : ray.x;
+        chip.position.set(Math.sign(x) * 0.69 + t * x, y, t * ray.z);
+        chip.rotation.set(-Math.atan2(ray.y - 11.8 * t, ray.z), Math.atan2(x, ray.z), 0, "YXZ");
         chip.scale.setScalar(1 - 0.9 * t);
         chip.updateMatrix();
         chips.setMatrixAt(n++, chip.matrix);

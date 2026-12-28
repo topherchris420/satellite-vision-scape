@@ -1,0 +1,77 @@
+import type { Mode } from "./rules";
+
+export const GRAPHICS = ["auto", "light", "full"] as const;
+export const MOTION = ["full", "reduced"] as const;
+
+export interface Settings {
+  mode: Mode;
+  /** Auto picks from the device. Light drops the mirror pass and thins the rain. */
+  graphics: (typeof GRAPHICS)[number];
+  /** Ceiling on the 3D resolution, as a share of the usual one. */
+  resolution: 1 | 0.75 | 0.5;
+  /** Camera shake, lean, field-of-view kicks, speed blur and moving cloud. */
+  motion: (typeof MOTION)[number];
+  /** Strobing light bars and lightning, or a steady glow. */
+  flashing: boolean;
+  hud: 1 | 1.2 | 1.4;
+  /** Solid panels behind the instruments and stronger warning marks. */
+  contrast: boolean;
+  autoGas: boolean;
+  rumble: boolean;
+  captions: boolean;
+  ghost: boolean;
+  sound: boolean;
+  music: boolean;
+}
+
+/** A first visit follows the system's own preferences. */
+export function defaults(reducedMotion = false): Settings {
+  return {
+    mode: "arcade",
+    graphics: "auto",
+    resolution: 1,
+    motion: reducedMotion ? "reduced" : "full",
+    flashing: !reducedMotion,
+    hud: 1,
+    contrast: false,
+    autoGas: false,
+    rumble: true,
+    captions: true,
+    ghost: true,
+    sound: true,
+    music: true,
+  };
+}
+
+const allowed: { [K in keyof Settings]: readonly Settings[K][] } = {
+  mode: ["arcade", "expert"],
+  graphics: GRAPHICS,
+  resolution: [1, 0.75, 0.5],
+  motion: MOTION,
+  flashing: [true, false],
+  hud: [1, 1.2, 1.4],
+  contrast: [true, false],
+  autoGas: [true, false],
+  rumble: [true, false],
+  captions: [true, false],
+  ghost: [true, false],
+  sound: [true, false],
+  music: [true, false],
+};
+
+/** Keep each saved choice that still exists. Ignore the rest, one by one. */
+export function restore(raw: string | null, base: Settings): Settings {
+  const result = { ...base };
+  try {
+    const saved: unknown = JSON.parse(raw ?? "null");
+    if (!saved || typeof saved !== "object") return result;
+    for (const key of Object.keys(allowed) as (keyof Settings)[]) {
+      const value = (saved as Record<string, unknown>)[key];
+      if ((allowed[key] as readonly unknown[]).includes(value))
+        Object.assign(result, { [key]: value });
+    }
+  } catch {
+    /* a damaged entry is the same as none */
+  }
+  return result;
+}

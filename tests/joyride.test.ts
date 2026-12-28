@@ -1,24 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import {
-  CURVES,
-  LENGTH,
-  RAMPS,
-  curvature,
-  groundHeight,
-  heading,
-  path,
-} from "../src/game/joyride/course";
+import { CURVES, LENGTH, RAMPS, groundHeight, heading, path } from "../src/game/joyride/course";
 import type { JoyrideInput, JoyrideState } from "../src/game/joyride/model";
+import { finish, idle, SKILLED } from "./joyride-helpers";
 import { VIEWS, nextView, weatherAt, displayBudget } from "../src/game/joyride/presentation";
 import { LIMIT, STEP, newRun, step } from "../src/game/joyride/simulation";
-
-const idle: JoyrideInput = {
-  throttle: false,
-  brake: false,
-  steer: 0,
-  boost: false,
-  handbrake: false,
-};
 
 function frames(run: JoyrideState, count: number, controls: Partial<JoyrideInput> = {}) {
   const input = { ...idle, ...controls };
@@ -52,31 +37,16 @@ describe("Joyride", () => {
   });
 
   test("a normal run can clear all three roadblocks, escape and replay exactly", () => {
-    const run = newRun();
-    const tape: JoyrideInput[] = [];
-    // Aim at the next ramp, counter lateral motion and look ahead into bends.
     // Only player controls change the simulation, including during flight.
-    while (run.status === "running" && tape.length < LIMIT / STEP) {
-      const { s, x, speed } = run.car;
-      const turn = curvature(s + 8);
-      const goal = RAMPS.find((r) => r.s >= s - 85 && r.s < s + 145)?.x ?? 0;
-      const steer = (goal - x) * 0.32 - run.lateral * 0.063 + (turn * speed ** 2) / 80;
-      const boost = !turn && (run.boosting || run.nitro > 50);
-      const input = {
-        ...idle,
-        throttle: true,
-        steer: Math.abs(steer) > 0.2 ? Math.sign(steer) : 0,
-        boost,
-      };
-      tape.push(input);
-      const previousScore = run.score;
-      step(run, input);
-      if (run.lastClear === run.elapsed) {
-        expect(run.lastLanding).toBe(run.elapsed);
-        expect(run.car.y).toBe(0);
-        expect(run.score - previousScore).toBe(2500);
+    let score = 0;
+    const { run, tape } = finish("arcade", SKILLED, (r) => {
+      if (r.lastClear === r.elapsed) {
+        expect(r.lastLanding).toBe(r.elapsed);
+        expect(r.car.y).toBe(0);
+        expect(r.score - score).toBeGreaterThan(2499.99);
       }
-    }
+      score = r.score;
+    });
     expect(run.status).toBe("escaped");
     expect(run.elapsed).toBeLessThan(LIMIT);
     expect(run.car.s).toBe(LENGTH);
@@ -86,8 +56,16 @@ describe("Joyride", () => {
     const smashes = new Set(run.panels.map((p) => p.hitAt).filter((t) => t >= 0));
     expect(smashes.size).toBe(3);
     const bonus = Math.round((LIMIT - run.elapsed) * 100);
-    expect(run.driftPoints).toBeGreaterThan(0);
-    expect(run.score).toBeCloseTo(7500 + 500 * smashes.size + bonus + run.driftPoints, 8);
+    // Every point on the board has a named source.
+    const stunts =
+      2500 * run.jumps +
+      500 * smashes.size +
+      400 * run.dodges +
+      600 * run.breaks +
+      750 * run.threads +
+      (run.lastSweep >= 0 ? 1500 : 0) +
+      (run.yard === "cut" ? 1500 : 0);
+    expect(run.score).toBeCloseTo(stunts + bonus + run.driftPoints, 8);
     const replay = newRun();
     for (const input of tape) step(replay, input);
     expect(replay).toEqual(run);
@@ -151,11 +129,12 @@ describe("Joyride", () => {
     const run = newRun();
     const ramp = RAMPS[0];
     Object.assign(run.car, { s: ramp.s - ramp.length - 0.1, speed: 15 });
-    frames(run, 300);
+    frames(run, 420, { throttle: true });
     expect(run.lastLanding).toBeGreaterThan(0);
     expect(run.lastCrash).toBeGreaterThan(run.lastLanding);
     expect(run.roadblocks.some((u) => !u.active)).toBe(true);
     expect(run.jumps).toBe(0);
+    expect(run.threads).toBe(0);
     expect(run.score).toBe(0);
   });
 

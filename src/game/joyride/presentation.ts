@@ -1,3 +1,5 @@
+import type { JoyrideState } from "./model";
+
 /** All visual timing follows the race clock. Weather cannot change a replay. */
 export const VIEWS = ["Chase", "Hood", "Cockpit", "Wide"] as const;
 export const nextView = (index: number) => (index + 1) % VIEWS.length;
@@ -9,9 +11,50 @@ export function weatherAt(t: number) {
   return { rain, dusk, mist: 0.0065 + 0.0058 * rain, night: 0.26 * rain + 0.74 * dusk };
 }
 
+/** The storm breaks over the last act, whatever the race clock says. */
+export function conditions(t: number, s: number) {
+  const weather = weatherAt(t);
+  const storm = Math.max(0, Math.min(1, (s - 1660) / 160));
+  return { ...weather, storm, rain: weather.rain + (1 - weather.rain) * 0.75 * storm };
+}
+
+/**
+ * Lightning by position on the course, so every run of the finale has the same
+ * strikes in the same places. `age` is the time since the strike; the flash is
+ * one bright frame group with a single echo, well under three per second.
+ */
+const STRIKES = [1705, 1842, 1996, 2074, 2214, 2368, 2452];
+export function strikeAt(s: number): number {
+  let i = -1;
+  while (i + 1 < STRIKES.length && s >= STRIKES[i + 1]) i++;
+  return i;
+}
+export function flash(age: number): number {
+  if (age < 0 || age > 0.55) return 0;
+  return age < 0.16 ? 1 - age * 3.4 : 0.46 * (1 - (age - 0.16) / 0.39);
+}
+
+/** Seconds since the last strike the car drove under. Each listener keeps its own. */
+export function strikeClock() {
+  let index = -1,
+    at = -9,
+    last = -1;
+  return (state: JoyrideState) => {
+    if (state.elapsed < last) index = -1;
+    last = state.elapsed;
+    const next = strikeAt(state.car.s);
+    if (next !== index) {
+      index = next;
+      at = next < 0 ? -9 : state.elapsed;
+    }
+    return { index, age: index < 0 ? Infinity : state.elapsed - at };
+  };
+}
+
 /** Measure elapsed display time, never the clamped physics delta. Allow
  * headroom at 60 Hz and avoid chasing isolated frames during shader warmup. */
 export function displayBudget(ceiling: number) {
+  const floor = 185000;
   let pixels = ceiling,
     fps = 0,
     frames = 0,
@@ -22,6 +65,11 @@ export function displayBudget(ceiling: number) {
   }
   return {
     reset,
+    /** The player's own ceiling. A lower one applies at once, a higher one is earned back. */
+    limit(next: number) {
+      pixels = pixels === ceiling ? next : Math.min(pixels, next);
+      ceiling = next;
+    },
     get fps() {
       return fps;
     },
@@ -35,7 +83,8 @@ export function displayBudget(ceiling: number) {
       if (seconds < 0.8) return;
       fps = frames / seconds;
       fast = fps > 57 ? fast + 1 : 0;
-      if (fps < 52) pixels = Math.max(185000, Math.floor(pixels * Math.max(0.68, fps / 58)));
+      if (fps < 52)
+        pixels = Math.max(Math.min(floor, ceiling), Math.floor(pixels * Math.max(0.68, fps / 58)));
       if (fast >= 4) {
         pixels = Math.min(ceiling, Math.round(pixels * 1.08));
         fast = 0;

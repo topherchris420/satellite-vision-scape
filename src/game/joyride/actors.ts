@@ -10,7 +10,10 @@ import { MUSTANG_SPEC, MUSTANGS } from "../vehicles/mustang/spec";
 import { mountedBody } from "./mounted";
 import { batchPatrol, compactRig, patrolInstances } from "./compactRig";
 import { heading, path } from "./course";
-import type { JoyrideState, Rider } from "./model";
+import type { JoyrideState, Pursuer, Rider } from "./model";
+import { bodywork } from "./bodywork";
+import { chassis } from "./chassis";
+import { rival } from "./rival";
 import { createTrails } from "./trails";
 import { lightBar, nitro, RaceArt, underCar } from "./vehicleLights";
 
@@ -18,6 +21,12 @@ import { lightBar, nitro, RaceArt, underCar } from "./vehicleLights";
 function place(root: THREE.Group, rider: Rider) {
   path(rider.s, rider.x, rider.y, root.position);
   root.rotation.set(-rider.pitch, Math.PI - heading(rider.s) - rider.yaw, rider.roll, "YXZ");
+}
+
+/** What the player can turn down. Neither choice changes the race. */
+export interface Comfort {
+  reducedMotion: boolean;
+  flashing: boolean;
 }
 
 async function driver(art: RaceArt, lib: VehicleMaterialLibrary, lite: boolean) {
@@ -30,6 +39,9 @@ async function driver(art: RaceArt, lib: VehicleMaterialLibrary, lite: boolean) 
   const shade = car.root.getObjectByName("contact-shade");
   if (shade) shade.visible = false;
   const mount = mountedBody(car.root, art);
+  const wear = bodywork(car.root);
+  const best = rival(art, car.root, lite);
+  const springs = chassis();
   const floor = underCar(art, car.root, true, lite);
   const boost = nitro(art, car.root, floor.contact, lite);
   const tails = [-1, 1].map((side) =>
@@ -73,13 +85,25 @@ async function driver(art: RaceArt, lib: VehicleMaterialLibrary, lite: boolean) 
     reducedMotion: boolean,
     cockpit: boolean,
     hood: boolean,
+    ghost: Rider | null,
   ) => {
     mount(cockpit, hood);
     const r = state.car;
+    wear(state);
+    best(state, ghost, place);
     place(car.root, r);
+    // The body moves on its springs over the pose the simulation gives it.
+    const sprung = springs.update(state, dt, reducedMotion);
+    car.root.rotation.x += sprung.pitch;
+    car.root.rotation.z += sprung.roll;
+    car.root.position.y += sprung.heave;
     const stopping = state.braking || state.drifting;
     car.setLights(true, stopping);
-    for (const lamp of tails) lamp.material.opacity = stopping ? 1 : 0.53;
+    for (const [i, lamp] of tails.entries()) {
+      // Past this much damage one tail lamp is out: a sign you can read from the chase view.
+      const dead = i === 0 && state.damage > 0.6;
+      lamp.material.opacity = dead ? 0.08 : stopping ? 1 : 0.53;
+    }
     car.poseRigid(r.s / MUSTANG_SPEC.tyreRadius, -r.steer, r.speed);
     if (silhouette) silhouette.visible = !cockpit;
     person.visible = !lite || cockpit;
@@ -128,29 +152,31 @@ function police(art: RaceArt, lib: VehicleMaterialLibrary, lite: boolean) {
     return { body, hubs, floor, strobe, offset: i / 6 };
   });
   let used = 0;
-  function show(r: Rider, time: number, reducedMotion: boolean) {
+  function show(r: Rider, time: number, flashing: boolean, tell = 0, braking = false) {
     const { body, hubs, floor, strobe, offset } = pool[used++];
     body.visible = floor.floor.visible = true;
     place(body, r);
+    if ("lateral" in r) body.rotation.z += (r as Pursuer).lateral * 0.0075;
     for (let i = 0; i < hubs.length; i++) {
       hubs[i].rotation.set(r.s / RESPONSE_UNIT.tyreRadius, i < 2 ? -r.steer : 0, 0, "YXZ");
     }
     floor.place(r);
-    strobe(time + offset, reducedMotion, floor.neon.material.color);
+    strobe(time + offset, !flashing, floor.neon.material.color, tell, braking);
   }
 
-  function update(state: JoyrideState, reducedMotion: boolean) {
+  function update(state: JoyrideState, flashing: boolean) {
     used = 0;
     for (const r of state.roadblocks) {
       if (used < 2 && r.active && Math.abs(r.s - state.car.s) < (lite ? 105 : 165))
-        show(r, state.elapsed, reducedMotion);
+        show(r, state.elapsed, flashing);
     }
     // Even when a blockade is visible, never hide a cruiser close enough to hit.
     for (let i = 0; i < state.police.length; i++) {
       const r = state.police[i];
-      const range = lite ? (i < 2 ? 56 : 30) : 105;
+      // The unit making a move is always drawn, however far off it signals.
+      const range = i === state.playUnit ? 120 : lite ? (i < 2 ? 56 : 30) : 105;
       if (r.active && used < pool.length && Math.abs(r.s - state.car.s) < range)
-        show(r, state.elapsed, reducedMotion);
+        show(r, state.elapsed, flashing, r.tell, state.play === "box" && r.tell >= 1);
     }
     for (let i = used; i < pool.length; i++)
       pool[i].body.visible = pool[i].floor.floor.visible = false;
@@ -216,12 +242,13 @@ export async function createActors(scene: THREE.Scene, lite: boolean) {
       update(
         state: JoyrideState,
         dt: number,
-        reducedMotion: boolean,
+        { reducedMotion, flashing }: Comfort,
         cockpit = false,
         hood = false,
+        ghost: Rider | null = null,
       ) {
-        const body = player(state, dt, reducedMotion, cockpit, hood);
-        chase.update(state, reducedMotion);
+        const body = player(state, dt, reducedMotion, cockpit, hood, ghost);
+        chase.update(state, flashing);
         props(state, reducedMotion);
         trails(state, dt, reducedMotion);
         return body;

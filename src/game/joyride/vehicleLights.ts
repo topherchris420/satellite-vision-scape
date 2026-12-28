@@ -122,7 +122,7 @@ export function underCar(art: RaceArt, body: THREE.Group, isPlayer: boolean, lit
     floor.position.copy(body.position);
     floor.position.y = y;
     floor.rotation.set(y > 0 ? -r.pitch : 0, body.rotation.y, 0, "YXZ");
-    const distance = (gap + 0.52) * Math.hypot(SUN.x, SUN.z) / SUN.y;
+    const distance = ((gap + 0.52) * Math.hypot(SUN.x, SUN.z)) / SUN.y;
     const yaw = sunYaw - body.rotation.y;
     cast.position.set(-Math.sin(yaw) * distance, 0.012, -Math.cos(yaw) * distance);
     cast.rotation.y = yaw;
@@ -194,14 +194,40 @@ export function lightBar(art: RaceArt, root: THREE.Group, lite: boolean) {
     const streak = lite ? null : art.halo(root, color, side * 0.31, 2.24, 0.17, 5.9, 0.19);
     return { side, lens, halo, streak, color };
   });
-  return (time: number, reducedMotion: boolean, ground: THREE.Color) => {
+  // Hidden except on the cruiser that is braking in front of you.
+  const stop = art.halo(root, 0xff1a10, 0, 0.95, -2.35, 3.4, 1.15);
+  return (
+    time: number,
+    steady: boolean,
+    ground: THREE.Color,
+    /** 0 on patrol, up to 1 as it commits to a move. */
+    tell = 0,
+    braking = false,
+  ) => {
+    stop.visible = braking;
     const red = Math.floor(time * 6) % 2 === 0;
-    for (const { side, lens, halo, streak, color } of lights) {
-      const on = reducedMotion || red === (side === 1);
-      lens.color.setHex(color).multiplyScalar(on ? 1 : 0.15);
-      halo.material.opacity = reducedMotion ? 0.56 : on ? 1 : 0.075;
-      if (streak) streak.visible = on && !reducedMotion;
+    // Red and blue on patrol, amber from both lamps while it signals. The
+    // glow swells towards the moment, so the warning reads without colour.
+    if (tell > 0) {
+      const on = steady || red;
+      for (const { lens, halo, streak } of lights) {
+        lens.color.setHex(0xffa51f).multiplyScalar(on ? 1 : 0.4);
+        halo.material.color.setHex(0xffa51f);
+        halo.material.opacity = on ? 1 : 0.42;
+        halo.scale.set(3.92 + 2.6 * tell, 2.82 + 1.5 * tell, 1);
+        if (streak) streak.visible = false;
+      }
+      ground.setHex(0xff8a10);
+      return;
     }
-    ground.setHex(reducedMotion ? 0x7752ff : red ? 0xff0d16 : 0x0d64ff);
+    for (const { side, lens, halo, streak, color } of lights) {
+      const on = steady || red === (side === 1);
+      lens.color.setHex(color).multiplyScalar(on ? 1 : 0.15);
+      halo.material.color.setHex(color);
+      halo.scale.set(3.92, 2.82, 1);
+      halo.material.opacity = steady ? 0.56 : on ? 1 : 0.075;
+      if (streak) streak.visible = on && !steady;
+    }
+    ground.setHex(steady ? 0x7752ff : red ? 0xff0d16 : 0x0d64ff);
   };
 }
