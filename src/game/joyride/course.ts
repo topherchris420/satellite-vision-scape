@@ -60,6 +60,16 @@ export const PUDDLES = [
   { s: 1974, x: 3.2, width: 2.6, length: 12 },
   { s: 2312, x: 3.3, width: 2.6, length: 15 },
 ] as const;
+/**
+ * Where the street's lights stand, for whoever builds them and for whatever
+ * shows them back. Metres: across from the centre line, up, and along the road.
+ */
+export const STREET = {
+  lamp: { gap: 28, x: HALF_WIDTH - 0.15, y: 9.39, wide: 1.31, long: 0.34 },
+  fin: { gap: 56, first: 14, x: 9.35, y: 3.65, tall: 4.75, long: 0.35 },
+  rib: { gap: 6, x: HALF_WIDTH + 0.22, y: 4.98, tall: 7.95, long: 0.51, top: 9.28, wide: 12.8 },
+  rail: { x: HALF_WIDTH + 0.1, y: 0.8 },
+};
 export const GATES: readonly [number, number][] = [
   [605, 685],
   [1322, 1352],

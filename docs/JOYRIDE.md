@@ -67,7 +67,8 @@ The springs and the lumps use methods from [Jolt Physics](https://github.com/jro
 | --- | --- | --- |
 | Sky | Photographed HDRI, also used to light the cars | The same |
 | Road | Procedural noise, normal, roughness and wear maps, craters | The same |
-| Reflections | A mirrored view of the scene, blurred by roughness | Signs, lamps and tail lights only |
+| Reflections in the road | A mirrored view of the scene and the cars, blurred by roughness | Signs, lamps and tail lights only |
+| Reflections in the paint | Sky, street lamps, neon signs, tunnel ribs, rail and road | Sky only |
 | Sun shadows | Soft, wider the further they fall | A simple shape under each vehicle |
 | Tyre marks | Tread pressed into the surface | Flat |
 | Radomes and skin | Light passes through | Plain |
@@ -76,7 +77,15 @@ The springs and the lumps use methods from [Jolt Physics](https://github.com/jro
 | Smoke, fire and debris | Yes | Fewer |
 | Color grade | Yes | The same |
 
-**Camera motion: Reduced** turns motion blur off. If a device cannot keep up, Full drops ambient occlusion and light shafts first, then sharpness.
+On both paths:
+
+- **Contact with the road.** The wheels stay on the ground while the body moves on its springs, drop into holes, and hang in the air. A dark patch worked out from the car's floor and tyres lies under each vehicle.
+- **Dirt.** Spray builds up low on the body and behind each wheel, cut by rain runs. It is computed per pixel, so it stays sharp up close.
+- **Nitrous.** The flames are shaded as gas with a bright core and shock diamonds.
+
+The lamps, signs and tunnel ribs in the paint are calculated from their positions in `STREET` (`course.ts`), which also places the real ones. No extra view of the scene is drawn for them.
+
+**Camera motion: Reduced** turns motion blur off and holds the nitrous flames still. If a device cannot keep up, Full drops ambient occlusion and light shafts first, then sharpness.
 
 ## What only listens
 

@@ -1,7 +1,11 @@
 import * as THREE from "three";
+import { underBody, underTyres } from "../vehicles/mustang/ContactShade";
 import { SUN } from "./sunset";
 import { groundHeight } from "./course";
 import type { Rider } from "./model";
+
+/** The patch of road the contact shade covers, metres, under a car the size of the Mustang. */
+const FOOTPRINT = { width: 3, length: 6 };
 
 /** All cars in a race share these assets, including cloned meshes and materials. */
 export class RaceArt {
@@ -9,6 +13,7 @@ export class RaceArt {
   readonly root = new THREE.Group();
   readonly soft = this.radial(1);
   readonly shadow = this.radial(2.7);
+  readonly footprint = this.contact();
   readonly glare = this.radial(0.38);
   private readonly plane = this.keep(new THREE.PlaneGeometry(1, 1));
 
@@ -35,6 +40,27 @@ export class RaceArt {
     }
     const map = this.keep(new THREE.DataTexture(pixels, size, size));
     map.magFilter = map.minFilter = THREE.LinearFilter;
+    map.needsUpdate = true;
+    return map;
+  }
+
+  /** The dark a car makes on the road under it: soft beneath the floor, black under each tyre. */
+  private contact(): THREE.Texture {
+    const [w, h] = [96, 192];
+    const pixels = new Uint8Array(w * h * 4);
+    for (let j = 0; j < h; j++)
+      for (let i = 0; i < w; i++) {
+        const x = ((i + 0.5) / w - 0.5) * FOOTPRINT.width,
+          z = (0.5 - (j + 0.5) / h) * FOOTPRINT.length;
+        // The neon under the car lights what the floor would leave black.
+        const dark = 1 - (1 - 0.8 * underBody(x, z)) * (1 - underTyres(x, z));
+        pixels[(j * w + i) * 4 + 3] = Math.round(255 * dark);
+      }
+    const map = this.keep(new THREE.DataTexture(pixels, w, h));
+    map.magFilter = THREE.LinearFilter;
+    map.minFilter = THREE.LinearMipmapLinearFilter;
+    map.generateMipmaps = true;
+    map.anisotropy = 4;
     map.needsUpdate = true;
     return map;
   }
@@ -97,7 +123,15 @@ export class RaceArt {
 export function underCar(art: RaceArt, body: THREE.Group, isPlayer: boolean, lite: boolean) {
   const floor = new THREE.Group();
   art.root.add(floor);
-  const shade = art.patch(floor, 0x06051b, 0, 0, 3.2, 6.1, true);
+  // Over the neon, not under it: a glow laid on top of the tyres' shadows made the car hover.
+  const shade = art.patch(floor, 0x030208, 0, 0, 1, 1, true);
+  shade.name = "contact-shade";
+  shade.material.map = art.footprint;
+  shade.position.y = 0.026;
+  shade.renderOrder = 3;
+  // The cruisers stand wider and longer than the car the shade was worked out for.
+  const wide = FOOTPRINT.width * (isPlayer ? 1 : 1.07),
+    long = FOOTPRINT.length * (isPlayer ? 1 : 1.15);
   // A projected penumbra keeps the car grounded without a shadow-map pass.
   // The full path has that pass, and leaves this one out. Project in world space so steering cannot rotate the light source.
   const cast = art.patch(floor, 0x24172a, 0, 0, 3.5, 7.4, true);
@@ -111,8 +145,6 @@ export function underCar(art: RaceArt, body: THREE.Group, isPlayer: boolean, lit
     for (const side of [-1, 1]) {
       art.patch(contact, 0x77eaff, side * 0.8, 4, 2.5, 6);
       art.patch(contact, 0xff1b11, side * 0.55, -2.49, 1.14, 2.6);
-      for (const axle of [-1.26, 1.31])
-        art.patch(contact, 0x04030e, side * 0.76, axle, 0.75, 1.15, true);
     }
   }
 
@@ -128,12 +160,64 @@ export function underCar(art: RaceArt, body: THREE.Group, isPlayer: boolean, lit
     cast.rotation.y = yaw;
     cast.visible = lite && y === 0 && gap < 3;
     cast.material.opacity = 0.58 / (1 + gap);
-    shade.material.opacity = 0.93 / (1 + gap * 0.38);
-    shade.scale.set(3.2 + 0.26 * gap, 6.1 + 0.5 * gap, 1);
+    shade.material.opacity = 0.96 / (1 + gap * 1.1);
+    shade.scale.set(wide + 0.26 * gap, long + 0.5 * gap, 1);
     neon.material.opacity = 0.55 / (1 + gap);
     contact.visible = gap < 0.22;
   }
   return { floor, contact, neon, place };
+}
+
+/** One burning nozzle, blowing back along -Z from its mouth: a metre long, before it is stretched. */
+function jet(art: RaceArt) {
+  const outline = [
+    [0.078, 0],
+    [0.112, 0.05],
+    [0.13, 0.13],
+    [0.128, 0.24],
+    [0.112, 0.4],
+    [0.086, 0.58],
+    [0.054, 0.77],
+    [0.024, 0.92],
+    [0.002, 1],
+  ].map(([r, y]) => new THREE.Vector2(r, y));
+  const geometry = art.keep(new THREE.LatheGeometry(outline, 18).rotateX(-Math.PI / 2));
+  const material = art.keep(
+    new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      uniforms: { clock: new THREE.Uniform(0) },
+      vertexShader: `
+        varying vec2 at; varying vec3 out_, eye, along;
+        void main(){
+          vec4 p=modelViewMatrix*vec4(position,1.);
+          at=uv; out_=normalMatrix*normal; eye=-p.xyz;
+          along=normalize((modelViewMatrix*vec4(0.,0.,-1.,0.)).xyz);
+          gl_Position=projectionMatrix*p;
+        }`,
+      fragmentShader: `
+        uniform float clock;
+        varying vec2 at; varying vec3 out_, eye, along;
+        void main(){
+          vec3 v=normalize(eye);
+          // How deep the flame is here: 1 through its middle, 0 at its edge, from any angle.
+          float across=length(cross(v,normalize(along)));
+          float deep=clamp(dot(normalize(out_),v)/max(.22,across),0.,1.);
+          float l=at.y;
+          float lick=sin(l*21.-clock*63.+at.x*12.566)*.5+sin(l*8.-clock*39.)*.5;
+          float end=1.-smoothstep(.22,1.,l+.13*lick*l);
+          // Gas leaving faster than sound stands in diamonds, tighter and fainter downstream.
+          float beat=abs(fract(pow(l,.82)*4.4+.52)-.5)*2.;
+          float diamond=pow(beat,3.)*exp(-l*2.4)*smoothstep(.02,.1,l);
+          float core=smoothstep(.62,1.,deep)*(1.-smoothstep(.10,.72,l+.05*lick));
+          vec3 c=mix(vec3(.04,.62,1.),vec3(.10,.20,1.),smoothstep(.15,.9,l))*deep*deep*end*1.7;
+          c+=vec3(.50,.90,1.)*core*(1.25+2.4*diamond);
+          gl_FragColor=vec4(c,1.);
+        }`,
+    }),
+  );
+  return { geometry, material };
 }
 
 /** The nozzles stay on the bumper. Only their glow spills onto the road. */
@@ -142,29 +226,12 @@ export function nitro(art: RaceArt, body: THREE.Group, contact: THREE.Group, lit
     spill = new THREE.Group();
   body.add(flames);
   contact.add(spill);
-  const jet = art.keep(
-    new THREE.ConeGeometry(0.127, 1, 9, 1, true).rotateX(-Math.PI / 2).translate(0, 0, -0.5),
-  );
-  const blue = art.keep(
-    new THREE.MeshBasicMaterial({
-      color: 0x14cfff,
-      transparent: true,
-      opacity: 0.92,
-      side: THREE.DoubleSide,
-      forceSinglePass: true,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-    }),
-  );
-  const white = art.keep(new THREE.MeshBasicMaterial({ color: 0xecffff }));
-  const tips: THREE.Group[] = [];
+  const { geometry, material } = jet(art);
+  const tips: THREE.Mesh[] = [];
   for (const side of [-1, 1]) {
-    const tip = new THREE.Group();
+    const tip = new THREE.Mesh(geometry, material);
     tips.push(tip);
     tip.position.set(0.627 * side, 0.29, -2.19);
-    const core = new THREE.Mesh(jet, white);
-    core.scale.set(0.52, 0.52, 0.68);
-    tip.add(new THREE.Mesh(jet, blue), core);
     flames.add(tip);
     // Low enough to glow, high enough that the road does not slice it.
     art.halo(flames, 0x28bbff, 0.627 * side, 0.47, -2.63, 2.96, 0.94);
@@ -172,8 +239,9 @@ export function nitro(art: RaceArt, body: THREE.Group, contact: THREE.Group, lit
   }
   return (on: boolean, time: number, reducedMotion: boolean) => {
     flames.visible = spill.visible = on;
+    material.uniforms.clock.value = reducedMotion ? 0 : time;
     for (const tip of tips)
-      tip.scale.z = reducedMotion ? 0.82 : 0.91 + 0.21 * Math.sin(79 * time + tip.position.x);
+      tip.scale.z = reducedMotion ? 1.2 : 1.24 + 0.16 * Math.sin(79 * time + tip.position.x);
   };
 }
 

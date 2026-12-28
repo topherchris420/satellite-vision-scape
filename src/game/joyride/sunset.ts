@@ -1,5 +1,5 @@
 import * as T from "three";
-import { HALF_WIDTH, LENGTH, heading, path, rightEdge } from "./course";
+import { HALF_WIDTH, LENGTH, STREET, heading, path, rightEdge } from "./course";
 import { SKIRT } from "./craters";
 import { GROUND_GLSL, groundLight, shadowDefines, type GroundLight } from "./light";
 import { DECODE_SKY } from "./skylight";
@@ -25,6 +25,9 @@ export function noiseTile() {
   noise.needsUpdate = true;
   return noise;
 }
+
+/** A length as GLSL writes it. */
+const metres = (v: number) => v.toFixed(3);
 
 /** `photo` is the HDRI. Without it the sky is drawn from the noise tile alone. */
 export function sunsetSky(tile: T.Texture, photo: T.Texture | null = null) {
@@ -431,11 +434,11 @@ export function asphalt(
        // Analytic reflections remain available without a second scene draw.
        // Project the reflected ray to the height of the signs and luminaires.
        vec2 ray=vec2(dot(-eye.xz,across),dot(-eye.xz,vec2(across.y,-across.x)))/max(.034,eye.y);
-       vec2 lit=p+ray*9.36+jitter*vec2(2.1,11.);
-       vec2 d=vec2(abs(lit.x)-7.35,mod(lit.y+14.,28.)-14.)*vec2(.88,.103);
+       vec2 lit=p+ray*${metres(STREET.lamp.y)}+jitter*vec2(2.1,11.);
+       vec2 d=vec2(abs(lit.x)-${metres(STREET.lamp.x)},mod(lit.y+${metres(STREET.lamp.gap / 2)},${metres(STREET.lamp.gap)})-${metres(STREET.lamp.gap / 2)})*vec2(.88,.103);
        vec3 lamp=lit.x>0.?vec3(.025,.56,1.):vec3(1.,.34,.085);
-       vec2 signAt=p+ray*3.65+jitter*vec2(1.2,7.);
-       vec2 sd=vec2(abs(signAt.x)-9.35,mod(signAt.y,56.)-14.)*vec2(.74,.087);
+       vec2 signAt=p+ray*${metres(STREET.fin.y)}+jitter*vec2(1.2,7.);
+       vec2 sd=vec2(abs(signAt.x)-${metres(STREET.fin.x)},mod(signAt.y,${metres(STREET.fin.gap)})-${metres(STREET.fin.first)})*vec2(.74,.087);
        vec3 signCol=signAt.x>0.?vec3(1.,.008,.11):vec3(.007,.68,1.);
        float energy=wet*fresnel*(.42+grit*.86);
        col+=energy*(lamp/(1.+dot(d,d)*3.5)+signCol*1.35/(1.+dot(sd,sd)*3.));

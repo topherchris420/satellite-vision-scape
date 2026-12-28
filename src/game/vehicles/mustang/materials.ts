@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { capLight } from "@/lib/cap-light";
 import type { MustangTrim } from "./spec";
+import { WHEEL } from "./body";
 import { DETAIL, SLOT, type Finishes } from "./geometry";
 import { DAMAGE, DAMAGE_PARS } from "./paintDamage";
 
@@ -132,6 +133,28 @@ muDust += smoothstep( 0.6, 1.0, vRestNormal.y ) * 0.05;
 muDust = clamp( muDust * ( 0.5 + muNoise( vRest * 23.0 ) * 0.8 ), 0.0, 1.0 ) * uDust;
 `;
 
+/**
+ * What a wet road throws at a car driven hard: a film along the sills, fans of
+ * grit behind each wheel, drops that thin out with height, and the runs the
+ * rain cuts through all of it. Fine enough to stay sharp from a step away.
+ */
+const SPRAY = /* glsl */ `
+float muUp = 1. - smoothstep( .16, .74, vRest.y );
+// Metres behind the nearer wheel ahead of this point, and the plume it leaves there.
+float muBack = vRest.z < ${WHEEL.rearX.toFixed(3)} + .2 ? ${WHEEL.rearX.toFixed(3)} - vRest.z : ${WHEEL.frontX.toFixed(3)} - vRest.z;
+float muFan = smoothstep( .1, .42, muBack ) * exp( -max( 0., muBack - .4 ) * 1.5 ) * ( 1. - smoothstep( .3, .95, vRest.y - muBack * .16 ) );
+float muRun = muNoise( vec3( vRest.x * 46., vRest.y * 2.4, vRest.z * 46. ) );
+float muPatch = muNoise( vRest * vec3( 17., 15., 9. ) + 4. );
+float muDrop = muNoise( vRest * vec3( 215., 190., 120. ) );
+// Past where a drop is smaller than a pixel it is only a tint.
+float muFine = 1. - smoothstep( 2.6, 6.4, vViewPosition.z );
+float muThrown = clamp( .55 * muUp * muUp + .75 * muFan, 0., 1. );
+float muLeast = .90 - .30 * muThrown * ( .45 + muPatch );
+float muDust = muThrown * ( .13 + .30 * muRun * muRun + .20 * muPatch );
+muDust += mix( .11 * muThrown, .62 * smoothstep( muLeast, muLeast + .07, muDrop ), muFine );
+muDust = clamp( muDust, 0., .86 ) * uDust;
+`;
+
 type Patch = (shader: THREE.WebGLProgramParametersWithUniforms) => void;
 function patched<T extends THREE.Material>(material: T, key: string, patch: Patch): T {
   material.onBeforeCompile = (shader) => {
@@ -178,8 +201,14 @@ export function paintMaterial(trim: MustangTrim, rigid = false): THREE.MeshPhysi
 #else
   ${DAMAGE}
 #endif
-${DUST}
-diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.36, 0.15, 0.065 ), muDust );`,
+#ifdef RIGID_FINISH
+  ${SPRAY}
+  // Wet earth is darker than dry.
+  diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.19, 0.098, 0.058 ), muDust );
+#else
+  ${DUST}
+  diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.36, 0.15, 0.065 ), muDust );
+#endif`,
       )
       .replace(
         "#include <roughnessmap_fragment>",

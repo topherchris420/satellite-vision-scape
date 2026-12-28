@@ -150,14 +150,18 @@ export class MustangVisual implements VehicleModel {
     this.root.add(plate, this.shade.mesh);
   }
 
-  /** Arcade presentation has a chassis pose but no soft-body wheel transforms. */
-  poseRigid(spin: number, steer: number, speed: number): boolean {
+  /**
+   * Arcade presentation has a chassis pose but no soft-body wheel transforms.
+   * `travel` is how far each wheel stands above its place in the body, metres.
+   */
+  poseRigid(spin: number, steer: number, speed: number, travel?: readonly number[]): boolean {
     if (!this.steering) return false;
     this.steering.quaternion.setFromAxisAngle(this.column, steer * this.spec.steering.wheelRatio);
     this.needles[1].quaternion.setFromAxisAngle(this.dialNormal, SWEEP * (1 - 2 * clamp(speed / SPEED_FULL, 0, 1)));
     for (let i = 0; i < this.wheels.length; i++) {
       const wheel = this.wheels[i];
-      wheel.position.set(i & 1 ? -WHEEL.track : WHEEL.track, WHEEL.radius, i < 2 ? WHEEL.frontX : WHEEL.rearX);
+      const y = WHEEL.radius + (travel?.[i] ?? 0);
+      wheel.position.set(i & 1 ? -WHEEL.track : WHEEL.track, y, i < 2 ? WHEEL.frontX : WHEEL.rearX);
       wheel.rotation.set(spin, i < 2 ? steer : 0, 0, "YXZ");
     }
     return true;

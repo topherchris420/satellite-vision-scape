@@ -369,7 +369,8 @@ export function airArt(
     if (spot) {
       spot.position.copy(q);
       spot.target.position.copy(aim);
-      spot.intensity = power * 26;
+      // Enough to find the car by. Any more bleaches white paint, and hides what it reflects.
+      spot.intensity = power * 8;
     }
     if (cone) {
       cone.position.copy(q);

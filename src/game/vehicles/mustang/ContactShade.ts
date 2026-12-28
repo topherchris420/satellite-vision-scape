@@ -23,9 +23,12 @@ function hidden(r: typeof FLOOR, x: number, z: number): number {
   return corner(x1, z1) - corner(x0, z1) - corner(x1, z0) + corner(x0, z0);
 }
 
-/** How much of the sky the car hides from the ground at a point in its own frame: 0 in the open, 1 under a tyre. */
-export function skyHidden(x: number, z: number): number {
-  let open = 1 - Math.max(hidden(FLOOR, x, z), hidden(BELT, x, z));
+/** The body's share of that, without its tyres. */
+export const underBody = (x: number, z: number): number => Math.max(hidden(FLOOR, x, z), hidden(BELT, x, z));
+
+/** The tyres' share: all but black where the rubber meets the road, and gone a hand's breadth away. */
+export function underTyres(x: number, z: number): number {
+  let open = 1;
   for (const wz of [WHEEL.frontX, WHEEL.rearX]) {
     const beside = Math.max(0, Math.abs(Math.abs(x) - WHEEL.track) - WHEEL.width / 2);
     const along = (z - wz) / 0.19;
@@ -33,6 +36,9 @@ export function skyHidden(x: number, z: number): number {
   }
   return 1 - open;
 }
+
+/** How much of the sky the car hides from the ground at a point in its own frame: 0 in the open, 1 under a tyre. */
+export const skyHidden = (x: number, z: number): number => 1 - (1 - underBody(x, z)) * (1 - underTyres(x, z));
 
 let texture: THREE.DataTexture | null = null;
 function shadeTexture(): THREE.DataTexture {

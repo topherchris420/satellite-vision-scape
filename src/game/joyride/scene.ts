@@ -14,8 +14,8 @@ import { SHADOW_ASPECT, sunShadow } from "./sunShadow";
 import { trackside } from "./trackside";
 import { trackVisibility } from "./visibility";
 
-// A separate layer keeps actors, particles, dirt and the reflective surface
-// itself out of the small mirror pass. No changes to caller-owned visibility.
+// A separate layer keeps particles, dirt and the reflective surface itself out
+// of the small mirror pass. No changes to caller-owned visibility.
 export const MIRROR_LAYER = 19;
 const CHUNK = 166;
 
@@ -62,7 +62,11 @@ export function createScene(
   world.add(fill, sun, rim);
   const light = groundLight();
   const soft = lite ? null : sunShadow(renderer, sun, light);
-  if (soft) scene.add(sun, sun.target, soft.root);
+  if (soft) {
+    scene.add(sun, sun.target, soft.root);
+    // The same light falls on what the road shows back.
+    sun.layers.enable(MIRROR_LAYER);
+  }
   const haze = scene.fog;
   sky.material.uniforms.haze.value = haze.color;
   const sunset = new T.Color(0xff9685),
