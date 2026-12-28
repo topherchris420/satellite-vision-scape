@@ -1,6 +1,6 @@
 # The Mustangs, and vehicles that bend
 
-Choose **Drive the Mustang** on the landing card and you are at the driver’s door of a white 1994–95 Mustang convertible with a red cabin; the game opens it and lets you in. Or choose **Walk the site**: two of them are parked about 25 m ahead of you, both white over red leather, one with its white top up (`PNY 001`), one with a black top (`PNY 002`). They are left-hand drive, so get in on the left. `B`, or the eye button on a touch screen, switches between the view from behind and the view from the character's own eyes, at the wheel or on foot.
+Choose **Drive the Mustang** on the landing card and you are at the driver’s door of a white 1994–95 Mustang convertible with a red cabin; the game opens it and lets you in. Or choose **Walk the site**: two of them are parked about 25 m ahead of you, both white over red leather, one with its white top up (`V3D 001`), one with a black top (`V3D 002`). They are left-hand drive, so get in on the left. `B`, or the eye button on a touch screen, switches between the view from behind and the view from the character's own eyes, at the wheel or on foot.
 
 They are fiction. They stand for nothing about the real site.
 

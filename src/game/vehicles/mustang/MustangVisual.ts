@@ -143,7 +143,7 @@ export class MustangVisual implements VehicleModel {
     for (const n of this.needles) n.castShadow = false;
     const plate = new THREE.Mesh(
       lib.sharedGeometry("mustang-plate", () => new THREE.PlaneGeometry(0.3, 0.148)),
-      lib.etchedPlate("PNY", this.variant.callsign.replace(/\D/g, "").padStart(3, "0"), PLATE_MARKS[this.variant.mark]),
+      lib.etchedPlate("V3D", this.variant.callsign.replace(/\D/g, "").padStart(3, "0"), PLATE_MARKS[this.variant.mark]),
     );
     plate.position.set(0, 0.7985, -2.1388);
     plate.rotation.y = Math.PI;
