@@ -11,6 +11,7 @@ import {
   SWEEP,
   YARD,
 } from "@/game/joyride/course";
+import { upcomingScar } from "@/game/joyride/stormRoad";
 import type { JoyrideState } from "@/game/joyride/model";
 import { strikeClock } from "@/game/joyride/presentation";
 import type { Settings } from "@/game/joyride/settings";
@@ -121,6 +122,9 @@ export function prompt(r: JoyrideState): Message {
     return ["FLOOR IT!", pink];
   }
   if (recent(r.lastCrash, 0.78)) return ["IMPACT", pink];
+  if (recent(r.lastRough, 0.65)) return ["BROKEN PAVEMENT", amber, "Ease off the throttle"];
+  const scar = upcomingScar(r);
+  if (scar) return ["ROAD DAMAGE AHEAD", amber, "Follow the clear lane"];
   if (r.airtime > 0) return ["AIR TIME   " + r.airtime.toFixed(2) + " s", acid];
   const danger = threat(r);
   if (danger?.play === "ram")
@@ -171,6 +175,7 @@ export function prompt(r: JoyrideState): Message {
 function surface(r: JoyrideState): [string, string] | null {
   if (r.airtime > 0) return null;
   if (r.lock > 0.35) return ["LOCKED", pink];
+  if (r.roughRoad > 0.15) return ["ROUGH", amber];
   if (r.water > 0.15) return ["WATER", cyan];
   if (r.yard === "in") return ["LOOSE", amber];
   if (r.drifting) return ["SLIDE", acid];

@@ -10,6 +10,7 @@ import { primitives, sceneryBatch, sceneryMaterials } from "./sceneryBatch";
 import { asphalt, ranges, shoulders, noiseTile, SUN, sunsetSky } from "./sunset";
 import { trackside } from "./trackside";
 import { trackVisibility } from "./visibility";
+import { stormArt } from "./stormArt";
 
 // A separate layer keeps actors, particles, dirt and the reflective surface
 // itself out of the small mirror pass. No changes to caller-owned visibility.
@@ -53,6 +54,7 @@ export function createScene(renderer: T.WebGLRenderer, lite: boolean) {
   const haze = scene.fog;
   const sunset = new T.Color(0xff9685),
     twilight = new T.Color(0x283762);
+  let aerial: ReturnType<typeof stormArt> | null = null;
   const rain = rainfall(lite);
   const optics = lens(lite);
   const bolt = lightning();
@@ -126,6 +128,8 @@ export function createScene(renderer: T.WebGLRenderer, lite: boolean) {
     const { car, elapsed } = state;
     const { s } = car;
     const weather = conditions(elapsed, s);
+    if (state.aerialFinale && !aerial) aerial = stormArt(scene, lite);
+    aerial?.update(state, reduced, flashing);
     // A strike lifts the whole sky at once. With flashing off, only the far
     // bolt shows, and the light on the road never changes.
     const strike = bolt.update(state, flashing);
@@ -197,6 +201,7 @@ export function createScene(renderer: T.WebGLRenderer, lite: boolean) {
     geometries.clear();
     for (const mat of Object.values(materials)) mat.dispose();
     for (const mesh of [sky, ridges, road, dirt]) mesh.material.dispose();
+    aerial?.dispose();
     rain.dispose();
     bolt.dispose();
     optics.dispose();

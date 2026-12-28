@@ -19,6 +19,7 @@ import type { Impact, JoyrideInput, JoyrideState, Rider } from "./model";
 import { conditions } from "./presentation";
 import { pursuer, pursuit } from "./pursuit";
 import { RULES, type Mode } from "./rules";
+import { revealScars, scarSurface, STORM_SCARS } from "./stormRoad";
 
 export const STEP = 1 / 120;
 export const LIMIT = RULES.arcade.limit;
@@ -31,7 +32,7 @@ function rider(s: number, x: number, speed: number): Rider {
   return { s, x, speed, y: 0, roll: 0, yaw: 0, pitch: 0, steer: 0, active: true };
 }
 
-export function newRun(mode: Mode = "arcade"): JoyrideState {
+export function newRun(mode: Mode = "arcade", aerialFinale = false): JoyrideState {
   const police = [-6, -13, -25, -33].map((s, i) => ({
     ...pursuer(rider(s, (i % 2 ? 1 : -1) * 3.2, 14)),
     active: i < 2,
@@ -51,6 +52,10 @@ export function newRun(mode: Mode = "arcade"): JoyrideState {
   ];
   return {
     mode,
+    aerialFinale,
+    scars: STORM_SCARS.map(() => -1),
+    roughRoad: 0,
+    lastRough: -1,
     limit: RULES[mode].limit,
     car: rider(0, 0, 10),
     police,
@@ -125,7 +130,8 @@ function hit(state: JoyrideState, kind: Impact["kind"], force: number, x: number
   state.lastImpact = state.elapsed;
   state.damage = Math.min(
     1,
-    state.damage + force * (kind === "barricade" || kind === "landing" ? 0.03 : 0.13),
+    state.damage +
+      force * (kind === "barricade" || kind === "landing" || kind === "rough-road" ? 0.03 : 0.13),
   );
 }
 
@@ -192,7 +198,11 @@ function drive(state: JoyrideState, input: JoyrideInput) {
   const gravel = !airborne && inYard(c.s, c.x);
   state.shaken = Math.max(0, state.shaken - dt);
   const { rain } = conditions(state.elapsed, c.s);
-  const surface = 1 - rules.rain * rain - rules.water * state.water - (gravel ? rules.gravel : 0);
+  const rough = state.aerialFinale && !airborne ? scarSurface(state, c.s, c.x).rough : 0;
+  state.roughRoad = rough;
+  const surface =
+    (1 - rules.rain * rain - rules.water * state.water - (gravel ? rules.gravel : 0)) *
+    (1 - 0.25 * rough);
   state.grip = surface * (state.shaken > 0 ? 0.62 : 1);
   const upset = state.grip;
   // Weight pitches onto the nose under brakes and onto the tail under power.
@@ -245,6 +255,7 @@ function drive(state: JoyrideState, input: JoyrideInput) {
       0.00515 * c.speed * c.speed +
       (drift ? 1.6 * Math.abs(steer) : 0) +
       state.water * 5 +
+      rough * 3 +
       over * 46;
     // The drivetrain takes up load progressively. Braking cuts torque
     // immediately and develops full pressure more quickly than the throttle.
@@ -468,6 +479,18 @@ export function step(state: JoyrideState, input: JoyrideInput) {
   state.elapsed += STEP;
   drive(state, input);
   jump(state, prev);
+  revealScars(state);
+  if (state.aerialFinale && state.airtime === 0 && state.ramp < 0) {
+    const road = scarSurface(state, state.car.s, state.car.x);
+    state.car.y = road.height;
+    // Road contact is independent of the decorative aircraft and effects.
+    if (road.rough > 0.45 && state.roughRoad <= 0.45 && state.car.speed > 8) {
+      state.lastRough = state.elapsed;
+      state.shaken = Math.max(state.shaken, 0.2 * road.rough);
+      hit(state, "rough-road", 0.18 * road.rough, 0, 0);
+    }
+    state.roughRoad = road.rough;
+  }
   obstacles(state, prev);
   yard(state, prev);
   // Every sector has a fresh patrol, even if the player lost the last one.

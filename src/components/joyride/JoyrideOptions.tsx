@@ -82,6 +82,18 @@ export function JoyrideOptions({
         }
       />
       <Choice
+        legend="Final act"
+        name="aerialFinale"
+        value={settings.aerialFinale}
+        options={[
+          [false, "Classic"],
+          [true, "Aerial chase"],
+        ]}
+        change={change}
+        disabled={running}
+        note="Optional unranked finale: scripted aerial spectacle and torn pavement. Classic records stay separate."
+      />
+      <Choice
         legend="Sharpness"
         name="resolution"
         value={settings.resolution}

@@ -47,3 +47,15 @@ Sound, sparks, dents, camera, rumble, the HUD and the ghost read the simulation 
 ## Controllers
 
 Any pad the browser reports with the [standard mapping](https://w3c.github.io/gamepad/#remapping) works in the race and in the menus. Unplugging it pauses the run. Some browsers will not start sound from a controller button alone. Press any key or tap once.
+
+### Optional aerial finale
+
+Choose **Aerial chase** on the starting screen for an unranked variation of the
+last act. It uses a decorative fictional helicopter, amber scene cues, smoke,
+and persistent raised, fractured pavement. Slow down or use the clear lane:
+the fixed-step game samples the authored road profile, reduces grip and adds
+rolling drag on damaged pavement, and sends contact feedback to the existing
+suspension. The effects are scripted scenery, not a real weapon, blast or
+aircraft simulation. Classic challenges, ghosts and stored records are not
+changed by this variation. Reduced motion and flashing-light preferences
+suppress fast effects. Select Classic to return to the original course.

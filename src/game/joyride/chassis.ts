@@ -37,7 +37,7 @@ export function chassis() {
       last = state.elapsed;
       for (; seen < state.impacts.length; seen++) {
         const i = state.impacts[seen];
-        if (i.kind === "landing") {
+        if (i.kind === "landing" || i.kind === "rough-road") {
           heave.rate -= 1.5 * i.force;
           pitch.rate -= 0.35 * i.force;
         } else {

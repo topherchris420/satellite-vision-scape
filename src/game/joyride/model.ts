@@ -26,7 +26,7 @@ export interface Pursuer extends Rider {
 /** A contact, in the Mustang's own frame. Sound, sparks and bodywork read these. */
 export interface Impact {
   t: number;
-  kind: "wall" | "cruiser" | "blockade" | "container" | "barricade" | "landing";
+  kind: "wall" | "cruiser" | "blockade" | "container" | "barricade" | "landing" | "rough-road";
   /** -1 left to 1 right, and -1 rear to 1 front. */
   x: number;
   z: number;
@@ -51,6 +51,11 @@ export interface JoyrideInput {
 
 export interface JoyrideState {
   mode: Mode;
+  /** Optional unranked cinematic road-hazard variant. */
+  aerialFinale: boolean;
+  scars: number[];
+  roughRoad: number;
+  lastRough: number;
   /** Seconds until lockdown. */
   limit: number;
   car: Rider;

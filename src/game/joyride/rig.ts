@@ -35,7 +35,7 @@ export function cameraRig() {
       }
       for (; seen < impacts.length; seen++) {
         const { kind, force, x } = impacts[seen];
-        if (kind === "landing") upRate -= 6.5 * force;
+        if (kind === "landing" || kind === "rough-road") upRate -= 6.5 * force;
         else {
           kickRate += x * force * 1.5;
           sideRate -= x * force * 6;

@@ -134,8 +134,12 @@ export function Joyride() {
     setOptions(false);
     show("playing");
     if (restart) {
-      const { mode } = chosen.current;
-      runtime.current.play(true, mode, parseGhost(read(ghostKey(mode)), mode));
+      const { mode, aerialFinale } = chosen.current;
+      runtime.current.play(
+        true,
+        mode,
+        aerialFinale ? null : parseGhost(read(ghostKey(mode)), mode),
+      );
     } else runtime.current.play(false);
   }, []);
   const change = useCallback(<K extends keyof Settings>(key: K, value: Settings[K]) => {
@@ -269,9 +273,15 @@ export function Joyride() {
         " jumps · " +
         Math.floor(state.driftPoints) +
         " drift points · " +
-        view;
+        view +
+        (state.aerialFinale && state.car.s >= 1660 ? " · Aerial chase, broken pavement" : "");
       if (stats.current && stats.current.value !== value) stats.current.value = value;
       if (state.status === "running") return;
+      if (state.aerialFinale) {
+        setOutcome({ run: state, previous: 0, fresh: [] });
+        show(state.status);
+        return;
+      }
       const before = kept.current[state.mode];
       const { record, fresh, fastest } = improve(before, state);
       if (state.status === "escaped") {
@@ -522,6 +532,22 @@ export function Joyride() {
                 </>
               )}
               {!paused && !outcome && drivingModes}
+              {!paused && (
+                <fieldset className="joy-modes">
+                  <legend>Final act</legend>
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={settings.aerialFinale}
+                      onChange={(e) => change("aerialFinale", e.target.checked)}
+                    />
+                    <span>
+                      <b>Aerial chase</b>
+                      <small>Unranked · helicopter spectacle and broken road</small>
+                    </span>
+                  </label>
+                </fieldset>
+              )}
               {performance && (
                 <div className="joy-fps" aria-label="Frame timing">
                   <b>{performance.fps.toFixed(1)} FPS average</b> · {performance.seconds.toFixed(1)}{" "}
@@ -558,6 +584,7 @@ export function Joyride() {
                         <RotateCcw size={16} /> Restart
                       </button>
                     ) : (
+                      !settings.aerialFinale &&
                       best.time > 0 && (
                         <strong>
                           Best {mode}
@@ -573,7 +600,11 @@ export function Joyride() {
               </div>
               {outcome && (
                 <>
-                  <Medals outcome={outcome} medals={records[outcome.run.mode].medals} />
+                  {outcome.run.aerialFinale ? (
+                    <p>Unranked aerial chase. Classic records and ghosts unchanged.</p>
+                  ) : (
+                    <Medals outcome={outcome} medals={records[outcome.run.mode].medals} />
+                  )}
                   {drivingModes}
                 </>
               )}

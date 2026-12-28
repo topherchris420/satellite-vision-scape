@@ -122,7 +122,8 @@ export function bodywork(root: T.Group) {
     last = state.elapsed;
     for (; seen < state.impacts.length; seen++) {
       const impact = state.impacts[seen];
-      if (impact.kind === "landing" || impact.force < WORTH_A_DENT) continue;
+      if (impact.kind === "landing" || impact.kind === "rough-road" || impact.force < WORTH_A_DENT)
+        continue;
       for (const { mesh, geometry, position } of panels)
         bent = press(geometry, mesh.position, position, impact) || bent;
     }
