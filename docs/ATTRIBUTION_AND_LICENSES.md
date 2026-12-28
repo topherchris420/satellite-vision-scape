@@ -5,3 +5,7 @@ Re:Earth Terrain software is MIT licensed; its DEM, geoid, imagery, and map sour
 USGS earthquake information is U.S. public-domain data and attribution is requested. Runtime users should review current USGS API policy. Any future OSM data must display OpenStreetMap contributors and ODbL attribution; Protomaps use must follow its source-data and software terms. No OSM/Protomaps data is currently bundled.
 
 The Pine Gap antenna manifest cites Ball, Robinson and Tanter's Nautilus Institute survey and preserves its February 2016 historical status. The Wikimedia Commons aerial photograph listed in `DATA_SOURCES.md` is a reference only and is not bundled. An operator must populate each production terrain manifest with the actual DEM/geoid source, version, license, and attribution before distribution. The bundled terrain is project-authored and illustrative.
+
+Joyride's storm sky is made from the HDRI [Table Mountain 1 (Pure Sky)](https://polyhaven.com/a/table_mountain_1_puresky) by Greg Zaal, with sky edits by Jarod Guest, from Poly Haven, released under CC0. `public/assets/joyride/CREDITS.md` says how it was changed.
+
+Joyride's suspension and debris follow the contact and spring methods of [Jolt Physics](https://github.com/jrouwe/JoltPhysics) (MIT, © 2021 Jorrit Rouwe). They were written for this project in TypeScript. The Jolt engine is not bundled.

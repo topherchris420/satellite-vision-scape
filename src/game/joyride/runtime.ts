@@ -11,6 +11,7 @@ import type { Mode } from "./rules";
 import { createScene } from "./scene";
 import type { Settings } from "./settings";
 import { newRun, step, STEP } from "./simulation";
+import { loadSky } from "./skylight";
 
 export type Runtime = Awaited<ReturnType<typeof createRuntime>>;
 
@@ -37,12 +38,13 @@ export async function createRuntime(canvas: HTMLCanvasElement, hooks: Hooks, ini
   const camera = new PerspectiveCamera(55, 1, 0.08, 1450);
   const target = new Vector3();
   const audio = new JoyrideAudio();
-  const world = createScene(renderer, lite);
-  const actors = await createActors(world.scene, lite).catch((e) => {
+  const world = createScene(renderer, lite, await loadSky());
+  const actors = await createActors(world, lite).catch((e) => {
     world.dispose();
     renderer.dispose();
     throw e;
   });
+  await world.warm(camera);
   let state = newRun(),
     raf = 0,
     running = false,
@@ -127,7 +129,8 @@ export async function createRuntime(canvas: HTMLCanvasElement, hooks: Hooks, ini
     camera.fov =
       (cockpit ? 72 : hood ? 67 : wide ? 62 : 54) + portrait * (cockpit ? 49 : 27) + boostFov;
     camera.updateProjectionMatrix();
-    world.render(camera, state, choice, actors.submit);
+    world.strain(budget.pixels / (ceiling * settings.resolution ** 2));
+    world.render(camera, state, choice, actors.submit, actors.movers);
   }
 
   function pause() {
@@ -141,7 +144,7 @@ export async function createRuntime(canvas: HTMLCanvasElement, hooks: Hooks, ini
   function jolt() {
     for (; felt < state.impacts.length; felt++) {
       const { kind, force } = state.impacts[felt];
-      if (kind === "landing" || kind === "rough-road")
+      if (kind === "landing" || kind === "crater")
         hooks.feel(0.25 + 0.5 * force, 0.2, 90 + 90 * force);
       else hooks.feel(0.3 + 0.7 * force, 0.3 + 0.4 * force, 110 + 190 * force);
       buzz = state.elapsed + 0.25;
@@ -238,9 +241,9 @@ export async function createRuntime(canvas: HTMLCanvasElement, hooks: Hooks, ini
       if (running) pause();
       if (restart) {
         report.clear();
-        state = newRun(mode, settings.aerialFinale);
+        state = newRun(mode, settings.helicopter);
         recorder = ghostRecorder(mode);
-        rival = !settings.aerialFinale && best ? ghostPlayer(best) : null;
+        rival = best ? ghostPlayer(best) : null;
         accumulator = boostFov = lift = felt = buzz = 0;
       }
       audio.resume();

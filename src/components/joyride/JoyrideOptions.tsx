@@ -43,9 +43,13 @@ function Choice<K extends keyof Settings>({
 const switches = [
   ["autoGas", "Auto gas", "Accelerates for you. Brake and drift still work."],
   ["ghost", "Best-run ghost", "Shows your fastest escape on the road, with the gap in seconds."],
-  ["flashing", "Flashing lights", "Turn off for steady police lights and no lightning flash."],
+  [
+    "flashing",
+    "Flashing lights",
+    "Turn off for steady police lights, no lightning and no blast flash.",
+  ],
   ["contrast", "High-contrast HUD", "Solid panels behind the instruments."],
-  ["captions", "Captions", "Radio lines and thunder."],
+  ["captions", "Captions", "Radio lines, lock tones, thunder and explosions."],
   ["rumble", "Controller rumble", "Impacts, landings, locked wheels and rails."],
 ] as const;
 
@@ -78,20 +82,20 @@ export function JoyrideOptions({
         note={
           running
             ? "Finish or leave this run to change the graphics path."
-            : "Light drops road reflections and thins the rain. Auto picks for this device."
+            : "Full adds soft shadows, ambient occlusion, light shafts, motion blur and road reflections. Auto picks for this device."
         }
       />
       <Choice
-        legend="Final act"
-        name="aerialFinale"
-        value={settings.aerialFinale}
+        legend="Police helicopter"
+        name="helicopter"
+        value={settings.helicopter}
         options={[
+          [true, "Air One"],
           [false, "Classic"],
-          [true, "Aerial chase"],
         ]}
         change={change}
         disabled={running}
-        note="Optional unranked finale: scripted aerial spectacle and torn pavement. Classic records stay separate."
+        note="Air One fires missiles that break up the road. Classic is the course without it. Each keeps its own records and ghost."
       />
       <Choice
         legend="Sharpness"
@@ -114,7 +118,7 @@ export function JoyrideOptions({
           ["reduced", "Reduced"],
         ]}
         change={change}
-        note="Reduced removes shake, lean, zoom and speed blur."
+        note="Reduced removes shake, lean, zoom and motion blur."
       />
       <Choice
         legend="HUD size"

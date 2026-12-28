@@ -1,0 +1,175 @@
+import { Matrix4, Quaternion, Vector3 } from "three";
+import { locate } from "./airstrike";
+import { heading } from "./course";
+import { roadHeight, roadSlope } from "./craters";
+import type { JoyrideState } from "./model";
+
+/**
+ * Lumps of road as rigid boxes. The contact solver is the one Jolt Physics
+ * uses (github.com/jrouwe/JoltPhysics, MIT), cut down to loose boxes on one
+ * height field: a non-penetration impulse at each corner that touches, friction
+ * limited by it, no bounce below a set speed, a little overlap allowed, and
+ * sleep once a body has stopped moving. Nothing drives into them.
+ */
+const G = 9.81;
+const RESTITUTION = 0.28;
+const FRICTION = 0.72;
+/** Jolt's defaults. Below this closing speed a contact does not bounce, m/s. */
+const MIN_BOUNCE = 1;
+const SLOP = 0.02;
+const BAUMGARTE = 0.2;
+const LINEAR_DAMPING = 0.05;
+const SLEEP_AFTER = 0.5;
+const SLEEP_SPEED = 0.03;
+/** Stone on broken stone loses spin faster than a clean shape would. */
+const ANGULAR_DAMPING = 0.6;
+const ROUNDS = 6;
+export const DEBRIS_STEP = 1 / 90;
+
+export interface Lump {
+  p: Vector3;
+  v: Vector3;
+  turn: Quaternion;
+  spin: Vector3;
+  /** Half extents of the box it collides as. */
+  half: Vector3;
+  s: number;
+  /** Seconds it has been still, and where it was when that began. */
+  still: number;
+  anchor: Vector3;
+  rest: boolean;
+}
+
+interface Contact {
+  r: Vector3;
+  n: Vector3;
+  t1: Vector3;
+  t2: Vector3;
+  bounce: number;
+  push: number;
+  drag1: number;
+  drag2: number;
+}
+
+const basis = new Matrix4(),
+  ex = new Vector3(),
+  ey = new Vector3(),
+  ez = new Vector3(),
+  arm = new Vector3(),
+  at = new Vector3(),
+  tmp = new Vector3(),
+  dv = new Vector3(),
+  step = new Quaternion();
+
+/** World inverse inertia times a vector. The box's own axes diagonalise it. */
+function inverseInertia(l: Lump, v: Vector3, out: Vector3): Vector3 {
+  const { x, y, z } = l.half;
+  const ix = 3 / (y * y + z * z),
+    iy = 3 / (x * x + z * z),
+    iz = 3 / (x * x + y * y);
+  const a = v.dot(ex) * ix,
+    b = v.dot(ey) * iy,
+    c = v.dot(ez) * iz;
+  return out.set(0, 0, 0).addScaledVector(ex, a).addScaledVector(ey, b).addScaledVector(ez, c);
+}
+
+/** Speed of a point on the lump along `n`. */
+const along = (l: Lump, r: Vector3, n: Vector3) => dv.crossVectors(l.spin, r).add(l.v).dot(n);
+
+function massAt(l: Lump, r: Vector3, n: Vector3): number {
+  tmp.crossVectors(r, n);
+  return 1 / (1 + inverseInertia(l, tmp, dv).dot(tmp));
+}
+
+function apply(l: Lump, r: Vector3, n: Vector3, impulse: number) {
+  l.v.addScaledVector(n, impulse);
+  tmp.crossVectors(r, n).multiplyScalar(impulse);
+  l.spin.add(inverseInertia(l, tmp, dv));
+}
+
+export function tumble(l: Lump, state: Pick<JoyrideState, "craters">, dt: number) {
+  if (l.rest) return;
+  l.v.y -= G * dt;
+  l.v.multiplyScalar(Math.max(0, 1 - LINEAR_DAMPING * dt));
+  l.spin.multiplyScalar(Math.max(0, 1 - ANGULAR_DAMPING * dt));
+
+  const size = l.half.length();
+  let deepest = 0,
+    out: Vector3 | null = null;
+  if (l.p.y < size + 0.25) {
+    basis.makeRotationFromQuaternion(l.turn).extractBasis(ex, ey, ez);
+    const { s, x } = locate(l.p, l.s);
+    l.s = s;
+    const a = heading(s),
+      sin = Math.sin(a),
+      cos = Math.cos(a);
+    const contacts: Contact[] = [];
+    for (let i = 0; i < 8; i++) {
+      arm
+        .set(0, 0, 0)
+        .addScaledVector(ex, i & 1 ? l.half.x : -l.half.x)
+        .addScaledVector(ey, i & 2 ? l.half.y : -l.half.y)
+        .addScaledVector(ez, i & 4 ? l.half.z : -l.half.z);
+      at.copy(l.p).add(arm);
+      const cs = s + arm.x * sin - arm.z * cos,
+        cx = x + arm.x * cos + arm.z * sin;
+      const gap = at.y - roadHeight(state, cs, cx);
+      if (gap > 0) continue;
+      const slope = roadSlope(state, cs, cx);
+      const n = new Vector3(
+        -slope.dx * cos - slope.ds * sin,
+        1,
+        -slope.dx * sin + slope.ds * cos,
+      ).normalize();
+      const r = arm.clone();
+      const closing = along(l, r, n);
+      const t1 = new Vector3(n.y, -n.x, 0).normalize();
+      const t2 = new Vector3().crossVectors(n, t1);
+      const bounce = closing < -MIN_BOUNCE ? -RESTITUTION * closing : 0;
+      contacts.push({ r, n, t1, t2, bounce, push: 0, drag1: 0, drag2: 0 });
+      const deep = -gap * n.y;
+      if (deep > deepest) {
+        deepest = deep;
+        out = n;
+      }
+    }
+    for (let k = 0; k < ROUNDS && contacts.length; k++) {
+      for (const c of contacts) {
+        // Friction first, from the push found last time round, as Jolt does.
+        const most = FRICTION * c.push;
+        let was = c.drag1;
+        c.drag1 = was - along(l, c.r, c.t1) * massAt(l, c.r, c.t1);
+        let next = c.drag2 - along(l, c.r, c.t2) * massAt(l, c.r, c.t2);
+        const pull = Math.hypot(c.drag1, next);
+        const k2 = pull > most ? most / pull : 1;
+        c.drag1 *= k2;
+        next *= k2;
+        apply(l, c.r, c.t1, c.drag1 - was);
+        was = c.drag2;
+        c.drag2 = next;
+        apply(l, c.r, c.t2, next - was);
+        was = c.push;
+        c.push = Math.max(0, was + (c.bounce - along(l, c.r, c.n)) * massAt(l, c.r, c.n));
+        apply(l, c.r, c.n, c.push - was);
+      }
+    }
+  }
+  l.p.addScaledVector(l.v, dt);
+  const rate = l.spin.length();
+  if (rate > 1e-4) {
+    tmp.copy(l.spin).divideScalar(rate);
+    l.turn.premultiply(step.setFromAxisAngle(tmp, rate * dt)).normalize();
+  }
+  if (out && deepest > SLOP) l.p.addScaledVector(out, BAUMGARTE * (deepest - SLOP));
+
+  // Asleep once neither the middle nor a corner has gone anywhere for half a second.
+  const reach = SLEEP_SPEED * SLEEP_AFTER;
+  if (l.p.distanceTo(l.anchor) > reach || rate * size > SLEEP_SPEED * 6) {
+    l.anchor.copy(l.p);
+    l.still = 0;
+  } else if ((l.still += dt) > SLEEP_AFTER) {
+    l.rest = true;
+    l.v.set(0, 0, 0);
+    l.spin.set(0, 0, 0);
+  }
+}

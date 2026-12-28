@@ -105,6 +105,7 @@ export function patrolInstances(art: RaceArt, cars: THREE.Group[]) {
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     mesh.matrixAutoUpdate = mesh.matrixWorldAutoUpdate = false;
     mesh.visible = false;
+    mesh.castShadow = mesh.receiveShadow = true;
     art.root.add(mesh);
     return { parts, mesh };
   });

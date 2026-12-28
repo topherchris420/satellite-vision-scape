@@ -1,15 +1,18 @@
 import * as T from "three";
 import { SUN } from "./sunset";
 import { heading, path } from "./course";
+import { subsurface } from "../effects/Subsurface";
 
 export type Point = [number, number, number];
 type Tint = T.ColorRepresentation;
 type Surface = "solid" | "lit" | "panel" | "shade";
 
-const panelMaterial = () => {
+const panelMaterial = (full: boolean) => {
   // Use barycentric edge distances rather than drawing a second wire mesh.
   // Fade the seams once the panels are less than a few pixels across.
-  const mat = new T.MeshLambertMaterial({ vertexColors: true });
+  const mat = full
+    ? new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.46 })
+    : new T.MeshLambertMaterial({ vertexColors: true });
   mat.onBeforeCompile = (shader) => {
     shader.vertexShader =
       "attribute vec3 tri;varying vec3 panel;\n" +
@@ -25,14 +28,75 @@ const panelMaterial = () => {
         diffuseColor.rgb *= 1.0-.23*seam*(1.-smoothstep(.07,.32,max(g.x,max(g.y,g.z))));`,
       );
   };
-  return mat;
+  // A radome is a skin stretched thin enough to let a signal through. Low sun
+  // gets through it too.
+  return full
+    ? subsurface(mat, { tint: [1, 0.72, 0.5], wrap: 0.45, through: 0.85, focus: 3 })
+    : mat;
 };
 
-export function sceneryMaterials() {
+/**
+ * Concrete, painted steel and rock share one batch and one colour each. Lay
+ * the road's relief tile over them from three sides for grain, roughness and
+ * grime in the joints, with streaks where rain has run down the walls.
+ */
+export function weathered(relief: T.Texture, look: T.MeshStandardMaterialParameters = {}) {
+  const mat = new T.MeshStandardMaterial({
+    vertexColors: true,
+    side: T.DoubleSide,
+    roughness: 0.8,
+    metalness: 0.1,
+    ...look,
+  });
+  const wet = { value: 0 };
+  mat.userData.wet = wet;
+  mat.customProgramCacheKey = () => "joyride-weathered";
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.wearMap = { value: relief };
+    shader.uniforms.wet = wet;
+    shader.vertexShader =
+      "varying vec3 vPlace,vFace;\n" +
+      shader.vertexShader.replace(
+        "#include <project_vertex>",
+        "#include <project_vertex>\nvPlace=(modelMatrix*vec4(transformed,1.)).xyz;vFace=objectNormal;",
+      );
+    shader.fragmentShader =
+      "varying vec3 vPlace,vFace;uniform sampler2D wearMap;uniform float wet;\n" +
+      shader.fragmentShader
+        .replace(
+          "#include <color_fragment>",
+          `#include <color_fragment>
+          vec3 side=pow(abs(normalize(vFace)),vec3(5.)); side/=side.x+side.y+side.z;
+          vec4 wearX=texture2D(wearMap,vPlace.zy/3.1),wearY=texture2D(wearMap,vPlace.xz/3.1),
+               wearZ=texture2D(wearMap,vPlace.xy/3.1);
+          vec4 wear=wearX*side.x+wearY*side.y+wearZ*side.z;
+          float run=texture2D(wearMap,vec2((vPlace.x+vPlace.z)/2.3,vPlace.y/31.)).a*(1.-side.y);
+          diffuseColor.rgb*=(.52+.84*wear.b)*(1.-.34*run)*(1.-.22*wet*side.y);`,
+        )
+        .replace(
+          "#include <roughnessmap_fragment>",
+          `#include <roughnessmap_fragment>
+          roughnessFactor=clamp(.44+.6*wear.a-wet*(.18+.34*side.y),.16,1.);`,
+        )
+        .replace(
+          "#include <normal_fragment_maps>",
+          `#include <normal_fragment_maps>
+          normal=normalize(normal+mat3(viewMatrix)*.62*(
+            side.x*vec3(0.,wearX.g-.5,wearX.r-.5)+side.y*vec3(wearY.r-.5,0.,wearY.g-.5)
+            +side.z*vec3(wearZ.rg-.5,0.)));`,
+        );
+  };
+  return mat;
+}
+
+/** With a relief tile the scenery is lit and textured in full. Without one it is plain. */
+export function sceneryMaterials(relief: T.Texture | null = null) {
   return {
-    solid: new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide }),
+    solid: relief
+      ? weathered(relief)
+      : new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide }),
     lit: new T.MeshBasicMaterial({ vertexColors: true }),
-    panel: panelMaterial(),
+    panel: panelMaterial(!!relief),
     shade: new T.ShaderMaterial({
       transparent: true,
       depthWrite: false,
@@ -116,7 +180,8 @@ const storage = () => ({
 
 // Each chunk owns a single mesh per surface. A position relative to the
 // current anchor is [right, height, forward], with distances in metres.
-export function sceneryBatch(parts: ReturnType<typeof primitives>) {
+// With `sunlit` a shadow map draws the long shadows, so none are painted on.
+export function sceneryBatch(parts: ReturnType<typeof primitives>, sunlit = false) {
   const surfaces = { solid: storage(), lit: storage(), panel: storage(), shade: storage() };
   const points: number[] = [],
     rgb: number[] = [],
@@ -254,9 +319,11 @@ export function sceneryBatch(parts: ReturnType<typeof primitives>) {
   // Project the endpoints once at scene construction. The soft-edged
   // strips share the contact-shadow batch, even on the lightweight path.
   function castStrip(a: Point, b: Point, width: number) {
+    if (sunlit) return;
     const start = local(...a).addScaledVector(SUN, -a[1] / SUN.y);
     const end = local(...b).addScaledVector(SUN, -b[1] / SUN.y);
-    const dx = end.x - start.x, dz = end.z - start.z;
+    const dx = end.x - start.x,
+      dz = end.z - start.z;
     const length = Math.hypot(dx, dz);
     if (length < 0.01) return;
     const center = start.lerp(end, 0.5);

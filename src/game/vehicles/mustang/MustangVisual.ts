@@ -143,21 +143,25 @@ export class MustangVisual implements VehicleModel {
     for (const n of this.needles) n.castShadow = false;
     const plate = new THREE.Mesh(
       lib.sharedGeometry("mustang-plate", () => new THREE.PlaneGeometry(0.3, 0.148)),
-      lib.etchedPlate("PNY", this.variant.callsign.replace(/\D/g, "").padStart(3, "0"), PLATE_MARKS[this.variant.mark]),
+      lib.etchedPlate("V3D", this.variant.callsign.replace(/\D/g, "").padStart(3, "0"), PLATE_MARKS[this.variant.mark]),
     );
     plate.position.set(0, 0.7985, -2.1388);
     plate.rotation.y = Math.PI;
     this.root.add(plate, this.shade.mesh);
   }
 
-  /** Arcade presentation has a chassis pose but no soft-body wheel transforms. */
-  poseRigid(spin: number, steer: number, speed: number): boolean {
+  /**
+   * Arcade presentation has a chassis pose but no soft-body wheel transforms.
+   * `travel` is how far each wheel stands above its place in the body, metres.
+   */
+  poseRigid(spin: number, steer: number, speed: number, travel?: readonly number[]): boolean {
     if (!this.steering) return false;
     this.steering.quaternion.setFromAxisAngle(this.column, steer * this.spec.steering.wheelRatio);
     this.needles[1].quaternion.setFromAxisAngle(this.dialNormal, SWEEP * (1 - 2 * clamp(speed / SPEED_FULL, 0, 1)));
     for (let i = 0; i < this.wheels.length; i++) {
       const wheel = this.wheels[i];
-      wheel.position.set(i & 1 ? -WHEEL.track : WHEEL.track, WHEEL.radius, i < 2 ? WHEEL.frontX : WHEEL.rearX);
+      const y = WHEEL.radius + (travel?.[i] ?? 0);
+      wheel.position.set(i & 1 ? -WHEEL.track : WHEEL.track, y, i < 2 ? WHEEL.frontX : WHEEL.rearX);
       wheel.rotation.set(spin, i < 2 ? steer : 0, 0, "YXZ");
     }
     return true;

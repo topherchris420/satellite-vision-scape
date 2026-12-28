@@ -1,6 +1,6 @@
 # The Mustangs, and vehicles that bend
 
-Choose **Drive the Mustang** on the landing card and you are at the driver’s door of a white 1994–95 Mustang convertible with a red cabin; the game opens it and lets you in. Or choose **Walk the site**: two of them are parked about 25 m ahead of you, both white over red leather, one with its white top up (`PNY 001`), one with a black top (`PNY 002`). They are left-hand drive, so get in on the left. `B`, or the eye button on a touch screen, switches between the view from behind and the view from the character's own eyes, at the wheel or on foot.
+Choose **Drive the Mustang** on the landing card and you are at the driver’s door of a white 1994–95 Mustang convertible with a red cabin; the game opens it and lets you in. Or choose **Walk the site**: two of them are parked about 25 m ahead of you, both white over red leather, one with its white top up (`V3D 001`), one with a black top (`V3D 002`). They are left-hand drive, so get in on the left. `B`, or the eye button on a touch screen, switches between the view from behind and the view from the character's own eyes, at the wheel or on foot.
 
 They are fiction. They stand for nothing about the real site.
 
@@ -34,7 +34,7 @@ Each holds one wheel, drawn four times, so a car on screen is 85,885 triangles o
 
 Under the car lies its own dark (`ContactShade.ts`): how much of the sky the body and tyres hide from each patch of ground, worked out from their real sizes and laid over whatever the car stands on. The sun’s shadow alone left the car looking as if it hovered.
 
-Each number plate carries a mark etched between its letters and its digits: 庚午 on the white-topped car, a small emblem on the black-topped one. They are cut into the plate and barely darker than it, seen mostly by the light their edges catch, so they read from a step away and disappear from across the lot. `native/Mustang/marks.py` draws both; `python marks.py ../../src/game/vehicles/mustang/plateMarks.ts` writes them out for the game.
+Each number plate carries a mark etched between its letters and its digits: 庚午 on the white-topped car, a small emblem on the black-topped one. In the game they are filled with the same black as the lettering and drawn as heavy, so they show from the car behind. The studio's plate, which has no lettering, keeps them as bare cuts, barely darker than the plate. `native/Mustang/marks.py` draws both; `python marks.py ../../src/game/vehicles/mustang/plateMarks.ts` writes them out for the game.
 
 It is a likeness, not an official product: the tyre brand is invented, the badge on the tail is a plain oval, and the horse is drawn from scratch.
 

@@ -11,7 +11,8 @@ import {
   SWEEP,
   YARD,
 } from "@/game/joyride/course";
-import { upcomingScar } from "@/game/joyride/stormRoad";
+import { groundZero, wayOut } from "@/game/joyride/airstrike";
+import { holeAhead } from "@/game/joyride/craters";
 import type { JoyrideState } from "@/game/joyride/model";
 import { strikeClock } from "@/game/joyride/presentation";
 import type { Settings } from "@/game/joyride/settings";
@@ -24,6 +25,7 @@ const ink = "#0a0e20",
 const tau = Math.PI * 2;
 const centre = new Vector3(),
   point = new Vector3();
+const up = new Vector3(0, 1, 0);
 const storm = strikeClock();
 
 function radar(g: CanvasRenderingContext2D, state: JoyrideState) {
@@ -88,6 +90,44 @@ function radar(g: CanvasRenderingContext2D, state: JoyrideState) {
     locate(p.s, p.x);
     circle(point.x, point.z, ramp ? 4 : 3, ramp ? cyan : pink);
   }
+  for (const hole of state.craters) {
+    if (Math.abs(hole.s - c.s) > 125) continue;
+    locate(hole.s, hole.x);
+    circle(point.x, point.z, 3.4, amber);
+    circle(point.x, point.z, 1.9, ink);
+  }
+  for (const m of state.missiles) {
+    // The marker it will hit, and the missile on its way there.
+    locate(m.aim.s, m.aim.x);
+    g.beginPath();
+    g.arc(point.x, point.z, 5.5, 0, tau);
+    g.strokeStyle = pink;
+    g.lineWidth = 2;
+    g.stroke();
+    point.set(m.p.x, 0, m.p.z).sub(centre).multiplyScalar(0.7);
+    circle(point.x, point.z, 2.6, white);
+  }
+  if (state.heli) {
+    locate(state.heli.s, state.heli.x);
+    // Keep it on the rim when it is further off than the dial reaches.
+    g.save();
+    g.rotate(heading(c.s));
+    point.applyAxisAngle(up, -heading(c.s));
+    const far = Math.hypot(point.x - c.x * 0.7, point.z + 16);
+    const fit = Math.min(1, 57 / Math.max(1, far));
+    g.translate(c.x * 0.7 + (point.x - c.x * 0.7) * fit, -16 + (point.z + 16) * fit);
+    g.rotate(state.elapsed * 9);
+    g.strokeStyle = state.heli.tell > 0 ? pink : cyan;
+    g.lineWidth = 2.6;
+    for (let i = 0; i < 2; i++) {
+      g.rotate(Math.PI / 2);
+      g.beginPath();
+      g.moveTo(-8, 0);
+      g.lineTo(8, 0);
+      g.stroke();
+    }
+    g.restore();
+  }
   g.restore();
   g.beginPath();
   g.moveTo(0, 7);
@@ -114,6 +154,18 @@ export function threat(r: JoyrideState) {
   return { play: r.play, tell: unit.tell, from, open: r.play === "ram" ? -from : r.boxOpen };
 }
 
+/** What the helicopter is doing to you now, and the way off the marker once there is one. */
+export function strike(r: JoyrideState) {
+  if (!r.heli || r.heli.tell <= 0) return null;
+  const from = r.heli.s < r.car.s ? "behind" : "ahead";
+  const out = wayOut(r);
+  if (!out) return r.heli.rounds > 0 ? { from, tell: r.heli.tell, open: 0, ttg: Infinity } : null;
+  // Once you are clear of the marker there is nothing left to say.
+  const { aim } = groundZero(r)!;
+  const clear = Math.abs(r.car.x - aim.x) > 3.6;
+  return { from, tell: 1, open: out.open, ttg: out.ttg, clear };
+}
+
 export function prompt(r: JoyrideState): Message {
   const recent = (t: number, d: number) => t >= 0 && r.elapsed - t < d;
   const { s, x, speed } = r.car;
@@ -121,10 +173,14 @@ export function prompt(r: JoyrideState): Message {
     if (Math.abs(x) > 6 && s < YARD.start) return ["STEER " + word(-x), pink];
     return ["FLOOR IT!", pink];
   }
+  if (recent(r.lastStruck, 0.95)) return ["DIRECT HIT", pink];
+  const lock = strike(r);
+  if (lock?.open)
+    return lock.clear
+      ? ["INCOMING", pink, "Hold " + word(lock.open)]
+      : ["INCOMING", pink, "Swerve " + word(lock.open)];
   if (recent(r.lastCrash, 0.78)) return ["IMPACT", pink];
-  if (recent(r.lastRough, 0.65)) return ["BROKEN PAVEMENT", amber, "Ease off the throttle"];
-  const scar = upcomingScar(r);
-  if (scar) return ["ROAD DAMAGE AHEAD", amber, "Follow the clear lane"];
+  if (lock) return ["MISSILE LOCK", pink, "Air One is " + lock.from];
   if (r.airtime > 0) return ["AIR TIME   " + r.airtime.toFixed(2) + " s", acid];
   const danger = threat(r);
   if (danger?.play === "ram")
@@ -132,6 +188,10 @@ export function prompt(r: JoyrideState): Message {
   if (danger?.play === "box")
     return ["BOXED IN", pink, "Gap " + word(danger.open) + ", or nitro through"];
   if (danger) return ["CUTTING ACROSS", pink, "Go " + word(danger.open)];
+  if (recent(r.lastEvaded, 1)) return ["MISSILE DODGED   +400", acid];
+  const hole = holeAhead(r);
+  if (hole)
+    return ["CRATER   " + Math.ceil(hole.s - s) + " M", amber, "Keep " + word(roundHole(r, hole))];
   if (recent(r.lastClear, 1.65)) return ["CLEARED   +2,500", acid];
   if (recent(r.lastSweep, 1.5)) return ["DOME SWEEP   +1,500", acid];
   if (recent(r.lastYard, 1.5)) return ["YARD CUT   +1,500", acid];
@@ -171,11 +231,18 @@ export function prompt(r: JoyrideState): Message {
   return ["", white];
 }
 
+/** The side of a hole with road left on it. */
+function roundHole(r: JoyrideState, hole: { x: number; radius: number }) {
+  const side = Math.sign(r.car.x - hole.x) || (hole.x > 0 ? -1 : 1);
+  return Math.abs(hole.x + side * (hole.radius + 1.6)) < 6.6 ? side : -side;
+}
+
 /** What the tyres are doing, in a word, when it is not simply gripping. */
 function surface(r: JoyrideState): [string, string] | null {
   if (r.airtime > 0) return null;
+  if (r.load < 0.4) return ["NO GRIP", pink];
   if (r.lock > 0.35) return ["LOCKED", pink];
-  if (r.roughRoad > 0.15) return ["ROUGH", amber];
+  if (r.roughRoad > 0.15) return ["RUBBLE", amber];
   if (r.water > 0.15) return ["WATER", cyan];
   if (r.yard === "in") return ["LOOSE", amber];
   if (r.drifting) return ["SLIDE", acid];
@@ -310,7 +377,12 @@ export function instruments(
   text("DRIFT  " + Math.floor(r.driftPoints).toLocaleString("en-US"), 0, 75, 18, acid, "right");
   g.restore();
 
-  const danger = threat(r);
+  const patrol = threat(r);
+  const air = strike(r);
+  // A missile outranks a cruiser. It has no side it comes from, only a way out.
+  const danger = air?.open
+    ? { play: "air", tell: 1 - air.ttg / 1.4, from: 0, open: air.open }
+    : patrol;
   if (danger) {
     // Colour, shape and side all say the same thing: solid wedges come at you, open arrows lead out.
     const reach = Math.min(230 * size, w * 0.37);
@@ -344,7 +416,8 @@ export function instruments(
       }
       g.restore();
     };
-    if (danger.play !== "box") wedge(danger.from, -danger.from, pink, true);
+    if (danger.play === "ram" || danger.play === "cut")
+      wedge(danger.from, -danger.from, pink, true);
     wedge(danger.open, danger.open, acid, false);
   }
 
@@ -421,7 +494,15 @@ export function instruments(
         ? "Did he just jump us?"
         : age > 0.3 && age < 1.7
           ? "[Thunder]"
-          : "";
+          : r.heli && r.heli.fired === 0 && r.heli.tell > 0
+            ? "Air One has a clean lock."
+            : r.struck === 1 && r.elapsed - r.lastStruck < 1.8
+              ? "Good hit. He’s still rolling."
+              : air && !air.open
+                ? "[Missile lock tone]"
+                : r.blasts.length && r.elapsed - r.blasts[r.blasts.length - 1].t < 1.1
+                  ? "[Explosion]"
+                  : "";
   if (caption) {
     const fs = Math.min(22, Math.max(15, 20 * size)),
       y = h - bottom - (small && !short ? 118 : touch ? 16 : Math.max(61, h * 0.03 + 42));

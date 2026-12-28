@@ -5,6 +5,7 @@ import {
   HALF_WIDTH,
   LENGTH,
   RAMPS,
+  STREET,
   SWEEP,
   YARD,
   curvature,
@@ -26,6 +27,7 @@ const amber = 0xffad21,
 // height of a neon crossbar leaves room above every vehicle and camera.
 export function trackside(kit: SceneryBatch, from: number, to: number) {
   const { site, box, pin, rod, castStrip } = kit;
+  const { lamp, fin, rib } = STREET;
   const inside = (s: number) => s >= from && s < to;
 
   for (let s = Math.ceil(from / 4) * 4; s < to; s += 4) {
@@ -59,30 +61,34 @@ export function trackside(kit: SceneryBatch, from: number, to: number) {
         box(x, 0.7, 0, 0.123, 0.024, length, concrete);
         box(x - a * 0.064, 0.56, 0, 0.025, 0.092, 0.27, white, true);
       }
-      if (s % 28 === 0) {
+      if (s % lamp.gap === 0) {
         const side = a * (edge + 1.35);
         castStrip([side, 0, 0], [side, 9.8, 0], 0.51);
         box(side, 4.9, 0, 0.15, 9.8, 0.15, metal);
         box(side, 9.6, 0, 2.2, 0.125, 0.14, metal);
         box(side - a * 1.5, 9.5, 0, 1.49, 0.19, 0.38, black);
-        box(side - a * 1.5, 9.39, 0, 1.31, 0.07, 0.34, a > 0 ? cyan : white, true);
+        box(side - a * 1.5, lamp.y, 0, lamp.wide, 0.07, lamp.long, a > 0 ? cyan : white, true);
         pin(side - a * 1.5, 9.32, 0, a > 0 ? 0x3edaff : 0xff9941, 2.45);
       }
     }
   }
   // Neon fins sit beyond the impact rails. Their spacing and optical centre
   // also locate the low-cost specular streaks in the road shader.
-  for (let s = Math.ceil((from - 14) / 56) * 56 + 14; s < to; s += 56) {
+  for (
+    let s = Math.ceil((from - fin.first) / fin.gap) * fin.gap + fin.first;
+    s < to;
+    s += fin.gap
+  ) {
     if (s > LENGTH) break;
     site(s);
     for (const side of [-1, 1]) {
       if (side > 0 && s > YARD.start - 6 && s < YARD.end + 6) continue;
-      const x = side * 9.35,
+      const x = side * fin.x,
         tint = side > 0 ? coral : cyan;
       box(x, 2.9, 0, 0.3, 5.8, 0.25, metal);
       box(x, 3.65, 0, 1.84, 4.82, 0.32, black);
       for (const edge of [-1, 1]) {
-        box(x + edge * 0.87, 3.65, 0, 0.065, 4.75, 0.35, tint, true);
+        box(x + edge * 0.87, fin.y, 0, 0.065, fin.tall, fin.long, tint, true);
         box(x, 3.65 + edge * 2.34, 0, 1.76, 0.068, 0.35, tint, true);
       }
       for (let j = -1; j <= 1; j++) {
@@ -106,18 +112,18 @@ export function trackside(kit: SceneryBatch, from: number, to: number) {
     }
   }
   for (const [start, end] of GATES) {
-    for (let s = start; s <= end; s += 6) {
+    for (let s = start; s <= end; s += rib.gap) {
       if (!inside(s)) continue;
       site(s);
       for (const side of [-1, 1]) {
         const x = side * (HALF_WIDTH + 0.49);
         castStrip([x, 0, 0], [x, 9.6, 0], 1.25);
         box(x, 4.8, 0, 0.48, 9.6, 0.7, metal);
-        box(x - side * 0.27, 4.98, 0, 0.075, 7.95, 0.51, side > 0 ? coral : cyan, true);
+        box(side * rib.x, rib.y, 0, 0.075, rib.tall, rib.long, side > 0 ? coral : cyan, true);
       }
       castStrip([-8, 9.6, 0], [8, 9.6, 0], 1.5);
       box(0, 9.6, 0, 16.42, 0.51, 0.7, silver);
-      box(0, 9.28, 0, 12.8, 0.1, 0.34, (s - start) % 12 === 0 ? coral : cyan, true);
+      box(0, rib.top, 0, rib.wide, 0.1, 0.34, (s - start) % 12 === 0 ? coral : cyan, true);
     }
   }
   buildYard(kit, inside);

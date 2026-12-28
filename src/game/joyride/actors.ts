@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { MeshBatcher } from "../core/MeshBatcher";
+import { subsurface } from "../effects/Subsurface";
 import { RESPONSE_UNIT } from "../freeroam/fleet";
 import { CharacterAnimator } from "../player/CharacterAnimator";
 import { CharacterVisual, CHARACTER_PELVIS_HEIGHT } from "../player/CharacterVisual";
@@ -9,11 +10,18 @@ import { MustangVisual } from "../vehicles/mustang/MustangVisual";
 import { MUSTANG_SPEC, MUSTANGS } from "../vehicles/mustang/spec";
 import { mountedBody } from "./mounted";
 import { batchPatrol, compactRig, patrolInstances } from "./compactRig";
+import { airArt } from "./airArt";
 import { heading, path } from "./course";
+import { craterArt } from "./craterArt";
+import { roadHeight } from "./craters";
 import type { JoyrideState, Pursuer, Rider } from "./model";
 import { bodywork } from "./bodywork";
-import { chassis } from "./chassis";
+import { chassis, struts } from "./chassis";
+import type { Mover } from "./film";
+import { gloss } from "./gloss";
 import { rival } from "./rival";
+import { MIRROR_LAYER, type Scene } from "./scene";
+import { brokenAsphalt } from "./sunset";
 import { createTrails } from "./trails";
 import { lightBar, nitro, RaceArt, underCar } from "./vehicleLights";
 
@@ -29,27 +37,63 @@ export interface Comfort {
   flashing: boolean;
 }
 
-async function driver(art: RaceArt, lib: VehicleMaterialLibrary, lite: boolean) {
+/**
+ * The white car, as film would take it at dusk. At its daylight white it
+ * burned out against the wet road, and enamel that has burned out shows
+ * nothing of what is around it.
+ */
+const EVENING = {
+  ...MUSTANGS.white,
+  trim: {
+    ...MUSTANGS.white.trim,
+    paint: [0.52, 0.525, 0.515],
+    roof: [0.47, 0.465, 0.445],
+  },
+} as const;
+
+async function driver(
+  art: RaceArt,
+  lib: VehicleMaterialLibrary,
+  lite: boolean,
+  ground: Scene["ground"],
+) {
   const car = art.keep(
-    new MustangVisual(MUSTANG_SPEC, MUSTANGS.white, lib, lite ? "phone" : undefined, "rigid"),
+    new MustangVisual(MUSTANG_SPEC, EVENING, lib, lite ? "phone" : undefined, "rigid"),
   );
   await car.ready;
   if (!car.poseRigid(0, 0, 0)) throw new Error("The Mustang could not be loaded.");
   // The independent ground projection below stays on the road during jumps.
   const shade = car.root.getObjectByName("contact-shade");
   if (shade) shade.visible = false;
+  // Before anything else hangs on the car: these are its own materials, not the pool's.
+  const street = lite ? null : gloss(car.root, ground);
   const mount = mountedBody(car.root, art);
   const wear = bodywork(car.root);
   const best = rival(art, car.root, lite);
   const springs = chassis();
+  const wheels = struts();
   const floor = underCar(art, car.root, true, lite);
   const boost = nitro(art, car.root, floor.contact, lite);
   const tails = [-1, 1].map((side) =>
     art.halo(car.root, 0xff171b, side * 0.64, 0.8, -2.21, 1.38, 0.73),
   );
   const person = art.keep(new CharacterVisual());
+  const skin = new Set<THREE.Material>();
   const animator = new CharacterAnimator();
   const seat = MUSTANG_SPEC.seats.driver;
+  if (!lite)
+    person.root.traverse((o) => {
+      // Skin is the one physical material on the driver. Light goes into it and comes out red.
+      if (o instanceof THREE.Mesh && o.material instanceof THREE.MeshPhysicalMaterial)
+        skin.add(o.material);
+    });
+  for (const m of skin)
+    subsurface(m, { tint: [1, 0.36, 0.22], wrap: 0.42, through: 0.7, focus: 4 });
+  // The wet road shows the car. Its lamps are already in the road's own shader.
+  if (!lite)
+    car.root.traverse((o) => {
+      if (o instanceof THREE.Mesh) o.layers.enable(MIRROR_LAYER);
+    });
   person.root.position.set(seat[0], seat[1] - CHARACTER_PELVIS_HEIGHT, seat[2]);
   car.root.add(person.root);
   art.root.add(car.root);
@@ -79,7 +123,7 @@ async function driver(art: RaceArt, lib: VehicleMaterialLibrary, lite: boolean) 
     car.root.add(silhouette);
     compactRig(art, silhouette, 0x897e61);
   }
-  return (
+  const update = (
     state: JoyrideState,
     dt: number,
     reducedMotion: boolean,
@@ -94,8 +138,8 @@ async function driver(art: RaceArt, lib: VehicleMaterialLibrary, lite: boolean) 
     place(car.root, r);
     // The body moves on its springs over the pose the simulation gives it.
     const sprung = springs.update(state, dt, reducedMotion);
-    car.root.rotation.x += sprung.pitch;
-    car.root.rotation.z += sprung.roll;
+    car.root.rotation.x += sprung.pitch - state.ride.pitch;
+    car.root.rotation.z += sprung.roll + state.ride.roll;
     car.root.position.y += sprung.heave;
     const stopping = state.braking || state.drifting;
     car.setLights(true, stopping);
@@ -104,15 +148,19 @@ async function driver(art: RaceArt, lib: VehicleMaterialLibrary, lite: boolean) 
       const dead = i === 0 && state.damage > 0.6;
       lamp.material.opacity = dead ? 0.08 : stopping ? 1 : 0.53;
     }
-    car.poseRigid(r.s / MUSTANG_SPEC.tyreRadius, -r.steer, r.speed);
+    car.poseRigid(r.s / MUSTANG_SPEC.tyreRadius, -r.steer, r.speed, wheels(state, car.root, dt));
     if (silhouette) silhouette.visible = !cockpit;
     person.visible = !lite || cockpit;
     person.headVisible = !cockpit;
     if (person.visible) seated(dt, -r.steer);
+    street?.(r);
     floor.place(r);
+    // There is no road to lie on over a hole.
+    floor.floor.visible = roadHeight(state, r.s, r.x) > -0.12;
     boost(state.boosting, state.elapsed, reducedMotion);
     return car.root;
   };
+  return { update, root: car.root };
 }
 
 /** Build the game's response unit once. The pool shares all its meshes and lamp materials. */
@@ -181,7 +229,9 @@ function police(art: RaceArt, lib: VehicleMaterialLibrary, lite: boolean) {
     for (let i = used; i < pool.length; i++)
       pool[i].body.visible = pool[i].floor.floor.visible = false;
   }
-  return { update, submit };
+  /** Everything drawn for them, but not the light and shade they lay on the road. */
+  const shown = [...bodies, ...art.root.children.filter((o) => o instanceof THREE.InstancedMesh)];
+  return { update, submit, bodies, shown };
 }
 
 /** Each striped barricade is one rigid prop, not a set of individually simulated boards. */
@@ -229,14 +279,34 @@ function barriers(art: RaceArt) {
   };
 }
 
-export async function createActors(scene: THREE.Scene, lite: boolean) {
+const mover = (
+  root: THREE.Object3D,
+  x: number,
+  y: number,
+  z: number,
+  w: number,
+  h: number,
+  d: number,
+): Mover => ({ root, centre: new THREE.Vector3(x, y, z), half: new THREE.Vector3(w, h, d) });
+
+export async function createActors(
+  { scene, ground }: Pick<Scene, "scene" | "ground">,
+  lite: boolean,
+) {
   const art = new RaceArt();
   try {
     const materials = art.keep(new VehicleMaterialLibrary());
-    const player = await driver(art, materials, lite);
+    const player = await driver(art, materials, lite, ground);
     const chase = police(art, materials, lite);
     const props = barriers(art);
     const trails = createTrails(art, lite);
+    const wreckage = art.keep(
+      craterArt(art.root, art.keep(brokenAsphalt(ground.road)), lite, lite ? null : ground.detail),
+    );
+    const air = art.keep(airArt(art, ground, lite));
+    // The wet road shows what is overhead, and who is behind.
+    for (const o of [air.ship, air.smoke, ...chase.shown])
+      o.traverse((part) => part.layers.enable(MIRROR_LAYER));
     scene.add(art.root);
     return {
       update(
@@ -247,13 +317,21 @@ export async function createActors(scene: THREE.Scene, lite: boolean) {
         hood = false,
         ghost: Rider | null = null,
       ) {
-        const body = player(state, dt, reducedMotion, cockpit, hood, ghost);
+        const body = player.update(state, dt, reducedMotion, cockpit, hood, ghost);
         chase.update(state, flashing);
         props(state, reducedMotion);
+        wreckage.update(state, dt, reducedMotion);
         trails(state, dt, reducedMotion);
+        air.update(state, dt, { reducedMotion, flashing }, cockpit || hood);
         return body;
       },
       submit: chase.submit,
+      /** What the camera's shutter has to follow: every vehicle, by the box it fills. */
+      movers: [
+        mover(player.root, 0, 0.78, 0, 1.08, 0.75, 2.5),
+        mover(air.ship, 0, 0.2, -1.6, 6, 2.6, 7),
+        ...chase.bodies.map((body) => mover(body, 0, 1.22, 0, 1.15, 1.19, 2.6)),
+      ],
       dispose: () => art.dispose(),
     };
   } catch (error) {

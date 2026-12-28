@@ -15,11 +15,13 @@ import {
   waterAt,
   YARD,
 } from "./course";
-import type { Impact, JoyrideInput, JoyrideState, Rider } from "./model";
+import { airstrike, newHelicopter } from "./airstrike";
+import { crash, hit } from "./contacts";
+import type { JoyrideInput, JoyrideState, Rider } from "./model";
 import { conditions } from "./presentation";
 import { pursuer, pursuit } from "./pursuit";
 import { RULES, type Mode } from "./rules";
-import { revealScars, scarSurface, STORM_SCARS } from "./stormRoad";
+import { restingRide, suspend } from "./ride";
 
 export const STEP = 1 / 120;
 export const LIMIT = RULES.arcade.limit;
@@ -32,7 +34,7 @@ function rider(s: number, x: number, speed: number): Rider {
   return { s, x, speed, y: 0, roll: 0, yaw: 0, pitch: 0, steer: 0, active: true };
 }
 
-export function newRun(mode: Mode = "arcade", aerialFinale = false): JoyrideState {
+export function newRun(mode: Mode = "arcade", helicopter = false): JoyrideState {
   const police = [-6, -13, -25, -33].map((s, i) => ({
     ...pursuer(rider(s, (i % 2 ? 1 : -1) * 3.2, 14)),
     active: i < 2,
@@ -52,8 +54,16 @@ export function newRun(mode: Mode = "arcade", aerialFinale = false): JoyrideStat
   ];
   return {
     mode,
-    aerialFinale,
-    scars: STORM_SCARS.map(() => -1),
+    heli: helicopter ? newHelicopter() : null,
+    missiles: [],
+    blasts: [],
+    craters: [],
+    ride: restingRide(),
+    load: 1,
+    evaded: 0,
+    lastEvaded: -1,
+    struck: 0,
+    lastStruck: -1,
     roughRoad: 0,
     lastRough: -1,
     limit: RULES[mode].limit,
@@ -124,33 +134,6 @@ export function newRun(mode: Mode = "arcade", aerialFinale = false): JoyrideStat
   };
 }
 
-/** Log a contact once, with its place on the car. Bodywork is worn, never repaired mid-run. */
-function hit(state: JoyrideState, kind: Impact["kind"], force: number, x: number, z: number) {
-  state.impacts.push({ t: state.elapsed, kind, force, x, z });
-  state.lastImpact = state.elapsed;
-  state.damage = Math.min(
-    1,
-    state.damage +
-      force * (kind === "barricade" || kind === "landing" || kind === "rough-road" ? 0.03 : 0.13),
-  );
-}
-
-function crash(
-  state: JoyrideState,
-  kind: Impact["kind"],
-  severity: number,
-  force: number,
-  x: number,
-  z: number,
-) {
-  state.car.speed *= 1 - severity;
-  state.lastCrash = state.elapsed;
-  state.combo = state.turnLoad = state.driftMeters = state.driftAngle = 0;
-  state.drifting = false;
-  state.heat += 0.35;
-  hit(state, kind, force, x, z);
-}
-
 /** The rails give at a shallow angle and bite at a steep one. */
 function walls(state: JoyrideState, previousS: number, previousX: number) {
   const c = state.car;
@@ -198,11 +181,11 @@ function drive(state: JoyrideState, input: JoyrideInput) {
   const gravel = !airborne && inYard(c.s, c.x);
   state.shaken = Math.max(0, state.shaken - dt);
   const { rain } = conditions(state.elapsed, c.s);
-  const rough = state.aerialFinale && !airborne ? scarSurface(state, c.s, c.x).rough : 0;
-  state.roughRoad = rough;
+  // Broken road is loose, and a tyre with no weight on it holds nothing at all.
   const surface =
     (1 - rules.rain * rain - rules.water * state.water - (gravel ? rules.gravel : 0)) *
-    (1 - 0.25 * rough);
+    (1 - 0.2 * state.roughRoad) *
+    state.load;
   state.grip = surface * (state.shaken > 0 ? 0.62 : 1);
   const upset = state.grip;
   // Weight pitches onto the nose under brakes and onto the tail under power.
@@ -245,8 +228,9 @@ function drive(state: JoyrideState, input: JoyrideInput) {
   c.steer = steering;
   if (!airborne) {
     // Quadratic drag gives a sustainable top speed around 152 km/h without boost.
-    const engine = (pedal ? 0 : nitro ? 24 : throttle * 10.6) * (1 - 0.06 * state.damage);
-    const brakes = pedal * (18 + 1.5 * (surface - 1)) * (1 - 0.42 * state.lock);
+    const engine =
+      (pedal ? 0 : nitro ? 24 : throttle * 10.6) * (1 - 0.06 * state.damage) * state.load;
+    const brakes = pedal * (18 + 1.5 * (surface - 1)) * (1 - 0.42 * state.lock) * state.load;
     const braking = pedal ? brakes : input.handbrake ? (locked ? 6.3 : 10) : 0;
     // Past the angle the tyres can hold, a slide only scrubs speed away.
     const over = Math.max(0, Math.abs(state.driftAngle) - 0.44);
@@ -255,7 +239,7 @@ function drive(state: JoyrideState, input: JoyrideInput) {
       0.00515 * c.speed * c.speed +
       (drift ? 1.6 * Math.abs(steer) : 0) +
       state.water * 5 +
-      rough * 3 +
+      state.roughRoad * 2 +
       over * 46;
     // The drivetrain takes up load progressively. Braking cuts torque
     // immediately and develops full pressure more quickly than the throttle.
@@ -472,6 +456,13 @@ function yard(state: JoyrideState, previousS: number) {
   }
 }
 
+/** A strut that ran out of travel. */
+function thump(state: JoyrideState, force: number, x: number, z: number) {
+  state.lastRough = state.elapsed;
+  state.shaken = Math.max(state.shaken, 0.3 * force);
+  hit(state, "crater", force, x, z);
+}
+
 /** One deterministic tick. The renderer can drop frames without skipping a collision. */
 export function step(state: JoyrideState, input: JoyrideInput) {
   if (state.status !== "running") return;
@@ -479,18 +470,9 @@ export function step(state: JoyrideState, input: JoyrideInput) {
   state.elapsed += STEP;
   drive(state, input);
   jump(state, prev);
-  revealScars(state);
-  if (state.aerialFinale && state.airtime === 0 && state.ramp < 0) {
-    const road = scarSurface(state, state.car.s, state.car.x);
-    state.car.y = road.height;
-    // Road contact is independent of the decorative aircraft and effects.
-    if (road.rough > 0.45 && state.roughRoad <= 0.45 && state.car.speed > 8) {
-      state.lastRough = state.elapsed;
-      state.shaken = Math.max(state.shaken, 0.2 * road.rough);
-      hit(state, "rough-road", 0.18 * road.rough, 0, 0);
-    }
-    state.roughRoad = road.rough;
-  }
+  airstrike(state, STEP);
+  if (state.status !== "running") return;
+  if (state.heli) suspend(state, STEP, thump);
   obstacles(state, prev);
   yard(state, prev);
   // Every sector has a fresh patrol, even if the player lost the last one.

@@ -211,6 +211,7 @@ Beat the lockdown on a 2.49 km sprint through a sunset rainstorm: 72 seconds in 
 
 - **Drive** with WASD or the arrow keys. Hold **Shift** for nitrous. Hold a hard turn at speed to slide, or use **Space** while turning to break traction sooner. Countersteer to catch the slide. Drifting refills the tank. Rain and standing water cost grip, most of all in Expert.
 - **Read the patrol.** A cruiser flashes amber before it moves. The HUD and a warning tone say what is coming and which way is open. Brake or swerve from a ram, take the gap in a box, or break through with nitrous. A hit costs speed and bodywork, not the run. If the cruisers pin you at low speed, get moving before the pink bar fills.
+- **Dodge the missiles.** A fictional police helicopter, Air One, locks on and fires. Leave the red marker once it stops following you, then steer round the crater. Three direct hits wreck the car. Choose **Classic** to play without it. Each version keeps its own records.
 - **Jump** by lining up with each ramp at speed. Clear the cruisers and land for 2,500 points and a nitrous refill. Each second left at the finish is worth 100 points.
 - **Come back** for six medals in each driving mode and a ghost of your fastest escape, with the gap to it in seconds.
 - **Use a controller** with the standard layout: triggers for gas and brake, **A** or **RB** for nitrous, **B** to drift, **Y** for the camera, **LB** to look back, **Menu** to pause.

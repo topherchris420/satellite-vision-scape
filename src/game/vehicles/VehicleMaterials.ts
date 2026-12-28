@@ -165,7 +165,7 @@ function createPlateTexture(text: string): THREE.Texture | null {
 
 /**
  * A plate in its true two-to-one shape, with a mark cut into it between the letters and the
- * digits: hardly darker than the plate, and seen mostly by the light its edges catch.
+ * digits, filled with the same black and as heavy as they are, so it still reads from a car behind.
  * `mark` is an outline on a sheet 100 wide and 200 tall.
  */
 function createEtchedPlateTextures(letters: string, digits: string, mark: string): { map: THREE.Texture; bump: THREE.Texture } | null {
@@ -185,12 +185,16 @@ function createEtchedPlateTextures(letters: string, digits: string, mark: string
   const etched = new Path2D(mark);
   /** Fills the mark, shifted by dx, dy pixels. */
   const cut = (ctx: CanvasRenderingContext2D, fill: string, dx: number, dy: number) => {
-    const scale = 1.06;
+    const scale = 1.4;
     ctx.save();
     ctx.translate(w / 2 - 50 * scale + dx, line - 100 * scale + dy);
     ctx.scale(scale, scale);
-    ctx.fillStyle = fill;
+    ctx.fillStyle = ctx.strokeStyle = fill;
     ctx.fill(etched, "nonzero");
+    // The outlines are an engraver's thin cuts. Widen them to the weight of the lettering.
+    ctx.lineWidth = 4.5;
+    ctx.lineJoin = "round";
+    ctx.stroke(etched);
     ctx.restore();
   };
   cc.fillStyle = "#e9e6dc";
@@ -200,17 +204,16 @@ function createEtchedPlateTextures(letters: string, digits: string, mark: string
   cc.beginPath();
   cc.roundRect(17, 17, w - 34, h - 34, 22);
   cc.stroke();
-  // The lower edge of the cut catches the sky, the upper one is in its own shade.
+  // The lower edge of the cut catches the sky.
   cut(cc, "#fbfaf5", 1.5, 2.5);
-  cut(cc, "#b9b5a9", -1, -1.5);
-  cut(cc, "#d3cfc3", 0, 0);
+  cut(cc, "#151515", 0, 0);
   cc.fillStyle = "#151515";
   cc.textBaseline = "middle";
-  cc.font = "bold 200px Arial, Helvetica, sans-serif";
+  cc.font = "bold 186px Arial, Helvetica, sans-serif";
   cc.textAlign = "right";
-  cc.fillText(letters, w / 2 - 74, line + 10, 400);
+  cc.fillText(letters, w / 2 - 90, line + 10, 384);
   cc.textAlign = "left";
-  cc.fillText(digits, w / 2 + 74, line + 10, 400);
+  cc.fillText(digits, w / 2 + 90, line + 10, 384);
   cc.textAlign = "center";
   cc.font = "bold 44px Arial, Helvetica, sans-serif";
   cc.fillText("COMMONWEALTH · NT", w / 2, 424);

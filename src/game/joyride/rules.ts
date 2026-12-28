@@ -21,6 +21,15 @@ export const RULES = {
     ram: 5.4,
     /** Share of speed a parked roadblock takes. */
     blockade: 0.5,
+    /** Helicopter: seconds of lock-on tone, seconds between attacks. */
+    lock: 1.2,
+    reload: 1.5,
+    /** How fast the marker follows you across the road (m/s), and when it stops. */
+    track: 2.6,
+    commit: 0.66,
+    /** Share of speed a direct hit takes, and its share of the bodywork on top of the blow. */
+    missile: 0.5,
+    wound: 0.23,
   },
   expert: {
     limit: 64,
@@ -33,5 +42,11 @@ export const RULES = {
     rest: 2.3,
     ram: 6.6,
     blockade: 0.62,
+    lock: 0.9,
+    reload: 0.8,
+    track: 4,
+    commit: 0.52,
+    missile: 0.62,
+    wound: 0.37,
   },
 } as const satisfies Record<Mode, object>;

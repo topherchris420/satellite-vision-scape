@@ -5,7 +5,8 @@ export const MOTION = ["full", "reduced"] as const;
 
 export interface Settings {
   mode: Mode;
-  aerialFinale: boolean;
+  /** Air One and its missiles, on their own record board. Off is the classic course. */
+  helicopter: boolean;
   /** Auto picks from the device. Light drops the mirror pass and thins the rain. */
   graphics: (typeof GRAPHICS)[number];
   /** Ceiling on the 3D resolution, as a share of the usual one. */
@@ -29,7 +30,7 @@ export interface Settings {
 export function defaults(reducedMotion = false): Settings {
   return {
     mode: "arcade",
-    aerialFinale: false,
+    helicopter: true,
     graphics: "auto",
     resolution: 1,
     motion: reducedMotion ? "reduced" : "full",
@@ -47,7 +48,7 @@ export function defaults(reducedMotion = false): Settings {
 
 const allowed: { [K in keyof Settings]: readonly Settings[K][] } = {
   mode: ["arcade", "expert"],
-  aerialFinale: [true, false],
+  helicopter: [true, false],
   graphics: GRAPHICS,
   resolution: [1, 0.75, 0.5],
   motion: MOTION,

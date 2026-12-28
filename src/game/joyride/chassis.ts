@@ -1,3 +1,5 @@
+import { Vector3, type Object3D } from "three";
+import { WHEEL } from "../vehicles/mustang/body";
 import type { JoyrideState } from "./model";
 
 /**
@@ -37,7 +39,7 @@ export function chassis() {
       last = state.elapsed;
       for (; seen < state.impacts.length; seen++) {
         const i = state.impacts[seen];
-        if (i.kind === "landing" || i.kind === "rough-road") {
+        if (i.kind === "landing" || i.kind === "crater") {
           heave.rate -= 1.5 * i.force;
           pitch.rate -= 0.35 * i.force;
         } else {
@@ -65,5 +67,36 @@ export function chassis() {
       pose.heave = clamp(heave.at, 0.085) * amount;
       return pose;
     },
+  };
+}
+
+/** Front left first, in the body's frame: +X is the driver's left and +Z is forward. */
+const WHEELS = [WHEEL.frontX, WHEEL.rearX].flatMap((z) => [
+  [WHEEL.track, z],
+  [-WHEEL.track, z],
+]);
+/** How far a wheel can hang below its place in the body, and how far it can be pushed up. */
+const DROOP = 0.09;
+const SQUASH = 0.1;
+
+/**
+ * The body moves on its springs; the wheels stay on the road. Given the body
+ * as it is drawn, returns how far each wheel has to stand above its place in
+ * it. In the air there is no road, so the wheels hang.
+ */
+export function struts() {
+  const travel = [0, 0, 0, 0];
+  const at = new Vector3();
+  return (state: JoyrideState, body: Object3D, dt: number): readonly number[] => {
+    const { car, ride, ramp, airtime } = state;
+    // Quick enough to follow a hole, slow enough that a wheel drops rather than jumps.
+    const follow = 1 - Math.exp(-45 * dt);
+    for (const [i, [x, z]] of WHEELS.entries()) {
+      at.set(x, 0, z).applyQuaternion(body.quaternion).add(body.position);
+      const road = ramp >= 0 ? car.y + z * Math.sin(car.pitch) : ride.hub[i];
+      const want = airtime > 0 ? -DROOP : Math.max(-DROOP, Math.min(SQUASH, road - at.y));
+      travel[i] += (want - travel[i]) * follow;
+    }
+    return travel;
   };
 }
