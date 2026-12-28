@@ -34,7 +34,7 @@ Each holds one wheel, drawn four times, so a car on screen is 85,885 triangles o
 
 Under the car lies its own dark (`ContactShade.ts`): how much of the sky the body and tyres hide from each patch of ground, worked out from their real sizes and laid over whatever the car stands on. The sun’s shadow alone left the car looking as if it hovered.
 
-Each number plate carries a mark etched between its letters and its digits: 庚午 on the white-topped car, a small emblem on the black-topped one. They are cut into the plate and barely darker than it, seen mostly by the light their edges catch, so they read from a step away and disappear from across the lot. `native/Mustang/marks.py` draws both; `python marks.py ../../src/game/vehicles/mustang/plateMarks.ts` writes them out for the game.
+Each number plate carries a mark etched between its letters and its digits: 庚午 on the white-topped car, a small emblem on the black-topped one. In the game they are filled with the same black as the lettering and drawn as heavy, so they show from the car behind. The studio's plate, which has no lettering, keeps them as bare cuts, barely darker than the plate. `native/Mustang/marks.py` draws both; `python marks.py ../../src/game/vehicles/mustang/plateMarks.ts` writes them out for the game.
 
 It is a likeness, not an official product: the tyre brand is invented, the badge on the tail is a plain oval, and the horse is drawn from scratch.
 
