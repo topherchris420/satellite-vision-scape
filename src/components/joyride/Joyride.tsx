@@ -28,8 +28,14 @@ import "./joyride.css";
 
 // The course and the scoring changed together, so these start fresh beside the old best score.
 const settingsKey = "pine-gap.joyride.settings.v1";
-const recordKey = (mode: Mode) => "pine-gap.joyride.record.v2." + mode;
-const ghostKey = (mode: Mode) => "pine-gap.joyride.ghost.v1." + mode;
+// Runs under the helicopter are a different race. They have their own board and their own ghost.
+type Board = Mode | `${Mode}.air`;
+const board = (mode: Mode, helicopter: boolean): Board => (helicopter ? `${mode}.air` : mode);
+const BOARDS: Board[] = ["arcade", "expert", "arcade.air", "expert.air"];
+const recordKey = (on: Board) => "pine-gap.joyride.record.v2." + on;
+const ghostKey = (on: Board) => "pine-gap.joyride.ghost.v1." + on;
+const eachBoard = (best: (on: Board) => Best) =>
+  Object.fromEntries(BOARDS.map((on) => [on, best(on)])) as Record<Board, Best>;
 /** Storage is optional: private browsing, a full quota or a blocked frame. */
 function read(key: string): string | null {
   try {
@@ -110,17 +116,14 @@ export function Joyride() {
   const panel = useRef(false);
   const [pad, setPad] = useState(false);
   const menu = useRef<HTMLElement>(null);
-  const [records, setRecords] = useState<{ [K in Mode]: Best }>(() => ({
-    arcade: blank(),
-    expert: blank(),
-  }));
+  const [records, setRecords] = useState(() => eachBoard(blank));
   const kept = useRef(records);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const result = outcome?.run ?? null;
-  const { sound, music, mode } = settings;
+  const { sound, music, mode, helicopter } = settings;
   const { limit } = RULES[mode];
   const { graphics } = settings;
-  const best = records[mode];
+  const best = records[board(mode, helicopter)];
 
   function show(next: Screen) {
     current.current = next;
@@ -134,12 +137,8 @@ export function Joyride() {
     setOptions(false);
     show("playing");
     if (restart) {
-      const { mode, aerialFinale } = chosen.current;
-      runtime.current.play(
-        true,
-        mode,
-        aerialFinale ? null : parseGhost(read(ghostKey(mode)), mode),
-      );
+      const { mode, helicopter } = chosen.current;
+      runtime.current.play(true, mode, parseGhost(read(ghostKey(board(mode, helicopter))), mode));
     } else runtime.current.play(false);
   }, []);
   const change = useCallback(<K extends keyof Settings>(key: K, value: Settings[K]) => {
@@ -169,10 +168,7 @@ export function Joyride() {
     // Read storage once, before the renderer is built from it.
     const base = defaults(matchMedia("(prefers-reduced-motion: reduce)").matches);
     chosen.current = restore(read(settingsKey), base);
-    kept.current = {
-      arcade: parseRecord(read(recordKey("arcade"))),
-      expert: parseRecord(read(recordKey("expert"))),
-    };
+    kept.current = eachBoard((on) => parseRecord(read(recordKey(on))));
     setSettings(chosen.current);
     setRecords(kept.current);
     enableTouch(matchMedia("(any-pointer:coarse)").matches);
@@ -273,22 +269,17 @@ export function Joyride() {
         " jumps · " +
         Math.floor(state.driftPoints) +
         " drift points · " +
-        view +
-        (state.aerialFinale && state.car.s >= 1660 ? " · Aerial chase, broken pavement" : "");
+        view;
       if (stats.current && stats.current.value !== value) stats.current.value = value;
       if (state.status === "running") return;
-      if (state.aerialFinale) {
-        setOutcome({ run: state, previous: 0, fresh: [] });
-        show(state.status);
-        return;
-      }
-      const before = kept.current[state.mode];
+      const on = board(state.mode, !!state.heli);
+      const before = kept.current[on];
       const { record, fresh, fastest } = improve(before, state);
       if (state.status === "escaped") {
-        kept.current = { ...kept.current, [state.mode]: record };
+        kept.current = { ...kept.current, [on]: record };
         setRecords(kept.current);
-        write(recordKey(state.mode), JSON.stringify(record));
-        if (fastest) write(ghostKey(state.mode), JSON.stringify(runtime.current!.recording()));
+        write(recordKey(on), JSON.stringify(record));
+        if (fastest) write(ghostKey(on), JSON.stringify(runtime.current!.recording()));
       }
       setOutcome({ run: state, previous: before.time, fresh });
       show(state.status);
@@ -407,7 +398,9 @@ export function Joyride() {
         ? "Busted"
         : screen === "timeout"
           ? "Lockdown"
-          : "Pine Gap";
+          : screen === "wrecked"
+            ? "Wrecked"
+            : "Pine Gap";
   const drivingModes = (
     <fieldset className="joy-modes">
       <legend>Driving</legend>
@@ -528,22 +521,27 @@ export function Joyride() {
                   <p>
                     Slide hard turns to refill nitrous, then boost over the cruisers. When one lines
                     up beside you, brake or swerve.
+                    {helicopter &&
+                      " Air One fires at the red marker on the road. Get off it, and steer round the hole it leaves."}
                   </p>
                 </>
               )}
               {!paused && !outcome && drivingModes}
               {!paused && (
                 <fieldset className="joy-modes">
-                  <legend>Final act</legend>
+                  <legend>Air support</legend>
                   <label>
                     <input
                       type="checkbox"
-                      checked={settings.aerialFinale}
-                      onChange={(e) => change("aerialFinale", e.target.checked)}
+                      checked={helicopter}
+                      onChange={(e) => change("helicopter", e.target.checked)}
                     />
                     <span>
-                      <b>Aerial chase</b>
-                      <small>Unranked · helicopter spectacle and broken road</small>
+                      <b>Police helicopter</b>
+                      <small>
+                        Dodge its missiles and the craters they leave. Off is the classic course,
+                        with its own records.
+                      </small>
                     </span>
                   </label>
                 </fieldset>
@@ -584,7 +582,6 @@ export function Joyride() {
                         <RotateCcw size={16} /> Restart
                       </button>
                     ) : (
-                      !settings.aerialFinale &&
                       best.time > 0 && (
                         <strong>
                           Best {mode}
@@ -600,11 +597,10 @@ export function Joyride() {
               </div>
               {outcome && (
                 <>
-                  {outcome.run.aerialFinale ? (
-                    <p>Unranked aerial chase. Classic records and ghosts unchanged.</p>
-                  ) : (
-                    <Medals outcome={outcome} medals={records[outcome.run.mode].medals} />
-                  )}
+                  <Medals
+                    outcome={outcome}
+                    medals={records[board(outcome.run.mode, !!outcome.run.heli)].medals}
+                  />
                   {drivingModes}
                 </>
               )}
@@ -653,7 +649,9 @@ function Summary({ outcome: { run, previous } }: { outcome: Outcome }) {
           ? "They boxed you in. Take the open side, or use nitrous to break through."
           : run.status === "timeout"
             ? "Time ran out. Save a boost for the straights."
-            : "You beat the lockdown with " + (run.limit - run.elapsed).toFixed(1) + " s left."}
+            : run.status === "wrecked"
+              ? "Air One finished the car. Leave the red marker as soon as it stops following you."
+              : "You beat the lockdown with " + (run.limit - run.elapsed).toFixed(1) + " s left."}
       </p>
       <div>
         <b>{Math.floor(run.score).toLocaleString("en-US")} pts</b> {run.elapsed.toFixed(2)} s ·{" "}
@@ -672,6 +670,12 @@ function Summary({ outcome: { run, previous } }: { outcome: Outcome }) {
         <br />
         Rams dodged {run.dodges} · Blocks broken {run.breaks} · Bodywork{" "}
         {Math.round((1 - run.damage) * 100)}%
+        {run.heli && (
+          <>
+            <br />
+            Missiles dodged {run.evaded} · Direct hits {run.struck}
+          </>
+        )}
       </p>
     </div>
   );

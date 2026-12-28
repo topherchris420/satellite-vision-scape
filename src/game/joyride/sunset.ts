@@ -1,5 +1,8 @@
 import * as T from "three";
 import { HALF_WIDTH, LENGTH, heading, path, rightEdge } from "./course";
+import { SKIRT } from "./craters";
+import { GROUND_GLSL, groundLight, shadowDefines, type GroundLight } from "./light";
+import { DECODE_SKY } from "./skylight";
 
 // One direction for the visible sun, vehicle highlights and cast shadows.
 export const SUN = new T.Vector3(0.31, 0.18, -1).normalize();
@@ -23,9 +26,13 @@ export function noiseTile() {
   return noise;
 }
 
-export function sunsetSky(tile: T.Texture) {
+/** `photo` is the HDRI. Without it the sky is drawn from the noise tile alone. */
+export function sunsetSky(tile: T.Texture, photo: T.Texture | null = null) {
   const material = new T.ShaderMaterial({
+    defines: photo ? { PHOTO: 1 } : {},
     uniforms: {
+      photoMap: new T.Uniform(photo),
+      haze: new T.Uniform(new T.Color(0xee9f78)),
       dir: new T.Uniform(SUN),
       weather: new T.Uniform(new T.Vector3(0, 0.18, 0.05)),
       noiseMap: new T.Uniform(tile),
@@ -39,13 +46,43 @@ export function sunsetSky(tile: T.Texture) {
        gl_Position=projectionMatrix*viewMatrix*vec4(position+cameraPosition,1.);
      }`,
     fragmentShader: `
-     uniform vec3 dir,weather;
-     uniform sampler2D noiseMap;
+     uniform vec3 dir,weather,haze;
+     uniform sampler2D noiseMap,photoMap;
      varying vec3 vWorld;
+     ${DECODE_SKY}
      void main() {
        vec3 v=normalize(vWorld);
        float night=weather.z;
-       float h=v.y, r=length(v-normalize(dir-vec3(0.,night*.24,0.)));
+       float h=v.y;
+       #ifdef PHOTO
+         float r=length(v-dir);
+         // The sun is in the middle of the picture.
+         float east=atan(v.x*-dir.z+v.z*dir.x,v.x*dir.x+v.z*dir.z);
+         vec2 at=vec2(east*.15915494+.5,asin(clamp(h,0.,1.))*.63661977);
+         vec3 c=decodeSky(texture2D(photoMap,at).rgb)*.52;
+         float l=dot(c,vec3(.2126,.7152,.0722));
+         // Grade it to this evening: embers low down, bruised violet, then ink.
+         vec3 tint=mix(vec3(1.75,.86,.44),vec3(1.62,.80,.72),smoothstep(.01,.2,h));
+         tint=mix(tint,vec3(.92,.98,1.62),smoothstep(.14,.46,h));
+         tint=mix(tint,vec3(.70,1.,2.05),smoothstep(.34,.9,h));
+         tint=mix(tint,vec3(1.52,.90,.44),.85*exp(-r*3.));
+         c=mix(l*tint,c,.34);
+         // The cloud deck drifts, thickens with the rain and catches the last light.
+         vec2 p=v.xz/max(.03,h+.05)*.008+weather.x*vec2(.00084,.00034);
+         float m=texture2D(noiseMap,p*.59).r+.48*texture2D(noiseMap,p*1.63).g+.205*texture2D(noiseMap,p*4.).b;
+         float cloud=smoothstep(.80,1.2,m)*smoothstep(.03,.2,h);
+         vec3 bank=l*vec3(.20,.23,.34)+vec3(.42,.13,.11)*exp(-max(h,0.)*6.)*(.35+l);
+         c=mix(c,bank,cloud*(.16+.62*weather.y));
+         c*=mix(vec3(1.),vec3(.50,.55,.72),weather.y);
+         vec3 dark=mix(vec3(.085,.075,.17),vec3(.008,.015,.055),smoothstep(.0,.42,h));
+         dark=dark*(.55+min(l,.9)*1.5)*(1.-.45*cloud);
+         c=mix(c,dark,smoothstep(.0,1.,night));
+         c+=vec3(9.,6.4,3.6)*(1.-smoothstep(.024,.031,r))*(1.-night)*(1.-night);
+         // The air between here and the horizon.
+         c=mix(c,haze,.86*exp(-max(h,0.)*17.));
+         if(h<0.)c=mix(vec3(.028,.027,.043),haze,smoothstep(-.10,.0,h));
+       #else
+       float r=length(v-normalize(dir-vec3(0.,night*.24,0.)));
        vec3 c=mix(vec3(1.,.54,.29),vec3(.59,.285,.225),smoothstep(.01,.24,h));
        c=mix(c,vec3(.075,.16,.33),smoothstep(.19,.49,h));
        c=mix(c,vec3(.011,.034,.097),smoothstep(.34,.9,h));
@@ -62,6 +99,7 @@ export function sunsetSky(tile: T.Texture) {
        c+=vec3(1.,.54,.17)*(.93*aureole+1.6*exp(-r*15.))*(1.-night);
        c+=vec3(3.9,3.,2.)*(1.-smoothstep(.027,.032,r))*(1.-night);
        if(h<0.)c=mix(vec3(.028,.027,.043),c,smoothstep(-.08,.0,h));
+       #endif
        gl_FragColor=vec4(c,1.);
        #include <colorspace_fragment>
      }`,
@@ -121,7 +159,17 @@ export function ranges() {
 
 // Use the same arclength coordinate as the cars. Dashed lines and tyre
 // wear follow every curve without projected UVs swimming under the driver.
-export function asphalt(tile: T.Texture, detail: T.Texture, reflection: T.Texture | null) {
+//
+// The same shader lines the craters (`broken`): there the surface has a slope
+// of its own, and its colour comes from how far down through the road it is.
+export function asphalt(
+  tile: T.Texture,
+  detail: T.Texture,
+  reflection: T.Texture | null,
+  light: GroundLight = groundLight(),
+  soft = false,
+  aspect = 1,
+) {
   const positions: number[] = [],
     uv: number[] = [],
     lateral: number[] = [],
@@ -144,8 +192,9 @@ export function asphalt(tile: T.Texture, detail: T.Texture, reflection: T.Textur
   geo.setAttribute("lateral", new T.Float32BufferAttribute(lateral, 2));
   geo.setIndex(indices);
   const material = new T.ShaderMaterial({
-    defines: reflection ? { PLANAR: 1 } : {},
+    defines: { ...(reflection ? { PLANAR: 1 } : {}), ...shadowDefines(soft, aspect) },
     uniforms: {
+      ...light.uniforms,
       reflectionMap: new T.Uniform(reflection),
       storm: new T.Uniform(new T.Vector3()),
       haze: new T.Uniform(new T.Color()),
@@ -159,8 +208,11 @@ export function asphalt(tile: T.Texture, detail: T.Texture, reflection: T.Textur
       pool: new T.Uniform(new T.Vector4(0, -999, 1, 1)),
     },
     vertexShader: `
-     varying vec2 vRoad, roadRight; varying vec3 toEye;
+     varying vec2 vRoad, roadRight; varying vec3 toEye,ground;
      varying float depth;
+     #ifdef BROKEN
+       varying vec3 wall;
+     #endif
      uniform vec3 chassis,lamps;
      varying vec4 reflected;
      // Intersect the eye-to-virtual-lamp ray with the water film. Widen
@@ -179,7 +231,10 @@ export function asphalt(tile: T.Texture, detail: T.Texture, reflection: T.Textur
        // These coordinates are affine in the road plane. Project once
        // per ribbon vertex, rather than for every wet fragment.
        reflected=vec4(projectLamp(position.xz,-1.),projectLamp(position.xz,1.));
-       vRoad=uv; toEye=cameraPosition-position;
+       vRoad=uv; toEye=cameraPosition-position; ground=position;
+       #ifdef BROKEN
+         wall=normal;
+       #endif
        vec4 p=modelViewMatrix*vec4(position,1.);
        depth=-p.z;
        gl_Position=projectionMatrix*p;
@@ -194,11 +249,55 @@ export function asphalt(tile: T.Texture, detail: T.Texture, reflection: T.Textur
        return 1./(1.+dot(p,p)*3.);
      }
      uniform sampler2D noiseMap,reflectionMap,detailMap; uniform vec3 sun;
-     varying vec2 vRoad, roadRight; varying vec3 toEye;
+     varying vec2 vRoad, roadRight; varying vec3 toEye,ground;
      varying float depth;
+     #ifdef BROKEN
+       varying vec3 wall;
+     #endif
+     ${GROUND_GLSL}
+     vec4 lot(vec2 p){
+       vec4 q=fract(p.xyxy*vec4(.1031,.1030,.0973,.1099));
+       q+=dot(q,q.wzxy+33.33);
+       return fract((q.xxyz+q.yzzw)*q.zywx);
+     }
+     // Loose stones of every size, the highest on top: its slope, its shade and
+     // how far it stands up. Too far off to tell apart, they blend to an average.
+     vec4 stones(vec2 p, float most){
+       vec2 cell=floor(p), f=p-cell; vec4 top=vec4(0.,0.,.5,0.);
+       for(int y=-1;y<=1;y++) for(int x=-1;x<=1;x++){
+         vec2 g=vec2(float(x),float(y));
+         vec4 h=lot(cell+g);
+         float size=most*(.22+.78*h.w*h.w);
+         vec2 r=(f-g-h.xy)/size;
+         // Chipped, not round.
+         float a=atan(r.y,r.x);
+         float d=dot(r,r)*(1.+.28*sin(a*3.+h.z*40.)+.16*sin(a*5.+h.x*30.));
+         float up=(1.-d)*(.35+.65*size/most);
+         if(up>top.w) top=vec4(r*sqrt(clamp(d,0.,1.)),h.z,up);
+       }
+       vec2 w=fwidth(p);
+       return mix(top,vec4(0.,0.,.5,.3),smoothstep(.22,.75,max(w.x,w.y)));
+     }
      void main(){
        vec2 p=vRoad;
        float x=abs(p.x),s=p.y;
+       #ifdef HOLES
+       // Loose earth lies past the skirt of every hole. Nearest wins.
+       float reach=${(SKIRT * 1.9).toFixed(2)};
+       vec2 spray=vec2(0.);
+       for(int i=0;i<${8};i++){
+         if(i>=pitCount) break;
+         vec2 d=p-pits[i].xy;
+         float far=length(d)/pits[i].z;
+         if(far>${(SKIRT * 2.4).toFixed(2)}) continue;
+         float u=craterReach(pits[i],d.y,d.x);
+         #ifndef BROKEN
+           if(u<${(SKIRT * 0.985).toFixed(3)}) discard;
+         #endif
+         u=mix(u,far,smoothstep(1.4,1.85,far));
+         if(u<reach){reach=u;spray=d/pits[i].z;}
+       }
+       #endif
        vec4 n=texture2D(noiseMap,p*.38),b=texture2D(noiseMap,p*.0042),k=texture2D(noiseMap,p*.034);
        float grit=clamp(.7*n.r+.32*n.g+.17*b.a,.0,1.);
        vec4 relief=texture2D(detailMap,p/5.7);
@@ -217,28 +316,115 @@ export function asphalt(tile: T.Texture, detail: T.Texture, reflection: T.Textur
        float tread=1.-smoothstep(.10,.31+aa,groove);
        col*=1.-tread*.28;
        vec2 tilt=(relief.rg-.5)*.39+(seams.gr-.5)*.17;
+       // Years of lorries have pressed two shallow ruts into each lane.
+       float rut=mod(x,3.6)-1.8;
+       float press=abs(rut)-.79;
+       tilt.x+=sign(p.x)*sign(rut)*press*exp(-press*press*9.)*.16;
+       float thrown=0.;
+       #ifdef HOLES
+       // Ejecta: a skirt of thrown earth, streaked away from the hole, over
+       // cracks that run out through the road from its broken edge.
+       if(reach<${(SKIRT * 1.9).toFixed(2)}){
+       float ring=atan(spray.y,spray.x);
+       float streak=texture2D(noiseMap,vec2(ring*.63,reach*.06)).r;
+       float grain=texture2D(noiseMap,p*.19).g;
+       thrown=(1.-smoothstep(1.02,1.5+2.1*streak,reach))*(.5+.5*grain);
+       float split=abs(fract(ring*1.7507+.35*b.r+.09*sin(reach*9.))-.5);
+       float crack=(1.-smoothstep(.012,.035+aa*.3,split*reach*.5))*(1.-smoothstep(1.25,2.5,reach))*step(1.,reach);
+       // Dust and clods first, then loose stones that thin out with distance.
+       vec4 gravel=vec4(0.);
+       float lies=0.;
+       if(thrown>.02){
+         vec4 pebbles=stones(p*8.3,.62);
+         gravel=stones(p*2.9+7.1,.44);
+         if(pebbles.w*.4>gravel.w) gravel=pebbles;
+         lies=smoothstep(.0,.12,gravel.w)*smoothstep(gravel.z*.8,gravel.z*.8+.12,thrown);
+       }
+       float clods=smoothstep(.18,.75,thrown*(.55+.9*grit));
+       vec3 earth=vec3(.30,.125,.055)*(.35+1.1*grit)*(.5+.7*relief.b);
+       col=mix(col,earth,clods*.88);
+       vec3 chip=mix(vec3(.10,.095,.10),mix(vec3(.31,.27,.235),vec3(.33,.15,.075),step(.78,gravel.z)),step(.38,gravel.z));
+       col=mix(col,chip*(.45+.75*gravel.w),lies);
+       col*=1.-.8*crack;
+       tilt+=gravel.xy*.85*lies;
+       tilt+=(texture2D(detailMap,p/1.9).rg-.5)*.9*thrown*(1.-lies);
+       }
+       #endif
+       float bury=0.;
+       #ifdef BROKEN
+         // Down through the road: asphalt, crushed rock, then red clay.
+         vec4 rubble=texture2D(detailMap,p/1.35),chunk=texture2D(noiseMap,p*.021);
+         vec4 big=stones(p*2.3+chunk.rg*.8,.62), small=stones(p*7.7+3.7,.78);
+         float down=-ground.y+.13*(chunk.b-.5)+.06*(grit-.5)-.3*smoothstep(.96,1.1,reach);
+         float bed=smoothstep(.0,.03,down), deep=smoothstep(.12,.30,down);
+         // The wearing course snaps off clean: a dark edge over crushed rock.
+         float snapped=smoothstep(-.075,-.01,down)*(1.-bed);
+         col=mix(col,vec3(.026,.024,.03)*(.6+.8*rubble.b),snapped);
+         vec3 fines=mix(vec3(.25,.205,.17),vec3(.31,.115,.048),deep)*(.35+1.1*grit)*(.45+.8*rubble.b);
+         vec4 loose=small;
+         // Crushed rock is packed tight. Further down, only some of it is left in the clay.
+         float shown=smoothstep(.02,.16,small.w)*step(small.z,1.-.72*deep);
+         float boulder=smoothstep(.02,.1,big.w)*step(.45,big.z);
+         loose=mix(loose,big,boulder); shown=max(shown,boulder);
+         vec3 stone=mix(vec3(.17,.16,.165),vec3(.42,.36,.31),loose.z)*(.35+.85*loose.w)*(.6+.6*rubble.b);
+         stone=mix(stone,stone*vec3(1.15,.62,.42),deep*.65);
+         col=mix(col,mix(fines,stone,shown),bed);
+         // The blast leaves soot where it was hottest.
+         col*=mix(1.,.34+.42*chunk.g,(1.-smoothstep(.10,.85,reach))*.8);
+         // The sky cannot see all the way in.
+         col*=1.-.5*smoothstep(.05,.6,-ground.y);
+         tilt+=bed*((rubble.rg-.5)*1.1+loose.xy*.95*shown);
+         bury=smoothstep(.0,.05,-ground.y);
+       #endif
        // The slope texture follows the curve. Rotate its two axes back
        // into world space before evaluating the reflected sunlight.
        vec2 across=normalize(roadRight);
        vec2 worldTilt=mat2(across,vec2(across.y,-across.x))*tilt;
        vec3 eye=normalize(toEye);
        vec3 normal=normalize(vec3(worldTilt.x,1.,worldTilt.y));
-       float rough=clamp(relief.a-.21*tread+.28*dust,.27,.98);
+       #ifdef BROKEN
+         normal=normalize(wall+vec3(worldTilt.x,0.,worldTilt.y));
+       #endif
+       float sunny=sunlight(ground);
+       float day=1.-storm.y;
+       // Low sun rakes the surface: every stone and rut has a bright side.
+       float rake=(dot(normal,sun)-sun.y)*2.6;
+       col*=1.+day*clamp(rake,-.72,2.4)*sunny;
+       // Out of the sun the sky still has a bright side, so relief never goes flat.
+       float open=dot(normal,vec3(-.36,.80,.48))-.80;
+       col*=1.+clamp(open*1.5,-.6,.9)*(1.-.6*day*sunny);
+       vec3 warm=vec3(0.);
+       #ifdef SOFT_SHADOW
+         col*=mix(vec3(1.),vec3(.43,.42,.56),(1.-sunny)*shadowPower);
+         warm=col*vec3(1.15,.56,.2)*day*sunny*shadowPower;
+       #endif
+       float rough=clamp(relief.a-.21*tread+.28*dust+.5*max(thrown,bury),.27,.98);
        float shine=max(0.,dot(reflect(-sun,normal),eye));
-       col+=vec3(1.,.54,.22)*pow(shine,mix(123.,16.,rough))*(1.-rough)*.7;
+       col+=vec3(1.,.54,.22)*pow(shine,mix(123.,16.,rough))*(1.-rough)*.7*sunny;
+       #ifdef SOFT_SHADOW
+         // Low sun on a wet road: a long broken track of gold towards the light.
+         col+=vec3(1.,.50,.19)*pow(shine,9.)*(.10+.5*grit*(1.-rough))*day*sunny*shadowPower;
+       #endif
        float wet=clamp(.52+.33*storm.x+.43*b.r-.27*rough-.22*k.g+.22*tread,.18,1.);
+       wet*=1.-.8*max(thrown,bury);
        // Standing water is flat, dark and mirror-bright, with a wavering edge.
        vec2 shore=(p-pool.xy)/pool.zw;
        float water=1.-smoothstep(.62,.9,dot(shore,shore)+.3*(k.r-.5));
        wet=mix(wet,1.,water);
        float fresnel=1.-smoothstep(.03,.87,eye.y);
+       vec3 albedo=col;
        col*=mix(vec3(.48,.53,.76),vec3(.18,.24,.48),storm.y)*(1.-.43*wet);
+       col+=warm+albedo*flares(ground,normal,.6+grit);
+       if(flash.w>0.){
+         vec3 to=normalize(flash.xyz-ground);
+         col+=vec3(1.,.42,.1)*flash.w*.12*wet*pow(max(0.,dot(reflect(-to,normal),eye)),22.);
+       }
        vec2 jitter=((n.rg-.5)*.16+(k.gb-.5)*.25+tilt*.65)*(1.-.82*water);
        col=mix(col,mix(vec3(.13,.10,.14),vec3(.035,.06,.14),storm.y),water*.8);
        #ifdef PLANAR
          vec2 st=gl_FragCoord.xy/screen;
          vec2 off=vec2(.018,.056)*jitter;
-         col+=texture2D(reflectionMap,vec2(st.x,1.-st.y)+off).rgb*wet*fresnel*.82;
+         col+=texture2D(reflectionMap,vec2(st.x,1.-st.y)+off,3.4*rough*(1.-water)).rgb*wet*fresnel*.82;
        #else
          col+=mix(vec3(.135,.070,.074),vec3(.018,.037,.109),storm.y)*wet*fresnel;
        #endif
@@ -254,7 +440,10 @@ export function asphalt(tile: T.Texture, detail: T.Texture, reflection: T.Textur
        float energy=wet*fresnel*(.42+grit*.86);
        col+=energy*(lamp/(1.+dot(d,d)*3.5)+signCol*1.35/(1.+dot(sd,sd)*3.));
        float reds=tail(reflected.xy,jitter)+tail(reflected.zw,jitter);
-       col+=vec3(1.,.012,.016)*reds*wet*(.45+grit)*(1.55+lamps.z*2.3)/(1.+chassis.y);
+       #ifdef BROKEN
+         reds*=1.-bury;
+       #endif
+       col+=vec3(1.,.012,.016)*reds*wet*(.45+grit)*(1.55+lamps.z*2.3)/(1.+max(0.,chassis.y));
        float fog=1.-exp(-storm.z*storm.z*depth*depth);
        col=mix(col,haze,fog);
        gl_FragColor=vec4(col,1.);
@@ -264,33 +453,84 @@ export function asphalt(tile: T.Texture, detail: T.Texture, reflection: T.Textur
   return new T.Mesh(geo, material);
 }
 
-export function shoulders(tile: T.Texture, detail: T.Texture) {
+/**
+ * The same ground with holes cut in it. Looking for them costs time at every
+ * pixel, and `discard` costs the depth test its head start, so the whole road
+ * is drawn without either until something hits it. Both share one set of uniforms.
+ */
+export function holed(ground: T.ShaderMaterial): T.ShaderMaterial {
+  const { uniforms, vertexShader, fragmentShader, defines } = ground;
+  return new T.ShaderMaterial({
+    defines: { ...defines, HOLES: 1 },
+    uniforms,
+    vertexShader,
+    fragmentShader,
+  });
+}
+
+/** The road's own material for the inside of a crater. */
+export function brokenAsphalt(road: T.ShaderMaterial): T.ShaderMaterial {
+  const material = holed(road);
+  material.defines.BROKEN = 1;
+  // The shadow map draws front faces by default, and here those are the sunlit side.
+  material.shadowSide = T.BackSide;
+  return material;
+}
+
+export function shoulders(
+  tile: T.Texture,
+  detail: T.Texture,
+  light: GroundLight = groundLight(),
+  soft = false,
+  aspect = 1,
+) {
   // Large-scale variations at the shoulder are
   // generated locally. No external map downloads are needed.
   const material = new T.ShaderMaterial({
+    defines: shadowDefines(soft, aspect),
     uniforms: {
+      ...light.uniforms,
+      sun: new T.Uniform(SUN),
       noiseMap: new T.Uniform(tile),
       detailMap: new T.Uniform(detail),
       haze: new T.Uniform(new T.Color()),
       night: new T.Uniform(0),
     },
-    vertexShader: `varying vec2 groundUV; varying float depth;
+    vertexShader: `varying vec2 groundUV; varying vec3 ground; varying float depth;
      void main(){
        vec4 world=modelMatrix*vec4(position,1.);
-       groundUV=world.xz;
+       groundUV=world.xz; ground=world.xyz;
        vec4 eye=viewMatrix*world;
        depth=-eye.z;
        gl_Position=projectionMatrix*eye;
      }`,
-    fragmentShader: `uniform sampler2D noiseMap,detailMap; uniform vec3 haze; uniform float night;
-     varying vec2 groundUV; varying float depth;
+    fragmentShader: `uniform sampler2D noiseMap,detailMap; uniform vec3 haze,sun; uniform float night;
+     varying vec2 groundUV; varying vec3 ground; varying float depth;
+     ${GROUND_GLSL}
      void main(){
        vec2 p=groundUV;
+       #ifdef HOLES
+       for(int i=0;i<8;i++){
+         if(i>=pitCount) break;
+         vec2 d=p-pitAt[i].xy;
+         if(dot(d,d)>pits[i].z*pits[i].z*5.) continue;
+         if(craterReach(pits[i],dot(d,vec2(pitAt[i].z,-pitAt[i].w)),dot(d,pitAt[i].wz))<${(SKIRT * 0.9).toFixed(2)}) discard;
+       }
+       #endif
        float soil=texture2D(noiseMap,p*.00045).r+.44*texture2D(noiseMap,p*.009).g+.58*texture2D(noiseMap,p*.12).b;
        vec4 sand=texture2D(detailMap,p/7.);
        vec3 color=mix(vec3(.15,.047,.031),vec3(.52,.21,.079),smoothstep(.02,2.,soil));
        color*=.25+1.26*sand.b+.6*(sand.g-.5);
-       gl_FragColor=vec4(mix(color*mix(vec3(.67,.68,.87),vec3(.09,.18,.41),night),haze,1.-exp(-.00009*depth*depth)),1.);
+       // Two sizes of ripple, raked by the sun.
+       vec2 slope=(sand.rg-.5)*.9+(texture2D(detailMap,p/31.).rg-.5)*.8;
+       vec3 normal=normalize(vec3(slope.x,1.,slope.y));
+       float lit=sunlight(ground);
+       color*=1.+(1.-night)*lit*clamp((dot(normal,sun)-sun.y)*2.2,-.7,2.2);
+       #ifdef SOFT_SHADOW
+         color*=mix(vec3(1.),vec3(.44,.43,.58),(1.-lit)*shadowPower);
+       #endif
+       vec3 fire=color*flares(ground,normal,1.);
+       gl_FragColor=vec4(mix(color*mix(vec3(.67,.68,.87),vec3(.09,.18,.41),night)+fire,haze,1.-exp(-.00009*depth*depth)),1.);
        #include <colorspace_fragment>
      }`,
   });

@@ -15,6 +15,8 @@ const MATERIAL = {
   blockade: "steel",
   container: "steel",
   barricade: "wood",
+  missile: "steel",
+  blast: "steel",
 } as const;
 
 /** One graph for the whole session. The chase only feeds this mix, never the reverse. */
@@ -34,6 +36,10 @@ export class JoyrideAudio {
   private readonly strike = strikeClock();
   private heard = 0;
   private lastStrike = -1;
+  private rotor?: { noise: AudioBufferSourceNode; chop: OscillatorNode; level: GainNode };
+  private bangs = 0;
+  private launched = -1;
+  private nextLock = 0;
   private nextScrape = 0;
   private chirps = 0;
 
@@ -63,6 +69,7 @@ export class JoyrideAudio {
       sweep.start();
       tone.start();
       this.siren = { tone, sweep, level };
+      this.rotor = this.blades(ctx);
       this.motorGain = ctx.createGain();
       this.motorGain.gain.value = 0;
       this.motorGain.connect(this.audio.sfxBus!);
@@ -135,7 +142,8 @@ export class JoyrideAudio {
     this.sources = {};
     this.talkingUntil = this.nextBoost = 0;
     this.previous = -1;
-    this.heard = this.nextScrape = this.chirps = 0;
+    this.heard = this.nextScrape = this.chirps = this.bangs = this.nextLock = 0;
+    this.launched = -1;
     this.lastStrike = -1;
     this.gears.reset();
   }
@@ -193,8 +201,101 @@ export class JoyrideAudio {
     source.stop(now + 2.7);
   }
 
+  /** Two rotor blades chopping the same two seconds of noise eleven times a second. */
+  private blades(ctx: AudioContext) {
+    const noise = ctx.createBufferSource();
+    noise.buffer = this.audio.noiseBuffer;
+    noise.loop = true;
+    const body = ctx.createBiquadFilter();
+    body.type = "lowpass";
+    body.frequency.value = 260;
+    body.Q.value = 2.2;
+    const slap = ctx.createGain();
+    slap.gain.value = 0.42;
+    const chop = ctx.createOscillator();
+    chop.type = "sawtooth";
+    chop.frequency.value = 11;
+    const depth = ctx.createGain();
+    depth.gain.value = 0.55;
+    const level = ctx.createGain();
+    level.gain.value = 0;
+    chop.connect(depth).connect(slap.gain);
+    noise.connect(body).connect(slap).connect(level).connect(this.audio.sfxBus!);
+    chop.start();
+    noise.start();
+    return { noise, chop, level };
+  }
+
+  /** One pass of filtered noise from one pitch to another: a rocket motor, or rubble settling. */
+  private rush(from: number, to: number, peak: number, attack: number, length: number, delay = 0) {
+    const ctx = this.audio.context!;
+    const now = ctx.currentTime + delay;
+    const source = ctx.createBufferSource();
+    source.buffer = this.audio.noiseBuffer;
+    source.loop = true;
+    const filter = ctx.createBiquadFilter();
+    filter.type = from > to ? "lowpass" : "bandpass";
+    filter.frequency.setValueAtTime(from, now);
+    filter.frequency.exponentialRampToValueAtTime(to, now + length);
+    const level = ctx.createGain();
+    level.gain.setValueAtTime(0.0001, now);
+    level.gain.exponentialRampToValueAtTime(peak, now + attack);
+    level.gain.exponentialRampToValueAtTime(0.0001, now + length);
+    source.connect(filter).connect(level).connect(this.audio.sfxBus!);
+    source.onended = () => level.disconnect();
+    source.start(now);
+    source.stop(now + length + 0.05);
+  }
+
+  /** A crack, a drop you feel more than hear, and the road coming back down. */
+  private explosion(gap: number, direct: boolean): void {
+    const near = direct ? 1 : 1 / (1 + (gap / 38) ** 2);
+    if (near < 0.04) return;
+    // Sound takes its time to arrive.
+    const delay = direct ? 0 : Math.min(0.3, gap / 343);
+    this.rush(5200, 55, 0.85 * near, 0.006, 1.9, delay);
+    this.rush(900, 3200, 0.1 * near, 0.35, 1.5, delay + 0.25);
+    const ctx = this.audio.context!;
+    const now = ctx.currentTime + delay;
+    const thud = ctx.createOscillator();
+    const level = ctx.createGain();
+    thud.frequency.setValueAtTime(105, now);
+    thud.frequency.exponentialRampToValueAtTime(27, now + 0.75);
+    level.gain.setValueAtTime(0, ctx.currentTime);
+    level.gain.setValueAtTime(0.75 * near, now);
+    level.gain.exponentialRampToValueAtTime(0.001, now + 1);
+    thud.connect(level).connect(this.audio.sfxBus!);
+    thud.onended = () => level.disconnect();
+    thud.start(now);
+    thud.stop(now + 1.05);
+  }
+
+  /** Rotor, lock tone, rocket motors and blasts. */
+  private airstrike(state: JoyrideState, now: number): void {
+    const { heli, missiles, blasts, car, elapsed } = state;
+    const gap = heli ? Math.hypot(heli.s - car.s, heli.x - car.x, heli.y) : Infinity;
+    this.rotor!.level.gain.setTargetAtTime(heli ? 0.6 / (1 + (gap / 34) ** 2) : 0, now, 0.12);
+    this.rotor!.chop.frequency.setTargetAtTime(11 + (heli?.speed ?? 0) * 0.02, now, 0.3);
+    // The tone quickens as it locks, and holds until the marker stops moving.
+    const chasing = missiles.some((m) => !m.committed);
+    if (heli && heli.tell > 0 && (heli.rounds > 0 || chasing) && elapsed >= this.nextLock) {
+      const held = heli.tell >= 1;
+      this.note(held ? 1568 : 1175, held ? 0.05 : 0.04, held ? 0.05 : 0.06);
+      this.nextLock = elapsed + (held ? 0.075 : 0.34 - 0.22 * heli.tell);
+    }
+    for (const m of missiles) {
+      if (m.id <= this.launched) continue;
+      this.launched = m.id;
+      this.rush(320, 2100, 0.34, Math.max(0.1, m.ttg * 0.8), Math.max(0.3, m.ttg + 0.05));
+    }
+    for (; this.bangs < blasts.length; this.bangs++) {
+      const b = blasts[this.bangs];
+      this.explosion(Math.hypot(b.s - car.s, b.x - car.x), b.direct);
+    }
+  }
+
   private contact({ kind, force }: Impact): void {
-    if (kind === "landing" || kind === "rough-road") {
+    if (kind === "landing" || kind === "crater") {
       this.audio.land("asphalt", 2 + 5 * force);
       this.audio.impact(2 + 9 * force);
     } else this.audio.vehicleStrike(5 + 24 * force, MATERIAL[kind]);
@@ -202,7 +303,7 @@ export class JoyrideAudio {
 
   update(state: JoyrideState, dt = 1 / 60): void {
     const ctx = this.audio.context;
-    if (!this.running || !ctx || !this.siren || !this.motorGain) return;
+    if (!this.running || !ctx || !this.siren || !this.rotor || !this.motorGain) return;
     const { elapsed, car, braking, boosting, drifting, stars } = state;
     if (elapsed < this.previous) this.reset();
     const now = ctx.currentTime;
@@ -265,6 +366,7 @@ export class JoyrideAudio {
       this.nextScrape = elapsed + (state.scraping ? 0.13 : 0.34);
     }
     this.warning(state);
+    this.airstrike(state, now);
     const { index } = this.strike(state);
     if (index > this.lastStrike) this.thunder();
     this.lastStrike = index;
@@ -294,7 +396,9 @@ export class JoyrideAudio {
     this.buffers = {};
     this.siren?.tone.stop();
     this.siren?.sweep.stop();
-    this.siren = this.motorGain = undefined;
+    this.rotor?.noise.stop();
+    this.rotor?.chop.stop();
+    this.siren = this.rotor = this.motorGain = undefined;
     this.audio.dispose();
   }
 }

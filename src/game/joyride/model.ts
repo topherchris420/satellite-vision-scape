@@ -23,10 +23,92 @@ export interface Pursuer extends Rider {
   aim: number;
 }
 
+export interface Vec {
+  x: number;
+  y: number;
+  z: number;
+}
+
+/** Road coordinates, like the cars. The height is that of the cabin. */
+export interface Helicopter {
+  s: number;
+  x: number;
+  y: number;
+  /** Along the road, across it, and up. */
+  speed: number;
+  lateral: number;
+  climb: number;
+  station: "ahead" | "behind";
+  /** 0 to 1 while it locks on. It fires at 1 and holds there until the last missile lands. */
+  tell: number;
+  /** Missiles still to go in this attack. */
+  rounds: number;
+  /** No new attack before this. */
+  next: number;
+  fired: number;
+  shotAt: number;
+}
+
+/** Position, velocity and nose direction are in world space. The marker is on the road. */
+export interface Missile {
+  id: number;
+  born: number;
+  p: Vec;
+  v: Vec;
+  axis: Vec;
+  aim: { s: number; x: number };
+  /** Seconds to the marker. */
+  ttg: number;
+  /** The marker has stopped following. */
+  committed: boolean;
+}
+
+export interface Blast {
+  id: number;
+  t: number;
+  s: number;
+  x: number;
+  y: number;
+  direct: boolean;
+  /** Which crater it dug, or -1. */
+  crater: number;
+}
+
+/** A hole in the road, in road coordinates. */
+export interface Crater {
+  s: number;
+  x: number;
+  radius: number;
+  depth: number;
+  t: number;
+}
+
+/** The body on its springs, relative to ordinary ride height. */
+export interface Ride {
+  y: number;
+  vy: number;
+  pitch: number;
+  vp: number;
+  roll: number;
+  vr: number;
+  /** Height and climb of each wheel: front left, front right, rear left, rear right. */
+  hub: number[];
+  drop: number[];
+}
+
 /** A contact, in the Mustang's own frame. Sound, sparks and bodywork read these. */
 export interface Impact {
   t: number;
-  kind: "wall" | "cruiser" | "blockade" | "container" | "barricade" | "landing" | "rough-road";
+  kind:
+    | "wall"
+    | "cruiser"
+    | "blockade"
+    | "container"
+    | "barricade"
+    | "landing"
+    | "crater"
+    | "blast"
+    | "missile";
   /** -1 left to 1 right, and -1 rear to 1 front. */
   x: number;
   z: number;
@@ -51,9 +133,20 @@ export interface JoyrideInput {
 
 export interface JoyrideState {
   mode: Mode;
-  /** Optional unranked cinematic road-hazard variant. */
-  aerialFinale: boolean;
-  scars: number[];
+  /** Null on the classic course. */
+  heli: Helicopter | null;
+  missiles: Missile[];
+  blasts: Blast[];
+  craters: Crater[];
+  ride: Ride;
+  /** Weight on the tyres as a share of the usual. 0 is off the ground. */
+  load: number;
+  /** Missiles that missed, and that did not. */
+  evaded: number;
+  lastEvaded: number;
+  struck: number;
+  lastStruck: number;
+  /** 0 to 1: how much of the road under the car is rubble. */
   roughRoad: number;
   lastRough: number;
   /** Seconds until lockdown. */
@@ -63,7 +156,7 @@ export interface JoyrideState {
   roadblocks: Rider[];
   panels: { s: number; x: number; hitAt: number }[];
   elapsed: number;
-  status: "running" | "escaped" | "busted" | "timeout";
+  status: "running" | "escaped" | "busted" | "timeout" | "wrecked";
   stars: number;
   heat: number;
   capture: number;

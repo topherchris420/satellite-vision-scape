@@ -3,26 +3,35 @@ import { roadFinish } from "../effects/RoadFinish";
 import { heading, LENGTH, path, PUDDLES } from "./course";
 import type { Comfort } from "./actors";
 import type { JoyrideState } from "./model";
+import { film, type Mover, type Shot } from "./film";
+import { groundLight } from "./light";
 import { conditions } from "./presentation";
 import { lens, lightning, rainfall } from "./storm";
 import { landscape } from "./landscape";
 import { primitives, sceneryBatch, sceneryMaterials } from "./sceneryBatch";
-import { asphalt, ranges, shoulders, noiseTile, SUN, sunsetSky } from "./sunset";
+import { asphalt, holed, ranges, shoulders, noiseTile, SUN, sunsetSky } from "./sunset";
+import { SHADOW_ASPECT, sunShadow } from "./sunShadow";
 import { trackside } from "./trackside";
 import { trackVisibility } from "./visibility";
-import { stormArt } from "./stormArt";
 
 // A separate layer keeps actors, particles, dirt and the reflective surface
 // itself out of the small mirror pass. No changes to caller-owned visibility.
-const MIRROR_LAYER = 19;
+export const MIRROR_LAYER = 19;
 const CHUNK = 166;
 
-export function createScene(renderer: T.WebGLRenderer, lite: boolean) {
+export type Scene = ReturnType<typeof createScene>;
+
+/** `photo` is the HDRI for the sky, or null to draw one. */
+export function createScene(
+  renderer: T.WebGLRenderer,
+  lite: boolean,
+  photo: T.Texture | null = null,
+) {
   const scene = new T.Scene();
   const world = new T.Group();
   scene.add(world);
   const tile = noiseTile();
-  const sky = sunsetSky(tile);
+  const sky = sunsetSky(tile, photo);
   const ridges = ranges();
   world.add(sky, ridges);
   // Capture the opening light once. Modulate its intensity as dusk advances.
@@ -51,16 +60,22 @@ export function createScene(renderer: T.WebGLRenderer, lite: boolean) {
   rim.position.set(-3, 2.4, 4);
   const fill = new T.HemisphereLight(0xc4d9ff, 0xdc865d, 1.16);
   world.add(fill, sun, rim);
+  const light = groundLight();
+  const soft = lite ? null : sunShadow(renderer, sun, light);
+  if (soft) scene.add(sun, sun.target, soft.root);
   const haze = scene.fog;
+  sky.material.uniforms.haze.value = haze.color;
   const sunset = new T.Color(0xff9685),
     twilight = new T.Color(0x283762);
-  let aerial: ReturnType<typeof stormArt> | null = null;
   const rain = rainfall(lite);
-  const optics = lens(lite);
+  const stock = lite ? null : film(renderer, light);
+  const optics = stock ? null : lens(lite);
   const bolt = lightning();
   const glare = new T.Color(0xb4c8ff);
   scene.add(rain.lines, bolt.mesh);
-  const materials = sceneryMaterials();
+  const detail = roadFinish();
+  if (lite) detail.anisotropy = 1;
+  const materials = sceneryMaterials(lite ? null : detail);
   const parts = primitives(lite);
   const chunks: { group: T.Group; bounds: T.Box3; clip: ReturnType<typeof trackVisibility>[] }[] =
     [];
@@ -69,7 +84,7 @@ export function createScene(renderer: T.WebGLRenderer, lite: boolean) {
   // Extend the course beyond the start and finish so a chase camera never
   // sees the edge of the scenery during the countdown or finish animation.
   for (let from = -CHUNK; from < LENGTH + CHUNK; from += CHUNK) {
-    const kit = sceneryBatch(parts);
+    const kit = sceneryBatch(parts, !lite);
     landscape(kit, from, from + CHUNK, lite);
     trackside(kit, from, from + CHUNK);
     const group = kit.finish(materials);
@@ -81,6 +96,8 @@ export function createScene(renderer: T.WebGLRenderer, lite: boolean) {
     const clip = [];
     for (const mesh of group.children) {
       if (mesh instanceof T.Mesh && !mesh.material.transparent) {
+        if (mesh.material === materials.solid || mesh.material === materials.panel)
+          soft?.cast(mesh);
         clip.push(trackVisibility(mesh.geometry));
       }
     }
@@ -96,21 +113,40 @@ export function createScene(renderer: T.WebGLRenderer, lite: boolean) {
       o.matrixWorldAutoUpdate = false;
     }
   });
-  const target = lite ? null : new T.WebGLRenderTarget(320, 180);
+  // Mip levels stand in for the scatter of a rough surface: the drier the
+  // road, the blurrier the level it reads.
+  const target = lite
+    ? null
+    : new T.WebGLRenderTarget(512, 288, {
+        type: environment ? T.HalfFloatType : T.UnsignedByteType,
+        generateMipmaps: true,
+        minFilter: T.LinearMipmapLinearFilter,
+      });
   const mirror = new T.PerspectiveCamera();
   mirror.layers.set(MIRROR_LAYER);
   mirror.matrixAutoUpdate = false;
   const reflectY = new T.Matrix4().makeScale(1, -1, 1);
-  const detail = roadFinish();
-  if (lite) detail.anisotropy = 1;
-  const road = asphalt(tile, detail, target?.texture ?? null);
-  const dirt = shoulders(tile, detail);
+  const road = asphalt(tile, detail, target?.texture ?? null, light, !lite, SHADOW_ASPECT);
+  const dirt = shoulders(tile, detail, light, !lite, SHADOW_ASPECT);
   // Draw near opaque geometry first to avoid shading all of the hidden sky
   // and gravel on software renderers.
   sky.renderOrder = 102;
   dirt.renderOrder = 101;
+  const whole = [road.material, dirt.material];
+  const cut = whole.map(holed);
   world.add(road, dirt);
   const resolutionXY = new T.Vector2();
+  const ahead = new T.Vector3();
+  const shot: Shot = {
+    dt: 0,
+    speed: 0,
+    storm: new T.Vector3(),
+    reduced: false,
+    movers: [],
+    lamp: new T.Vector3(),
+    lampAxis: new T.Vector3(),
+  };
+  let filmed = -1;
   const geometries = new Set<T.BufferGeometry>();
   world.traverse((o) => {
     if (o instanceof T.Mesh || o instanceof T.Points) geometries.add(o.geometry);
@@ -123,13 +159,12 @@ export function createScene(renderer: T.WebGLRenderer, lite: boolean) {
     state: JoyrideState,
     { reducedMotion: reduced, flashing }: Comfort,
     submit?: (frustum: T.Frustum, origin: T.Vector3) => void,
+    movers: Mover[] = [],
   ) {
     if (disposed) return;
     const { car, elapsed } = state;
     const { s } = car;
     const weather = conditions(elapsed, s);
-    if (state.aerialFinale && !aerial) aerial = stormArt(scene, lite);
-    aerial?.update(state, reduced, flashing);
     // A strike lifts the whole sky at once. With flashing off, only the far
     // bolt shows, and the light on the road never changes.
     const strike = bolt.update(state, flashing);
@@ -151,6 +186,10 @@ export function createScene(renderer: T.WebGLRenderer, lite: boolean) {
     if (water) asphalt.pool.value.set(water.x, water.s, water.width, water.length);
     dirt.material.uniforms.haze.value.copy(haze.color);
     dirt.material.uniforms.night.value = night;
+    if (materials.solid.userData.wet) materials.solid.userData.wet.value = weather.rain;
+    light.dig(state);
+    const ground = light.uniforms.pitCount.value ? cut : whole;
+    [road.material, dirt.material] = ground;
     const yaw = heading(s) + car.yaw;
     path(s, car.x, car.y, asphalt.chassis.value);
     asphalt.lamps.value.set(Math.sin(yaw), Math.cos(yaw), state.braking || state.drifting ? 1 : 0);
@@ -190,7 +229,21 @@ export function createScene(renderer: T.WebGLRenderer, lite: boolean) {
       }
     }
     height.value = resolutionXY.y;
-    optics.draw(renderer, scene, camera, resolutionXY, reduced ? 0 : car.speed);
+    camera.getWorldDirection(ahead).setY(0).normalize().multiplyScalar(34);
+    soft?.aim(ahead.add(asphalt.chassis.value).setY(0), night);
+    optics?.draw(renderer, scene, camera, resolutionXY, reduced ? 0 : car.speed, night);
+    if (stock) {
+      shot.dt = Math.max(0, elapsed - filmed);
+      filmed = elapsed;
+      shot.speed = car.speed;
+      shot.storm.copy(asphalt.storm.value);
+      shot.reduced = reduced;
+      shot.movers = movers;
+      shot.lampAxis.set(Math.sin(yaw), -0.045, -Math.cos(yaw)).normalize();
+      shot.lamp.copy(asphalt.chassis.value).addScaledVector(shot.lampAxis, 2.2);
+      shot.lamp.y = car.y + 0.66;
+      stock.draw(scene, camera, resolutionXY, shot);
+    }
   }
   function dispose() {
     if (disposed) return;
@@ -200,11 +253,14 @@ export function createScene(renderer: T.WebGLRenderer, lite: boolean) {
     for (const g of geometries) g.dispose();
     geometries.clear();
     for (const mat of Object.values(materials)) mat.dispose();
-    for (const mesh of [sky, ridges, road, dirt]) mesh.material.dispose();
-    aerial?.dispose();
+    for (const mesh of [sky, ridges]) mesh.material.dispose();
+    for (const material of [...whole, ...cut]) material.dispose();
     rain.dispose();
     bolt.dispose();
-    optics.dispose();
+    optics?.dispose();
+    stock?.dispose();
+    soft?.dispose();
+    photo?.dispose();
     target?.dispose();
     environment?.dispose();
     tile.dispose();
@@ -212,5 +268,40 @@ export function createScene(renderer: T.WebGLRenderer, lite: boolean) {
     chunks.length = 0;
     world.clear();
   }
-  return { scene, render, dispose };
+  return {
+    scene,
+    render,
+    dispose,
+    /** Build every shader now, so the first missile does not stop the game to do it. */
+    async warm(camera: T.Camera) {
+      const spare = new T.Group();
+      const g = new T.BufferGeometry();
+      for (const material of cut) spare.add(new T.Mesh(g, material));
+      scene.add(spare);
+      const before = renderer.getRenderTarget();
+      renderer.setRenderTarget((stock ?? optics)!.target);
+      // Without the extension the first frame waits for them instead, still before the start.
+      const ready = renderer.extensions.has("KHR_parallel_shader_compile")
+        ? renderer.compileAsync(scene, camera)
+        : renderer.compile(scene, camera);
+      renderer.setRenderTarget(before);
+      spare.removeFromParent();
+      await ready;
+    },
+    /** 0 to 1: the share of its pixels this machine can afford. Extras go before sharpness does. */
+    strain(share: number) {
+      if (!stock) return;
+      if (share < 0.45) stock.airy = false;
+      else if (share > 0.8) stock.airy = true;
+    },
+    /** What the actors need to belong to the same evening: its light, air and road. */
+    ground: {
+      tile,
+      detail,
+      light,
+      haze: haze.color,
+      storm: road.material.uniforms.storm.value as T.Vector3,
+      road: road.material,
+    },
+  };
 }

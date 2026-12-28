@@ -99,7 +99,7 @@ export function underCar(art: RaceArt, body: THREE.Group, isPlayer: boolean, lit
   art.root.add(floor);
   const shade = art.patch(floor, 0x06051b, 0, 0, 3.2, 6.1, true);
   // A projected penumbra keeps the car grounded without a shadow-map pass.
-  // Project in world space so steering cannot rotate the light source.
+  // The full path has that pass, and leaves this one out. Project in world space so steering cannot rotate the light source.
   const cast = art.patch(floor, 0x24172a, 0, 0, 3.5, 7.4, true);
   cast.name = "sun-shadow";
   cast.rotation.order = "YXZ";
@@ -126,7 +126,7 @@ export function underCar(art: RaceArt, body: THREE.Group, isPlayer: boolean, lit
     const yaw = sunYaw - body.rotation.y;
     cast.position.set(-Math.sin(yaw) * distance, 0.012, -Math.cos(yaw) * distance);
     cast.rotation.y = yaw;
-    cast.visible = y === 0 && gap < 3;
+    cast.visible = lite && y === 0 && gap < 3;
     cast.material.opacity = 0.58 / (1 + gap);
     shade.material.opacity = 0.93 / (1 + gap * 0.38);
     shade.scale.set(3.2 + 0.26 * gap, 6.1 + 0.5 * gap, 1);
@@ -166,7 +166,8 @@ export function nitro(art: RaceArt, body: THREE.Group, contact: THREE.Group, lit
     core.scale.set(0.52, 0.52, 0.68);
     tip.add(new THREE.Mesh(jet, blue), core);
     flames.add(tip);
-    art.halo(flames, 0x28bbff, 0.627 * side, 0.29, -2.63, 2.96, 1.45);
+    // Low enough to glow, high enough that the road does not slice it.
+    art.halo(flames, 0x28bbff, 0.627 * side, 0.47, -2.63, 2.96, 0.94);
     if (!lite) art.patch(spill, 0x0aaeff, 0.64 * side, -3.68, 1.3, 4);
   }
   return (on: boolean, time: number, reducedMotion: boolean) => {

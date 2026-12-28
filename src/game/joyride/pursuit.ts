@@ -1,4 +1,5 @@
 import { corridor, HALF_WIDTH, inYard, LENGTH, RAMPS } from "./course";
+import { roadHeight } from "./craters";
 import type { JoyrideState, Pursuer, Rider } from "./model";
 import { RULES } from "./rules";
 
@@ -79,6 +80,8 @@ function plan(state: JoyrideState) {
     return;
   }
   if (state.elapsed < state.nextPlay || !open(state) || nearRamp(car.s, 200, 24)) return;
+  // One warning at a time. The patrol waits while the helicopter has you.
+  if (state.missiles.length || (state.heli && state.heli.tell > 0)) return;
   // Let a hurt driver get back up to speed before asking anything else.
   if (state.lastCrash >= 0 && state.elapsed - state.lastCrash < 2.6) return;
   let best = -1,
@@ -394,6 +397,14 @@ export function pursuit(state: JoyrideState, dt: number, hit: Hit) {
     if (c.y < 2.2 && Math.abs(p.x - c.x) < WIDE && Math.abs(p.s - c.s) < LONG)
       p.s = p.s > c.s + 2.4 ? c.s + LONG : c.s - LONG - 0.05;
     nearest = Math.min(nearest, Math.hypot(p.s - c.s, p.x - c.x));
+    if (state.craters.length) {
+      // Cruisers follow the broken road on their axles. They slow for it but do not fly.
+      const front = roadHeight(state, p.s + 1.4, p.x),
+        rear = roadHeight(state, p.s - 1.4, p.x);
+      p.y += ((front + rear) * 0.5 - p.y) * Math.min(1, dt * 24);
+      p.pitch += (Math.atan2(front - rear, 2.8) - p.pitch) * Math.min(1, dt * 24);
+      if (front < -0.12) p.speed = Math.max(Math.min(p.speed, 16), p.speed - dt * 22);
+    }
   }
   if (nearest > 62 && state.stars > 0) {
     state.gapTime += dt;

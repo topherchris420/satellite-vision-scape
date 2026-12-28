@@ -1,4 +1,6 @@
 import { curvature, PUDDLES, RAMPS, YARD } from "../src/game/joyride/course";
+import { wayOut } from "../src/game/joyride/airstrike";
+import { holeAhead } from "../src/game/joyride/craters";
 import type { JoyrideInput, JoyrideState } from "../src/game/joyride/model";
 import type { Mode } from "../src/game/joyride/rules";
 import { newRun, step } from "../src/game/joyride/simulation";
@@ -43,6 +45,14 @@ export function driver(p: Skill) {
         else brake = unit.tell > 0.6;
       }
       if (unit && unit.tell > 0.2 && r.play !== "ram") goal = r.boxOpen * 4.8;
+      const hole = holeAhead(r);
+      if (hole) {
+        const side = Math.sign(x - hole.x) || -Math.sign(hole.x) || 1;
+        const lane = (way: number) => hole.x + way * (hole.radius * 1.3 + 1.2);
+        goal = lane(Math.abs(lane(side)) < 6.3 ? side : -side);
+      }
+      const out = wayOut(r);
+      if (out) goal = out.lane;
     }
     if (p.yard && s > YARD.start - 25 && s < YARD.end)
       goal = s < 1452 ? 13.9 : s < 1489 ? 12.6 : s < 1500 ? 11 : 5;

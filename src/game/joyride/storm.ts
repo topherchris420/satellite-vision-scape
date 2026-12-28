@@ -3,6 +3,7 @@ import { mulberry32 } from "@/lib/freeroam/rng";
 import { heading, path } from "./course";
 import type { JoyrideState } from "./model";
 import { flash, strikeClock } from "./presentation";
+import { GRADE_GLSL } from "./film";
 
 /** A camera-relative volume snapped to a world-space lattice. Two vertices
  * per drop, one draw, no simulation RNG, respawn loop or per-frame upload. */
@@ -134,20 +135,23 @@ export function lightning() {
   };
 }
 
-/** Resolve luminous edges and a short radial exposure in one pass. Only the
- * world is sampled. The native-resolution instruments never enter this pass. */
+/** Resolve luminous edges, a short radial exposure and the colour grade in one
+ * pass. Only the world is sampled. The native-resolution instruments never
+ * enter this pass. It stands in for the full film (film.ts) on light devices. */
 export function lens(lite: boolean) {
   const target = new T.WebGLRenderTarget(1, 1);
   target.texture.colorSpace = T.SRGBColorSpace;
   const scene = new T.Scene();
   const camera = new T.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   const material = new T.ShaderMaterial({
+    defines: lite ? { LITE: 1 } : {},
     depthTest: false,
     depthWrite: false,
     uniforms: {
       frame: new T.Uniform(target.texture),
       pixel: new T.Uniform(new T.Vector2()),
       blur: new T.Uniform(0),
+      night: new T.Uniform(0),
     },
     vertexShader: `varying vec2 st;
       void main(){st=uv;gl_Position=vec4(position.xy,0.,1.);}`,
@@ -155,7 +159,8 @@ export function lens(lite: boolean) {
       varying vec2 st;
       uniform sampler2D frame;
       uniform vec2 pixel;
-      uniform float blur;
+      uniform float blur,night;
+      ${GRADE_GLSL}
       vec3 light(vec2 p){
         vec3 v=texture2D(frame,p).rgb;
         return v*smoothstep(.66,.99,max(v.r,max(v.g,v.b)));
@@ -165,22 +170,35 @@ export function lens(lite: boolean) {
         vec2 axis=st-vec2(.5,.56);
         vec2 dr=axis*blur*smoothstep(.13,.56,length(axis));
         if(blur>0.) c=.5*c+.25*(texture2D(frame,st+dr).rgb+texture2D(frame,st-dr).rgb);
-        vec2 q=pixel*vec2(2.4,1.6);
-        c+=.055*(light(st+q)+light(st-q)+light(st+vec2(q.x,-q.y))+light(st+vec2(-q.x,q.y)));
-        gl_FragColor=vec4(c,1.);
-        #include <colorspace_fragment>
+        #ifdef LITE
+        // At low speed the lamp sprites are glow enough on portable systems.
+        if(blur>0.)
+        #endif
+        {
+          vec2 q=pixel*vec2(2.4,1.6);
+          c+=.055*(light(st+q)+light(st-q)+light(st+vec2(q.x,-q.y))+light(st+vec2(-q.x,q.y)));
+        }
+        c*=1.-.62*smoothstep(.2,.9,length(axis));
+        c=grade(c,night);
+        // sRGB from a square root, to within a hundredth and without three powers.
+        gl_FragColor=vec4(c+.15*c*(1.-c),1.);
       }`,
   });
   const plane = new T.PlaneGeometry(2, 2);
   scene.add(new T.Mesh(plane, material));
   return {
-    draw(renderer: T.WebGLRenderer, world: T.Scene, eye: T.Camera, size: T.Vector2, speed: number) {
+    /** What the world is drawn to. Its shaders have to be compiled for this. */
+    target,
+    draw(
+      renderer: T.WebGLRenderer,
+      world: T.Scene,
+      eye: T.Camera,
+      size: T.Vector2,
+      speed: number,
+      night: number,
+    ) {
       const blur = T.MathUtils.smoothstep(speed, lite ? 41 : 34, 57) * 0.009;
-      // On portable systems the lamp sprites provide local glow at low speed.
-      if (lite && !blur) {
-        renderer.render(world, eye);
-        return;
-      }
+      material.uniforms.night.value = night;
       target.setSize(size.x, size.y);
       material.uniforms.pixel.value.set(1 / size.x, 1 / size.y);
       material.uniforms.blur.value = blur;

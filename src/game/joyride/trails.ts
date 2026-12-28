@@ -4,6 +4,7 @@ import { DustSystem } from "../effects/DustSystem";
 import { SkidMarks } from "../effects/SkidMarks";
 import { WHEEL } from "../vehicles/mustang/body";
 import { groundHeight, heading, path } from "./course";
+import { roadHeight } from "./craters";
 import type { JoyrideState } from "./model";
 import type { RaceArt } from "./vehicleLights";
 
@@ -11,18 +12,23 @@ import type { RaceArt } from "./vehicleLights";
 export function createTrails(art: RaceArt, lite: boolean) {
   const smoke = art.keep(new DustSystem(lite ? 64 : 160, art.soft));
   const marks = art.keep(new SkidMarks(lite ? 480 : 1152));
+  // Pressed in, with tread, lip and wet sheen. Light devices keep flat marks.
+  marks.setRelief(!lite);
   art.root.add(smoke.points, marks.mesh);
   const wheels = [-1, 1].map((side) => ({
     side,
     a: new THREE.Vector3(),
     b: new THREE.Vector3(),
+    whole: true,
   }));
   const up = new THREE.Vector3();
   const at = new THREE.Vector3();
   const edge = new THREE.Vector3();
   const bursts = sparks(art, lite);
   let lastTime = -1,
-    laying = false;
+    laying: "none" | "rubber" | "soil" = "none",
+    travel = 0,
+    mud = 0;
   let rng = mulberry32(71418);
   let vent = 0;
 
@@ -54,8 +60,8 @@ export function createTrails(art: RaceArt, lite: boolean) {
       marks.clear();
       smoke.clear();
       bursts.reset();
-      laying = false;
-      vent = 0;
+      laying = "none";
+      vent = travel = mud = 0;
       rng = mulberry32(71418);
     }
     const moved = elapsed > lastTime && dt > 0;
@@ -71,8 +77,14 @@ export function createTrails(art: RaceArt, lite: boolean) {
       // Standing water goes up in sheets from under the arches.
       const spray = state.water > 0.12 && car.speed > 9;
       // Loose material at the lane edge lifts even without a skid.
-      const dusty = Math.abs(car.x) > 5.65 && car.speed > 12 && car.y - ground < 0.12;
-      if (slip || spray || (dusty && !reducedMotion)) {
+      const down = car.y - ground < 0.12;
+      const dusty = (Math.abs(car.x) > 5.65 || state.roughRoad > 0.2) && car.speed > 12 && down;
+      // Red earth from the verge and the craters stays in the tread for a while.
+      const step = car.speed * dt;
+      mud = Math.max(mud - step / 45, state.roughRoad > 0.3 || state.yard === "in" ? 1 : 0);
+      if (Math.abs(car.x) > 6.1) mud = Math.max(mud, 0.75);
+      const kind = slip ? "rubber" : mud > 0.04 && down && car.speed > 2 ? "soil" : "none";
+      if (slip || spray || (dusty && !reducedMotion) || kind !== "none") {
         const angle = heading(car.s) + car.yaw;
         const c = Math.cos(angle),
           s = Math.sin(angle);
@@ -81,7 +93,9 @@ export function createTrails(art: RaceArt, lite: boolean) {
         for (const wheel of wheels) {
           const x = wheel.side * WHEEL.track;
           at.set(up.x + c * x + s * WHEEL.rearX, ground, up.z + s * x - c * WHEEL.rearX);
-          const width = 0.128;
+          const width = kind === "soil" ? 0.145 : 0.128;
+          // Nothing is printed on air: a wheel over a hole lifts the ribbon.
+          const whole = roadHeight(state, car.s + WHEEL.rearX, car.x + x) > -0.05;
           edge.set(c * width, 0, s * width);
           const ax = at.x - edge.x,
             az = at.z - edge.z,
@@ -89,7 +103,9 @@ export function createTrails(art: RaceArt, lite: boolean) {
             bz = at.z + edge.z;
           const { a, b } = wheel;
           // Cut the ribbon across pauses and teleports. Never join two separate drifts.
-          if (slip && laying && Math.hypot(ax - a.x, az - a.z) < 7) {
+          const length = Math.hypot(ax - a.x, az - a.z);
+          if (kind !== "none" && laying === kind && whole && wheel.whole && length < 7) {
+            const soil = kind === "soil";
             marks.add(
               a.x,
               a.y,
@@ -103,16 +119,21 @@ export function createTrails(art: RaceArt, lite: boolean) {
               bx,
               ground,
               bz,
-              0.006,
-              0.005,
-              0.014,
-              0.75,
-              0.75,
+              soil ? 0.115 : 0.006,
+              soil ? 0.046 : 0.005,
+              soil ? 0.022 : 0.014,
+              soil ? 0.85 * mud : 0.75,
+              soil ? 0.85 * mud : 0.75,
               elapsed,
+              soil,
+              travel,
+              length,
             );
           }
           a.set(ax, ground, az);
           b.set(bx, ground, bz);
+          wheel.whole = whole;
+          if (!slip && !spray && !dusty) continue;
           const spread = spray ? wheel.side * (3 + 3 * rng()) : (rng() - 0.5) * 3.6;
           smoke.emit(
             at.x,
@@ -128,7 +149,8 @@ export function createTrails(art: RaceArt, lite: boolean) {
           );
         }
       }
-      laying = slip;
+      laying = kind;
+      travel += step;
       smoke.update(dt);
       marks.update(elapsed);
     }
@@ -179,7 +201,7 @@ function sparks(art: RaceArt, lite: boolean) {
         const s =
           car.s +
           (fresh
-            ? impact!.kind === "landing" || impact!.kind === "rough-road"
+            ? impact!.kind === "landing" || impact!.kind === "crater"
               ? -1.44
               : 1.86 * impact!.z
             : 0.6);
