@@ -2,6 +2,17 @@
 
 <p align="center"><strong>What if the machine is certain, but wrong?</strong></p>
 
+<p align="center">
+  A playable open world and an instrument for comparing human and AI decisions under the same rules.<br />
+  Explore the fictional scenarios, drive the world, or inspect a recorded run.
+</p>
+
+<p align="center">
+  <a href="https://geotwn.vercel.app/"><strong>Explore Pine Gap</strong></a> ·
+  <a href="#recorded-runs"><strong>Recorded evidence</strong></a> ·
+  <a href="#run-locally"><strong>Run locally</strong></a>
+</p>
+
 <table align="center">
   <tr>
     <td width="50%" align="center">
