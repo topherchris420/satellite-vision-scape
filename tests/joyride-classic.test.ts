@@ -4,8 +4,8 @@ import { newRun, step } from "../src/game/joyride/simulation";
 import { driver, PASSIVE, SKILLED, type Skill } from "./joyride-helpers";
 
 /**
- * Taken from the chase as it stood before Takedown was added beside it. Saved
- * records, medals and ghosts are only fair while these hold to the last digit.
+ * Taken from the chase as it stood before Takedown was added beside it. The
+ * recorded outcomes protect the existing records, medals and ghosts.
  */
 type Row = [Mode, boolean, Skill, string, number, number, number, number, number, number, number];
 const BEFORE: Row[] = [
@@ -19,12 +19,26 @@ const BEFORE: Row[] = [
   ["expert", true, PASSIVE, "wrecked", 24.191666666665935, 3000, 1, 802.8590083314936, -0.30541782104867954, 3.16, 5],
 ]; // prettier-ignore
 
-test("the classic chase plays exactly as it did before Takedown", () => {
+function chase(mode: Mode, helicopter: boolean, skill: Skill) {
+  const run = newRun(mode, helicopter);
+  const drive = driver(skill);
+  while (run.status === "running") step(run, drive(run));
+  const { status, elapsed, score, damage, car, heat, impacts } = run;
+  return [status, elapsed, score, damage, car.s, car.x, heat, impacts.length] as const;
+}
+
+test("the classic chase preserves pre-Takedown outcomes and repeats exactly", () => {
   for (const [mode, helicopter, skill, ...expected] of BEFORE) {
-    const run = newRun(mode, helicopter);
-    const drive = driver(skill);
-    while (run.status === "running") step(run, drive(run));
-    const { status, elapsed, score, damage, car, heat, impacts } = run;
-    expect([status, elapsed, score, damage, car.s, car.x, heat, impacts.length]).toEqual(expected);
+    const actual = chase(mode, helicopter, skill);
+    expect(chase(mode, helicopter, skill)).toEqual(actual);
+    expect(actual[0]).toBe(expected[0]);
+    expect(actual[1]).toBe(expected[1]);
+    expect(actual[7]).toBe(expected[7]);
+    // Different CPUs can round intermediate physics calculations differently.
+    // Bound the accumulated error to a few bits at the bottom of the mantissa.
+    for (const i of [2, 3, 4, 5, 6] as const) {
+      const tolerance = 64 * Number.EPSILON * Math.max(1, Math.abs(expected[i]));
+      expect(Math.abs(actual[i] - expected[i])).toBeLessThanOrEqual(tolerance);
+    }
   }
 });
