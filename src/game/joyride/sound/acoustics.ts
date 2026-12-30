@@ -7,6 +7,7 @@ import { weights } from "./hrtf";
 import type { EarProfile } from "./profile";
 import { sphereImage } from "./reflections";
 import { EdgePath } from "./diffraction";
+import { Cabin } from "./cabin";
 import { Motion, SOUND_SPEED } from "./trajectory";
 
 export { Motion, flight, SOUND_SPEED } from "./trajectory";
@@ -84,34 +85,49 @@ export class Ray {
   gain = 0;
   distance = 0;
   surface = 0;
-  /** At a sightline grazing a screen just one ear can be behind it. */
-  shadedEar = 0;
+  private left = 1;
+  private right = 1;
+  private leftHz = Infinity;
+  private rightHz = Infinity;
 
-  private earGain = 1;
-  private earCutoff = 0;
+  get shadedEar() {
+    return Math.sign(this.left - this.right);
+  }
+  clearFilters() {
+    this.left = this.right = 1;
+    this.leftHz = this.rightHz = Infinity;
+  }
+
+  /** The window frame can shade the other ear from a passing truck.
+   * Combine both layers independently. Keep the louder channel as the
+   * path level when ranking secondary arrivals for the convolution budget. */
+  transmit(left: number, right: number, leftHz: number, rightHz: number) {
+    const l = this.left * left;
+    const r = this.right * right;
+    const peak = Math.max(l, r);
+    this.gain *= peak;
+    this.left = peak ? l / peak : 0;
+    this.right = peak ? r / peak : 0;
+    this.leftHz = Math.min(this.leftHz, leftHz);
+    this.rightHz = Math.min(this.rightHz, rightHz);
+    this.cutoff = Math.min(this.cutoff, Math.max(this.leftHz, this.rightHz));
+  }
 
   /** Apply shared loss once, then the residual level and filtering to the
    * more obscured pinna. The browser panner receives the mean response. */
   screen(left: number, right: number) {
-    this.shadedEar = Math.sign(right - left);
-    const most = Math.max(left, right);
-    if (!most) return;
-    const shared = Math.min(left, right);
-    const loss = 1 - (1 - COVER) * shared;
-    this.gain *= loss;
-    this.earGain = (1 - (1 - COVER) * most) / loss;
+    if (!left && !right) return;
     const edge = Math.min(MUFFLED, this.cutoff);
     const filter = (amount: number) =>
-      amount === 1 ? edge : this.cutoff * (edge / this.cutoff) ** amount;
-    this.earCutoff = filter(most);
-    this.cutoff = filter(shared);
+      !amount ? this.cutoff : amount === 1 ? edge : this.cutoff * (edge / this.cutoff) ** amount;
+    this.transmit(1 - (1 - COVER) * left, 1 - (1 - COVER) * right, filter(left), filter(right));
   }
 
   get monoGain() {
-    return this.gain * (this.shadedEar ? (1 + this.earGain) / 2 : 1);
+    return this.gain * (this.left + this.right) * 0.5;
   }
   get monoCutoff() {
-    return this.shadedEar ? Math.sqrt(this.cutoff * this.earCutoff) : this.cutoff;
+    return Math.sqrt(Math.min(this.cutoff, this.leftHz) * Math.min(this.cutoff, this.rightHz));
   }
 
   /** Write a path to the worklet. Near-field level correction uses the actual
@@ -128,10 +144,11 @@ export class Ray {
     out[at] = id;
     out[at + 1] = this.delay * rate;
     out[at + 2] = this.derivative;
-    const pole = Math.exp((-2 * Math.PI * this.cutoff) / rate);
-    const shaded = this.shadedEar ? Math.exp((-2 * Math.PI * this.earCutoff) / rate) : pole;
-    out[at + 3] = this.shadedEar < 0 ? shaded : pole;
-    out[at + 16] = this.shadedEar > 0 ? shaded : pole;
+    const factor = (-2 * Math.PI) / rate;
+    const left = Math.min(this.cutoff, this.leftHz);
+    const right = Math.min(this.cutoff, this.rightHz);
+    out[at + 3] = Math.exp(factor * left);
+    out[at + 16] = left === right ? out[at + 3] : Math.exp(factor * right);
     let balance = 1;
     const range = profile?.distance ?? MEASURED_AT;
     const close = this.distance < range;
@@ -147,8 +164,8 @@ export class Ray {
       const right = earWeights(out, at + 28, this.local, d, r, range);
       out[at + 18] = ((right - left) * rate) / SOUND_SPEED;
     }
-    out[at + 4] = (this.gain / balance) * (this.shadedEar < 0 ? this.earGain : 1);
-    out[at + 5] = this.gain * balance * (this.shadedEar > 0 ? this.earGain : 1);
+    out[at + 4] = (this.gain / balance) * this.left;
+    out[at + 5] = this.gain * balance * this.right;
     out[at + 6] = head;
     out[at + 7] = cut * 64 + this.surface;
     weights(out, at + 8, this.local);
@@ -164,6 +181,7 @@ export class Acoustics {
   private readonly right = new Vector3();
   private readonly screens = new Screens();
   private readonly edge = new EdgePath();
+  private readonly car = new Cabin();
   private shell = -1;
   private rib = false;
   private cabin = false;
@@ -187,7 +205,10 @@ export class Acoustics {
     this.right.set(ear * head, 0, 0).applyQuaternion(camera.quaternion);
     this.left.copy(camera.position).sub(this.right);
     this.right.add(camera.position);
-    this.cabin = view === "Cockpit";
+    this.cabin =
+      view === "Cockpit" &&
+      !!chassis &&
+      this.car.begin(chassis, camera.position, this.listener.velocity, this.left, this.right);
     this.wet = state.water;
     this.screens.begin(state, camera.position, scale, chassis);
     // Reflect the closest loud arrivals from the same shells seen on screen.
@@ -264,13 +285,10 @@ export class Acoustics {
     // A minimum lag of 0.5 ms fits the interaural difference even inside the car.
     to.delay = clamp(seconds, 0.0005, 0.6);
     const range = distance / send.radius;
-    const cabin = !this.cabin ? 1 : send.own ? 0.91 : 0.63;
-    to.gain = (send.level * cabin * attenuation) / Math.sqrt(1 + range * range);
-    to.cutoff = Math.min(
-      cutoff,
-      20500 / (1 + distance * 0.011),
-      this.cabin ? (send.own ? 5800 : 3100) : 20500,
-    );
+    to.gain = (send.level * attenuation) / Math.sqrt(1 + range * range);
+    to.cutoff = Math.min(cutoff, 20500 / (1 + distance * 0.011));
+    to.clearFilters();
+    if (this.cabin) this.car.transmit(to, p, seconds, !!send.own);
   }
 
   private diffract(motion: Motion, send: Send, ray: Ray, straight: number, strength: number) {
