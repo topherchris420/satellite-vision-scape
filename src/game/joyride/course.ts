@@ -25,11 +25,11 @@ export const RAMPS = [
 export const BLOCK_SHIFT = 0.32;
 /** Three acts, each with its own stunt. */
 export const SECTORS = [
-  { from: 0, name: "Radome perimeter" },
+  { from: 0, name: "Open country" },
   { from: 830, name: "Maintenance yard" },
   { from: 1660, name: "Storm front" },
 ] as const;
-/** Slide around the domes: metres count anywhere between the two lines. */
+/** Slide through the first bend: metres count anywhere between the two lines. */
 export const SWEEP = { start: 196, end: 345, target: 40 } as const;
 /**
  * A fictional works yard inside the right-hand bend after the second jump.

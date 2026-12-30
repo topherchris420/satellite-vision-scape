@@ -246,7 +246,7 @@ export function prompt(r: JoyrideState, slow = false): Message {
   if (hole)
     return ["CRATER   " + Math.ceil(hole.s - s) + " M", amber, "Keep " + word(roundHole(r, hole))];
   if (recent(r.lastClear, 1.65)) return ["CLEARED   +2,500", acid];
-  if (recent(r.lastSweep, 1.5)) return ["DOME SWEEP   +1,500", acid];
+  if (recent(r.lastSweep, 1.5)) return ["BIG SWEEP   +1,500", acid];
   if (recent(r.lastYard, 1.5)) return ["YARD CUT   +1,500", acid];
   if (recent(r.lastBreak, 1)) return ["BLOCK BROKEN   +600", acid];
   if (recent(r.lastDodge, 1)) return ["DODGED   +400", acid];
@@ -611,7 +611,7 @@ export function instruments(
   const caption = !settings.captions
     ? ""
     : r.elapsed < 2.2
-      ? "Dispatch, the white Mustang’s back."
+      ? "Dispatch, the Mustang’s back."
       : r.jumps === 1 && r.elapsed - r.lastClear < 1.86
         ? "Did he just jump us?"
         : age > 0.3 && age < 1.7

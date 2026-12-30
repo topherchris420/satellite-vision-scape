@@ -15,8 +15,8 @@ export const CHALLENGES = [
   },
   {
     id: "sweep",
-    name: "Dome sweep",
-    goal: () => "Slide 40 m around the perimeter bend",
+    name: "Big sweep",
+    goal: () => "Slide 40 m through the first bend",
     won: (r: JoyrideState) => r.lastSweep >= 0,
   },
   {

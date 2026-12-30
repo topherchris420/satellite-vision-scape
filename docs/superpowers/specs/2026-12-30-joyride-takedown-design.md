@@ -25,6 +25,17 @@ of Need for Speed Underground 2. It does not try to match those games on cars or
 8. **A small garage.** Takedowns earn engine, nitrous, armour and ram-bar upgrades, plus paint and
    neon. Upgraded runs keep their own records.
 
+## Added while it was being built
+
+9. **A deep garage.** Asked for with the detail of Night-Runners: 19 kinds of looks, stance, a number
+   plate and three free tuning dials beside the four upgrades. Looks never change how the car drives.
+10. **The real layout of Pine Gap.** The surveyed domes and dishes and the approximate buildings stand
+    beside the road at true size, as seen from outside. The road stays fiction. No interiors, and
+    nothing about access or operations.
+11. **A picture in the spirit of Need for Speed Heat.** Teal night, black wet road with long streaks,
+    clear air, saturated paint, depth of field, and event boards with this game's own marks. A
+    browser game does not carry a studio's assets, so the work went into light, water, paint and grade.
+
 ## Rules that hold
 
 - The same inputs give the same run, wrecks included. No clock and no random number in the simulation.
@@ -46,6 +57,7 @@ of Need for Speed Underground 2. It does not try to match those games on cars or
 - Wrecks use the rigid-box solver the thrown road already uses.
 - Light traffic going your way can be knocked ahead into cruisers. Trucks and oncoming cars cannot.
 - Boosting through a roadblock breaks it. Hitting one without nitrous is a crash.
-- Each crash costs bodywork. When it is gone, the run is over. Armour slows that.
-- Money is paid at the end of every run, also when you are caught. Paint and neon do not count as an
-  upgrade, so they do not move you to the other record board.
+- Each crash costs bodywork, and half of the damage is beaten out when you are put back. When the
+  bodywork is gone, the run is over. Armour slows that.
+- Money is paid at the end of every run, also when you are caught. Looks do not count as an upgrade,
+  so they do not move you to the other record board. Tuning does.
