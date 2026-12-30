@@ -505,13 +505,13 @@ export function asphalt(
          vec2 off=vec2(.018,.056)*jitter;
          // Wet stone smears a light towards you far more than it does sideways.
          // Look along that line, and let what is bright on it carry.
-         float dry=1.-water, reach=(.035+.15*rough)*dry;
+         float dry=1.-water, smear=(.035+.15*rough)*dry;
          float grain=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
          vec3 mirror=vec3(0.); float heft=0.;
          for(int i=0;i<10;i++){
            float v=(float(i)+grain)/10.-.5;
            // The jitter would throw off the level the hardware picks.
-           vec3 m=textureLod(reflectionMap,vec2(st.x,1.-st.y+v*reach)+off,(.9+1.5*rough)*dry).rgb;
+           vec3 m=textureLod(reflectionMap,vec2(st.x,1.-st.y+v*smear)+off,(.9+1.5*rough)*dry).rgb;
            float w=(1.1-2.*abs(v))*(.3+min(5.,2.4*max(m.r,max(m.g,m.b))));
            mirror+=min(m,vec3(14.))*w; heft+=w;
          }
