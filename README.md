@@ -222,6 +222,8 @@ There are two ways into **99.9% SURE**. [Open Pine Gap in a browser](https://geo
 [![Dome Rush in the rain. A cruiser rolls across the wet road beside the Mustang.](docs/media/pine-gap-joyride-dome-rush.jpg)](docs/media/pine-gap-joyride-dome-rush.mp4?raw=true)
 *▶ [Dome Rush, 28 seconds](docs/media/pine-gap-joyride-dome-rush.mp4?raw=true) · A scripted WebGPU run captured frame by frame. Ten takedowns, one crash and a seven-hit chain. Wear headphones for the binaural mix. Contains flashing lights.*
 
+**Race the film** from the Dome Rush player. Chase the cyan Mustang on the same wet road with a stock car and Air One overhead. The [scripted run](docs/JOYRIDE.md#race-the-film) took 21.82 seconds on the race clock. The extra time in the video comes from slow motion.
+
 The gold coupé pulls up beside you. Hold **Z** or **X** to check the window, listen for its exhaust, then tap **Q** or **E** to hit back. Land a counter as its warning builds and you get a full tank of nitrous for the next jump.
 
 | Event | Start | Arcade / Expert | Goal |

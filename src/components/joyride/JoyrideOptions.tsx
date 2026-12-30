@@ -175,12 +175,14 @@ export function JoyrideOptions({
   settings,
   change,
   running,
+  filmRace = false,
   close,
 }: {
   settings: Settings;
   change: Change;
   /** A paused run is waiting. Rebuilding the renderer would lose it. */
   running: boolean;
+  filmRace?: boolean;
   close: () => void;
 }) {
   return (
@@ -252,8 +254,12 @@ export function JoyrideOptions({
             [true, "Dry"],
           ]}
           change={change}
-          disabled={running}
-          note="A dry road gives both cars more grip. Weather conditions have separate records, medals and ghosts."
+          disabled={running || filmRace}
+          note={
+            filmRace
+              ? "The film was driven in rain. Choose All events to change the weather."
+              : "A dry road gives both cars more grip. Weather conditions have separate records, medals and ghosts."
+          }
         />
       )}
       <Choice
@@ -265,8 +271,12 @@ export function JoyrideOptions({
           [false, "Classic"],
         ]}
         change={change}
-        disabled={running}
-        note="Air One fires missiles that break up the road. Classic is the course without it. Each keeps its own records and ghost."
+        disabled={running || filmRace}
+        note={
+          filmRace
+            ? "Air One is on for the film race."
+            : "Air One fires missiles that break up the road. Classic is the course without it. Each keeps its own records and ghost."
+        }
       />
       <Choice
         legend="Sharpness"
@@ -311,8 +321,12 @@ export function JoyrideOptions({
               onChange={(e) => change(key, e.target.checked)}
             />
             <span>
-              {label}
-              <small>{note}</small>
+              {filmRace && key === "ghost" ? "Film ghost" : label}
+              <small>
+                {filmRace && key === "ghost"
+                  ? "Show the scripted Mustang and your gap to it in seconds."
+                  : note}
+              </small>
             </span>
           </label>
         ))}

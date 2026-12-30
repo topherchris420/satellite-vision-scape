@@ -1,6 +1,8 @@
 import { AlarmClock, Clock3, CloudRain, Flag, Siren, Sun, Zap } from "lucide-react";
 import { LENGTH, path, RAMPS, YARD } from "@/game/joyride/course";
 import { FACILITY } from "@/game/joyride/facility";
+import { FILM_RUN } from "@/game/joyride/filmRace";
+import type { JoyrideState } from "@/game/joyride/model";
 import { RULES } from "@/game/joyride/rules";
 import type { Settings } from "@/game/joyride/settings";
 import { RUSH_BANK, rushPrize } from "@/game/joyride/takedown";
@@ -120,14 +122,69 @@ export function Difficulty({ settings, change }: Selection) {
 
 const start = (event: Event) => (event === "rush" ? YARD.start : 0);
 const length = (event: Event) => ((LENGTH - start(event)) / 1000).toFixed(2);
+
+function difference(n: number, digits = 0) {
+  return (n < 0 ? "−" : n > 0 ? "+" : "") + Math.abs(n).toFixed(digits);
+}
+
+/** A race in simulation time, independent of cinematic cuts and slow motion. */
+export function FilmTarget({ run }: { run: JoyrideState | null }) {
+  const { ghost, takedowns, chain } = FILM_RUN;
+  const game = run?.takedown;
+  const finished = run?.status === "escaped";
+  return (
+    <div className="joy-target">
+      <div>
+        <strong>Dome Rush</strong> Arcade · Stock · Rain · Air One
+      </div>
+      <table aria-label="Dome Rush film comparison">
+        <thead>
+          <tr>
+            <td />
+            <th scope="col">Time</th>
+            <th scope="col">Takedowns</th>
+            <th scope="col">Chain</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <th scope="row">Film</th>
+            <td>{ghost.time.toFixed(2)} s</td>
+            <td>{takedowns}</td>
+            <td>×{chain}</td>
+          </tr>
+          {run && game && (
+            <>
+              <tr>
+                <th scope="row">You</th>
+                <td>{finished ? run.elapsed.toFixed(2) + " s" : "DNF"}</td>
+                <td>{game.log.length}</td>
+                <td>×{game.bestChain}</td>
+              </tr>
+              <tr>
+                <th scope="row">Gap</th>
+                <td>{finished ? difference(run.elapsed - ghost.time, 2) + " s" : "—"}</td>
+                <td>{difference(game.log.length - takedowns)}</td>
+                <td>{difference(game.bestChain - chain)}</td>
+              </tr>
+            </>
+          )}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 export function Briefing({
-  settings: { event, mode },
+  settings: { event, mode, ghost },
   touch,
   pad,
+  filmRace = false,
 }: {
   settings: Settings;
   touch: boolean;
   pad: boolean;
+  filmRace?: boolean;
 }) {
   const limit = RULES[mode][event === "pursuit" ? "limit" : event === "duel" ? "takedown" : event];
   const action = touch
@@ -151,7 +208,15 @@ export function Briefing({
         </span>
       </h2>
       <p>
-        {event === "rush" ? (
+        {filmRace ? (
+          <>
+            {action}. Earn {rushPrize("slam")} s per takedown or {rushPrize("counter")} s for a
+            counter.{" "}
+            {ghost
+              ? "The cyan ghost follows the scripted run. A negative gap means you’re ahead."
+              : "See your gap to the scripted run by turning on Film ghost in Options."}
+          </>
+        ) : event === "rush" ? (
           <>
             Start at 144 km/h. {action}. Earn {rushPrize("slam")} s per takedown,{" "}
             {rushPrize("counter")} s for counters or revenge and {rushPrize("pileup")} s for

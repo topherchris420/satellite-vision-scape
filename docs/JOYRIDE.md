@@ -27,6 +27,14 @@ In **Duel** the rival picks gaps in traffic, avoids wrecks, aims for ramps and s
 
 Each event separates Arcade from Expert and helicopter on from off. Combat events also separate stock from tuned cars and dry from wet conditions. That makes 52 local boards, each with its own medals, time, score and ghost. Takedown's new traffic, scoring and clock start fresh times, scores and ghosts. Earlier Takedown medals carry over and the old saves remain intact. Pursuit keeps legacy results and storage keys. `tests/joyride-classic.test.ts` checks its simulation against recorded outcomes.
 
+## Race the film
+
+Open **Rush** below the driving controls, then choose **Race the film**. You can also open `/joyride?challenge=rush` directly. The cyan Mustang follows the scripted run in the 28-second [Dome Rush film](media/pine-gap-joyride-dome-rush.mp4). Its race time is 21.82 seconds, with ten takedowns and a longest chain of seven. Camera cuts and slow motion stretch the film without changing the race clock.
+
+The setup is Arcade, stock performance, rain and Air One. Your paint and controls stay yours. A negative **Film** gap means you reached this stretch of road sooner. Drive through the ghost freely. At the finish, compare the time, takedowns and longest chain. **Options → Film ghost** hides the car and its live gap. **All events** returns to your previous setup. You earn cash and set personal records on the usual Dome Rush board. The scripted run never counts as your best.
+
+`tests/joyride-film-race.test.ts` drives the simulation using ordinary controls and checks its recorded poses and results against `src/game/joyride/domeRush.json`. The ghost uses ten samples per race second. While tumbling, it also interpolates the centre and orientation of the wreck. Older personal ghosts without this information still play.
+
 ## Driving and fighting
 
 | Action | Keyboard | Standard controller | Touch |

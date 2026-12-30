@@ -39,6 +39,7 @@ try {
       assert.equal(await page.locator(".jr-films").evaluate((el) => el.scrollWidth <= el.clientWidth), true);
       assert.equal(await page.locator(".jr-caption a").getAttribute("href"), await player.getAttribute("src"));
       assert.equal(await page.locator('a[href="/joyride"]').count(), 1);
+      assert.equal(await page.locator('a[href="/joyride?challenge=rush"]').count(), watch === "rush" ? 1 : 0);
       assert.deepEqual(requested, played);
       const source = await player.evaluate((v) => v.src);
       assert(!played.has(source), "Each film has its own MP4");

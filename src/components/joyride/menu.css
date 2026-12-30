@@ -104,6 +104,85 @@
   outline: 3px solid white;
   outline-offset: 3px;
 }
+.joy-target {
+  width: min(100%, 440px);
+  font-size: clamp(11px, 1.65vh, 14px);
+  font-weight: 600;
+}
+.joy-target > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+  color: white;
+}
+.joy-target strong {
+  font:
+    1.7em/1 JoyRace,
+    sans-serif;
+  text-transform: uppercase;
+  color: var(--acid);
+}
+.joy-target table {
+  margin-block: 0.65em;
+  background: #08061ca6;
+  width: 100%;
+  font-variant-numeric: tabular-nums;
+}
+.joy-target th,
+.joy-target td {
+  text-align: right;
+  padding: 0.25em 0.6em;
+}
+.joy-target thead,
+.joy-target tr:nth-child(3) {
+  color: #cecede;
+}
+.joy-target th[scope="row"] {
+  text-align: left;
+}
+.joy-target tbody tr:first-child {
+  border-block: 1px solid #38edff55;
+  color: var(--aqua);
+  font:
+    1.55em/1 JoyRace,
+    sans-serif;
+  text-transform: uppercase;
+}
+.joy-target tbody tr:first-child > * {
+  padding-inline: 0.38em;
+  font-weight: 400;
+}
+.joy-screening {
+  text-decoration: none;
+  white-space: nowrap;
+}
+.joy-start .joy-screening {
+  min-height: 48px;
+  font:
+    20px/1 JoyRace,
+    sans-serif;
+  text-transform: uppercase;
+}
+@media (max-width: 440px), (max-height: 480px) {
+  .joy-start .joy-screening {
+    min-height: 40px;
+    padding-inline: 7px;
+    font-size: 16px;
+  }
+  .joy-target table {
+    margin-block: 0.35em;
+  }
+  .joy-target strong {
+    font-size: 1.45em;
+  }
+}
+@media (max-width: 365px) {
+  .joy-screening svg {
+    display: none;
+  }
+}
 .joy-briefing {
   margin: clamp(12px, 2.4vh, 25px) 0;
 }

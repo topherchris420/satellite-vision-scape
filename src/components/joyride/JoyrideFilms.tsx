@@ -119,8 +119,16 @@ export function JoyrideFilms({ watch }: { watch: string }) {
     <main className="jr-films">
       <div className="jr-theater">
         <header>
-          <a href="/"><ArrowLeft size={17} aria-hidden /> Pine Gap</a>
-          <a href="/joyride">Play Joyride <ArrowUpRight size={18} aria-hidden /></a>
+          {selected.id === "rush" ? (
+            <a href="/joyride"><ArrowLeft size={17} aria-hidden /> All events</a>
+          ) : (
+            <a href="/"><ArrowLeft size={17} aria-hidden /> Pine Gap</a>
+          )}
+          {selected.id === "rush" ? (
+            <a href="/joyride?challenge=rush">Race the film <ArrowUpRight size={18} aria-hidden /></a>
+          ) : (
+            <a href="/joyride">Play Joyride <ArrowUpRight size={18} aria-hidden /></a>
+          )}
         </header>
         <h1>Joyride <span>Films</span></h1>
         <div className="jr-program">

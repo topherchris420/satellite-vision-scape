@@ -21,6 +21,12 @@ export const Route = createFileRoute("/joyride")({
 function JoyridePage() {
   // Watching should also work without WebGL, keyboard capture or a running game.
   const search = useLocation({ select: (location) => location.searchStr });
-  const watch = new URLSearchParams(search).get("watch");
-  return watch ? <JoyrideFilms watch={watch} /> : <Joyride />;
+  const params = new URLSearchParams(search);
+  const watch = params.get("watch");
+  const filmRace = params.get("challenge") === "rush";
+  return watch ? (
+    <JoyrideFilms watch={watch} />
+  ) : (
+    <Joyride key={filmRace ? "film" : "menu"} filmRace={filmRace} />
+  );
 }
