@@ -39,19 +39,29 @@ const basis = new Quaternion(),
 /** Trace backwards from each ear to the source at emission. In a frame
  * translating with the blocker this is an ordinary segment. Its angular
  * pose is sampled at the point of closest approach to that segment. */
-function coverage(b: Screen, ear: Vector3, from: Vector3, seconds: number) {
-  origin.subVectors(ear, b.p);
+function coverage(
+  b: Screen,
+  ear: Vector3,
+  from: Vector3,
+  seconds: number,
+  lag: number,
+  emitter: boolean,
+) {
+  // On the far leg of a reflection the receiver is the bounce point at
+  // the earlier instant when the wave hit it, not at the listening time.
+  origin.subVectors(ear, b.p).addScaledVector(b.velocity, lag);
   delta.subVectors(from, ear).addScaledVector(b.velocity, seconds);
   const fraction = unit(-origin.dot(delta) / Math.max(1e-8, delta.lengthSq()));
   if (closest.copy(origin).addScaledVector(delta, fraction).lengthSq() > b.radius2) return 0;
   basis.copy(b.inverse);
-  if (b.rate) basis.multiply(turn.setFromAxisAngle(b.axis, b.rate * seconds * fraction));
+  if (b.rate) basis.multiply(turn.setFromAxisAngle(b.axis, b.rate * (lag + seconds * fraction)));
   origin.applyQuaternion(basis);
   delta.applyQuaternion(basis);
   const { half } = b;
 
   // Sirens and exhausts sit just outside the body shell they belong to.
   if (
+    emitter &&
     b.attached &&
     Math.abs(origin.x + delta.x) < half.x + 0.18 &&
     Math.abs(origin.y + delta.y) < half.y + 0.18 &&
@@ -74,7 +84,7 @@ function coverage(b: Screen, ear: Vector3, from: Vector3, seconds: number) {
     !slab(origin.y, delta.y, half.y) ||
     !slab(origin.z, delta.z, half.z) ||
     enter < 0.001 ||
-    leave > 0.999
+    (emitter && leave > 0.999)
   )
     return 0;
   // Give each ear a small finite aperture. At a grazing edge fade the
@@ -149,11 +159,12 @@ export class Screens {
     }
   }
 
-  shade(ear: Vector3, from: Vector3, seconds: number) {
+  shade(ear: Vector3, from: Vector3, seconds: number, lag = 0, emitter = true) {
     let amount = 0;
-    for (const b of containers) amount = Math.max(amount, coverage(b, ear, from, seconds));
+    for (const b of containers)
+      amount = Math.max(amount, coverage(b, ear, from, seconds, lag, emitter));
     for (let i = 0; i < this.count && amount < 1; i++)
-      amount = Math.max(amount, coverage(this.cars[i], ear, from, seconds));
+      amount = Math.max(amount, coverage(this.cars[i], ear, from, seconds, lag, emitter));
     return amount;
   }
 }

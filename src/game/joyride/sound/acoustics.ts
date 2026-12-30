@@ -19,6 +19,7 @@ const direction = new Vector3(),
   axis = new Vector3();
 const mirror = new Vector3(),
   reflected = new Vector3(),
+  pivot = new Vector3(),
   imageEar = new Vector3();
 const shells = FACILITY.domes
   .filter((d) => !d.roof)
@@ -185,6 +186,29 @@ export class Acoustics {
     return this.screens.shade(ear, w.position, w.seconds);
   }
 
+  /** Solve a separate image path for each ear. The dome's tangent at the
+   * specular point is a local approximation across the width of the head. */
+  private reflectedShade(ear: Vector3, motion: Motion, normal: Vector3, offset: number) {
+    const gap = ear.dot(normal) - offset;
+    imageEar.copy(ear).addScaledVector(normal, -2 * gap);
+    const w = motion.arrival(imageEar);
+    const t = gap / (gap + w.position.dot(normal) - offset);
+    if (!(t > 0 && t < 1)) return 1;
+    pivot.lerpVectors(imageEar, w.position, t);
+    const leg = t * w.seconds;
+    const near = this.screens.shade(ear, pivot, leg, 0, false);
+    return near === 1
+      ? near
+      : Math.max(near, this.screens.shade(pivot, w.position, w.seconds - leg, leg));
+  }
+
+  private screenImage(ray: Ray, motion: Motion, normal: Vector3, offset: number) {
+    ray.screen(
+      this.reflectedShade(this.left, motion, normal, offset),
+      this.reflectedShade(this.right, motion, normal, offset),
+    );
+  }
+
   private trace(
     to: Ray,
     p: Vector3,
@@ -229,7 +253,6 @@ export class Acoustics {
     const eye = this.listener.position;
     const left = this.shade(this.left, motion);
     const right = this.shade(this.right, motion);
-    const covered = Math.min(left, right);
     const heard = motion.arrival(eye);
     this.trace(direct, heard.position, heard.velocity, send, 1, 20500, heard.axis);
     direct.screen(left, right);
@@ -246,16 +269,8 @@ export class Acoustics {
       const angle = 1 - Math.abs(eye.y - mirror.y) / Math.max(0.15, eye.distanceTo(mirror));
       const gain = 0.15 + 0.12 * angle + 0.16 * this.wet;
       road.surface = 2;
-      this.trace(
-        road,
-        mirror,
-        reflected,
-        send,
-        gain * (1 - 0.7 * covered),
-        covered * 940 + (1 - covered) * (5700 + 3200 * this.wet),
-        bounce.axis,
-        up,
-      );
+      this.trace(road, mirror, reflected, send, gain, 5700 + 3200 * this.wet, bounce.axis, up);
+      this.screenImage(road, motion, up, 0);
     }
     if (this.rib && p.y < 7 && eye.y < STREET.rib.top && direct.distance < 35) {
       imageEar.copy(eye).y = 2 * STREET.rib.top - eye.y;
@@ -264,6 +279,7 @@ export class Acoustics {
       reflected.copy(bounce.velocity).y *= -1;
       structure.surface = 1;
       this.trace(structure, mirror, reflected, send, 0.27, 7500, bounce.axis, up);
+      this.screenImage(structure, motion, up, STREET.rib.top);
       return;
     }
     if (this.shell < 0) return;
@@ -274,12 +290,7 @@ export class Acoustics {
     // The dome normal and emission time depend on each other.
     const bounce = motion.arrival(point, eye.distanceTo(point) / SOUND_SPEED);
     spread = sphereImage(eye, bounce.position, centre, radius, point, axis);
-    if (
-      !spread ||
-      point.y < RADOME.plinthHeight ||
-      this.screens.shade(eye, point, eye.distanceTo(point) / SOUND_SPEED) >= 0.5
-    )
-      return;
+    if (!spread || point.y < RADOME.plinthHeight) return;
     const { position: origin, velocity: v } = bounce;
     const gap = axis.dot(origin) - axis.dot(point);
     mirror.copy(origin).addScaledVector(axis, -2 * gap);
@@ -287,5 +298,6 @@ export class Acoustics {
     structure.surface = this.shell + 3;
     this.trace(structure, mirror, reflected, send, 0.67 * spread, 5100, bounce.axis, axis);
     if (structure.distance > SOUND_SPEED * 0.6) structure.gain = 0;
+    else this.screenImage(structure, motion, axis, axis.dot(point));
   }
 }

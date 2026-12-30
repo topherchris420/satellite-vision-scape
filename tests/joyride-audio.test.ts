@@ -279,6 +279,53 @@ describe("direct headphone rendering", () => {
 });
 
 describe("the scene at the two ears", () => {
+  test("either leg of a return can be blocked without shading the direct path and vice versa", () => {
+    const state = newRun("arcade", false, STOCK);
+    for (const u of state.police) u.active = false;
+    const { body } = launch(state, "sedan", state.car, {
+      along: 0,
+      across: 0,
+      up: 0,
+      yaw: 0,
+      pitch: 0,
+      roll: 0,
+    });
+    body.turn.identity();
+    const room = new Acoustics();
+    const camera = { position: new Vector3(-24, 2.4, 0), quaternion: new Quaternion() };
+    const source = new Motion(),
+      direct = new Ray(),
+      road = new Ray();
+    source.move(new Vector3(24, 2.4, 0), 0);
+    const hear = (x: number, y: number, z = 0, speed = 0) => {
+      body.p.set(x, y, z);
+      body.v.set(0, 0, speed);
+      room.begin(state, camera, 1 / 60, "Chase");
+      room.paths(source, { level: 1, radius: 50, bounce: true }, direct, road, new Ray());
+    };
+    for (const x of [-12, 12]) {
+      hear(x, 1.2);
+      expect(direct.cutoff).toBeGreaterThan(10000);
+      expect(road.cutoff).toBe(1150);
+      hear(x, 2.4);
+      expect(direct.cutoff).toBe(1150);
+      expect(road.cutoff).toBeGreaterThan(5000);
+    }
+    // The source-side crossing precedes the bounce by 35 ms and precedes
+    // arrival at the listener by 105 ms. Using only the first interval misses it.
+    hear(12, 1.2, 6.33, 60);
+    expect(road.cutoff).toBe(1150);
+    hear(12, 1.2, 6.33, 0);
+    expect(road.cutoff).toBeGreaterThan(5000);
+    // A car grazing only the reflected wave swaps ears as the camera turns.
+    for (const sign of [1, -1]) {
+      camera.quaternion.setFromAxisAngle(new Vector3(0, 1, 0), (sign * Math.PI) / 2);
+      hear(-12, 1.2, body.half.z);
+      expect(direct.shadedEar).toBe(0);
+      expect(road.shadedEar).toBe(-sign);
+    }
+  });
+
   test("a patrol crossing the sound path occludes at wave passage, respecting slow motion", () => {
     const r = newRun();
     const room = new Acoustics();
