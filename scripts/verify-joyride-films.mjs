@@ -10,17 +10,21 @@ const browser = await chromium.launch({
 try {
   for (const [width, height] of [[1366, 768], [390, 844], [740, 360]]) {
     const page = await browser.newPage({ viewport: { width, height }, hasTouch: width < 900 });
-    const requests = [];
+    // A seek can finish requesting the tail of the previous file during navigation.
+    const requested = new Set();
+    const played = new Set();
     const errors = [];
     page.on("pageerror", (error) => errors.push(error.message));
     page.on("request", (req) => {
-      if (req.resourceType() === "media") requests.push(req.url());
+      if (req.resourceType() === "media" || new URL(req.url()).pathname.endsWith(".mp4")) {
+        requested.add(req.url());
+        if (!played.has(req.url())) errors.push("A film downloaded before play: " + req.url());
+      }
     });
     const films = [["cinematic", 24], ["rush", 28], ["gameplay", 40], ["full", 57]];
     await page.goto(origin + "/joyride?watch=cinematic");
     for (const [watch, seconds] of films) {
       if (watch !== "cinematic") {
-        requests.length = 0;
         await page.locator(`nav a[href="/joyride?watch=${watch}"]`).click();
         await page.waitForURL(origin + "/joyride?watch=" + watch);
       }
@@ -35,10 +39,14 @@ try {
       assert.equal(await page.locator(".jr-films").evaluate((el) => el.scrollWidth <= el.clientWidth), true);
       assert.equal(await page.locator(".jr-caption a").getAttribute("href"), await player.getAttribute("src"));
       assert.equal(await page.locator('a[href="/joyride"]').count(), 1);
-      assert.equal(requests.length, 0, "A film downloaded before play");
+      assert.deepEqual(requested, played);
+      const source = await player.evaluate((v) => v.src);
+      assert(!played.has(source), "Each film has its own MP4");
       // Keyboard events, unlike clicks, can reach the server-rendered
       // poster before React has attached the play handler.
       const button = page.locator(".jr-picture button:enabled");
+      await button.waitFor();
+      played.add(source);
       if (width < 900) await button.tap();
       else await button.press("Enter");
       await page.waitForFunction(() => document.querySelector("video").currentTime > 0.1);
@@ -48,13 +56,14 @@ try {
         await player.evaluate((v) => [v.videoWidth, v.videoHeight]),
         watch === "cinematic" ? [1920, 1080] : [1280, 720],
       );
-      assert.equal(new Set(requests).size, 1);
-      await player.evaluate((v) => { v.currentTime = v.duration - 2; });
+      assert.deepEqual(requested, played);
+      // Pausing first means a server that ignores Range can't pass simply by
+      // letting a short film play all the way to the final two seconds.
+      await player.evaluate((v) => { v.pause(); v.currentTime = v.duration - 2; });
       await page.waitForFunction(() => {
         const video = document.querySelector("video");
-        return !video.seeking && video.currentTime >= video.duration - 2;
-      });
-      await player.evaluate((v) => v.pause());
+        return !video.seeking && Math.abs(video.currentTime - (video.duration - 2)) < 0.1;
+      }, undefined, { timeout: 8000 });
       console.log(width, watch, "passed");
     }
     assert.deepEqual(errors, []);

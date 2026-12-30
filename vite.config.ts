@@ -6,6 +6,7 @@
 // You can pass additional config via defineConfig({ vite: { ... }, etc... }) if needed.
 import { defineConfig } from "@lovable.dev/vite-tanstack-config";
 import type { ConfigEnv, PluginOption } from "vite";
+import type {} from "nitro/vite";
 
 const base = defineConfig({
   tanstackStart: {
@@ -39,6 +40,11 @@ function stripInjectSource(plugins: PluginOption[]): PluginOption[] {
 
 export default async (env: ConfigEnv) => {
   const config = await base(env);
+  // The Node preview serves Vite's videos itself. Other targets use their CDN.
+  if (process.env.NITRO_PRESET === "node-server") {
+    config.nitro ??= {};
+    config.nitro.plugins = [...(config.nitro.plugins ?? []), "./src/server/joyride-films.ts"];
+  }
   if (Array.isArray(config.plugins)) {
     config.plugins = stripInjectSource(config.plugins);
   }
