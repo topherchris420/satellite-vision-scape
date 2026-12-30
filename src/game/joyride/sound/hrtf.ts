@@ -9,6 +9,7 @@ const RATE = 48000;
  * conversion at the output on devices with a different hardware clock. */
 export const MIX_OPTIONS = { busesOnly: true, sampleRate: RATE } as const;
 const TAPS = 128;
+export const BANK_BYTES = 4 + DIRECTIONS * (2 * TAPS + 1) * 2;
 export const CAPACITY = 64;
 /** Direct, road, one nearby structure and one diffracted arrival share the emission history. */
 export const PATHS = 4;
@@ -62,7 +63,7 @@ export function decodeFilters(data: ArrayBuffer, rate: number) {
   if (
     rate < 32000 ||
     rate > 96000 ||
-    data.byteLength !== 4 + DIRECTIONS * (2 * TAPS + 1) * 2 ||
+    data.byteLength !== BANK_BYTES ||
     new DataView(data).getUint32(0) !== 0x4a485231
   )
     throw new Error("Unsupported Joyride HRIR bank");
@@ -90,7 +91,11 @@ export function decodeFilters(data: ArrayBuffer, rate: number) {
 }
 
 const assets = "/assets/joyride/";
-export async function measuredNode(ctx: BaseAudioContext, signal: AbortSignal) {
+export async function measuredNode(
+  ctx: BaseAudioContext,
+  signal: AbortSignal,
+  personal?: ArrayBuffer,
+) {
   if (!ctx.audioWorklet || typeof AudioWorkletNode === "undefined") return null;
   async function load(file: string) {
     const res = await fetch(assets + file, { signal });
@@ -99,7 +104,9 @@ export async function measuredNode(ctx: BaseAudioContext, signal: AbortSignal) {
   }
   const [module, bank] = await Promise.all([
     load("binaural.wasm?paths=" + PATHS).then((data) => WebAssembly.compile(data)),
-    load("kemar.bin").then((data) => decodeFilters(data, ctx.sampleRate)),
+    (personal ? Promise.resolve(personal) : load("kemar.bin")).then((data) =>
+      decodeFilters(data, ctx.sampleRate),
+    ),
     ctx.audioWorklet.addModule(assets + "binaural-worklet.js"),
   ]);
   if (signal.aborted || ctx.state === "closed") return null;

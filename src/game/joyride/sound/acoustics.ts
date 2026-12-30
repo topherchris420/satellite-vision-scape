@@ -4,6 +4,7 @@ import { GATES, STREET } from "../course";
 import { FACILITY } from "../facility";
 import { Screens, type Chassis, type SoundScene } from "./screens";
 import { weights } from "./hrtf";
+import type { EarProfile } from "./profile";
 import { sphereImage } from "./reflections";
 import { EdgePath } from "./diffraction";
 import { Motion, SOUND_SPEED } from "./trajectory";
@@ -52,20 +53,27 @@ export interface Send {
 }
 
 const near = new Vector3();
-/** Continue a ray from one ear through a close emitter to the 1.4 m
+/** Continue a ray from one ear through a close emitter to the
  * measurement sphere. This preserves its incident angle at that pinna.
  * Return the change in path length relative to the centre-direction
  * measurement, so that timing and level can be corrected independently. */
-function earWeights(out: Float32Array, at: number, dir: Vector3, d: number, x: number) {
+function earWeights(
+  out: Float32Array,
+  at: number,
+  dir: Vector3,
+  d: number,
+  x: number,
+  range: number,
+) {
   near.copy(dir).multiplyScalar(d);
   near.x -= x;
   const length = near.length();
   near.divideScalar(length);
   const dot = x * near.x;
-  near.multiplyScalar(Math.sqrt(MEASURED_AT ** 2 - x * x + dot * dot) - dot);
+  near.multiplyScalar(Math.sqrt(range ** 2 - x * x + dot * dot) - dot);
   near.x += x;
   weights(out, at, near);
-  return length - Math.sqrt(MEASURED_AT ** 2 + x * x - 2 * MEASURED_AT * x * dir.x);
+  return length - Math.sqrt(range ** 2 + x * x - 2 * range * x * dir.x);
 }
 
 export class Ray {
@@ -107,8 +115,16 @@ export class Ray {
   }
 
   /** Write a path to the worklet. Near-field level correction uses the actual
-   * distances to the ears relative to the 1.4 m measurement, not hard-panning. */
-  write(out: Float32Array, at: number, id: number, cut: number, rate: number, head: number) {
+   * distances to the ears relative to the measurement sphere, not hard-panning. */
+  write(
+    out: Float32Array,
+    at: number,
+    id: number,
+    cut: number,
+    rate: number,
+    head: number,
+    profile?: EarProfile,
+  ) {
     out[at] = id;
     out[at + 1] = this.delay * rate;
     out[at + 2] = this.derivative;
@@ -117,17 +133,18 @@ export class Ray {
     out[at + 3] = this.shadedEar < 0 ? shaded : pole;
     out[at + 16] = this.shadedEar > 0 ? shaded : pole;
     let balance = 1;
-    const close = this.distance < MEASURED_AT;
+    const range = profile?.distance ?? MEASURED_AT;
+    const close = this.distance < range;
     out[at + 17] = +close;
     out[at + 18] = 0;
     if (close) {
       const d = Math.max(0.22, this.distance),
-        r = HEAD_RADIUS * head;
+        r = (profile?.ear ?? HEAD_RADIUS) * head;
       const side = (2 * d * r * this.local.x) / (d * d + r * r);
-      const ref = (2 * MEASURED_AT * r * this.local.x) / (MEASURED_AT ** 2 + r * r);
+      const ref = (2 * range * r * this.local.x) / (range ** 2 + r * r);
       balance = Math.pow(((1 + side) * (1 - ref)) / ((1 - side) * (1 + ref)), 0.25);
-      const left = earWeights(out, at + 20, this.local, d, -r);
-      const right = earWeights(out, at + 28, this.local, d, r);
+      const left = earWeights(out, at + 20, this.local, d, -r, range);
+      const right = earWeights(out, at + 28, this.local, d, r, range);
       out[at + 18] = ((right - left) * rate) / SOUND_SPEED;
     }
     out[at + 4] = (this.gain / balance) * (this.shadedEar < 0 ? this.earGain : 1);
@@ -162,11 +179,12 @@ export class Acoustics {
     head = 1,
     scale = 1,
     chassis?: Chassis,
+    ear = HEAD_RADIUS,
   ) {
     if (this.listener.move(camera.position, dt, view !== this.view)) this.cut++;
     this.view = view;
     this.inverse.copy(camera.quaternion).invert();
-    this.right.set(HEAD_RADIUS * head, 0, 0).applyQuaternion(camera.quaternion);
+    this.right.set(ear * head, 0, 0).applyQuaternion(camera.quaternion);
     this.left.copy(camera.position).sub(this.right);
     this.right.add(camera.position);
     this.cabin = view === "Cockpit";

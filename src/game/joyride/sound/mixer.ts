@@ -4,6 +4,7 @@ import type { Settings } from "../settings";
 import { Acoustics, Motion, Ray, type Send } from "./acoustics";
 import type { SoundScene, Chassis } from "./screens";
 import { CAPACITY, measuredNode, PATHS, STRIDE } from "./hrtf";
+import { earProfile } from "./profile";
 
 /** One physical source. Oscillators at the same contact may share its inlet.
  * Nothing at a different position enters this signal before the ears. */
@@ -132,6 +133,7 @@ export class Soundstage {
   private readonly native: GainNode;
   private readonly measured: GainNode;
   private worklet: AudioWorkletNode | null = null;
+  private profile = earProfile();
   private mode: Mode = "measured";
   private head = 1;
   private serial = 0;
@@ -155,27 +157,39 @@ export class Soundstage {
     this.measured.connect(bus);
   }
 
+  private release(node: AudioWorkletNode) {
+    node.onprocessorerror = null;
+    if (node === this.worklet) {
+      for (const v of this.slots) if (v && this.routed) v.input.disconnect(node);
+      this.worklet = null;
+      this.routed = false;
+      this.route();
+    }
+    node.disconnect();
+    node.port.postMessage(null);
+    node.port.close();
+  }
+
   prepare() {
-    if (this.requested || this.disposed || this.mode !== "measured") return;
+    if (this.disposed || this.mode !== "measured") return;
+    // A paused race can resume with different ears. Keep the source graph
+    // and clock, routing through the browser while the new filters load.
+    const profile = earProfile();
+    if (profile !== this.profile) {
+      this.profile = profile;
+      this.requested = false;
+      if (this.worklet) this.release(this.worklet);
+    }
+    if (this.requested) return;
     this.requested = true;
     // Startup is never gated on an asset download or permission for worklets.
-    return measuredNode(this.ctx, this.abort.signal)
+    return measuredNode(this.ctx, this.abort.signal, profile?.data)
       .then((node) => {
         if (!node) return;
-        if (this.disposed) {
-          node.port.postMessage(null);
-          node.disconnect();
-          return;
-        }
+        if (this.disposed || this.worklet || this.profile !== profile) return this.release(node);
         this.worklet = node;
         node.onprocessorerror = () => {
-          if (this.disposed) return;
-          for (const v of this.slots) if (v && this.routed) v.input.disconnect(node);
-          node.disconnect();
-          node.port.close();
-          this.worklet = null;
-          this.routed = false;
-          this.route();
+          if (!this.disposed) this.release(node);
         };
         node.connect(this.measured);
         if (this.mode === "measured") this.route();
@@ -186,7 +200,8 @@ export class Soundstage {
   }
 
   get renderer() {
-    return this.active ? "KEMAR" : this.mode === "speakers" ? "Stereo" : "Browser HRTF";
+    if (this.active) return this.profile ? "Personal HRTF" : "KEMAR";
+    return this.mode === "speakers" ? "Stereo" : "Browser HRTF";
   }
   get count() {
     return this.slots.reduce((n, v) => n + Number(!!v), 0);
@@ -230,7 +245,7 @@ export class Soundstage {
   begin(state: SoundScene, camera: Camera, dt: number, view: string, scale = 1, chassis?: Chassis) {
     void this.prepare();
     this.dt = dt;
-    this.field.begin(state, camera, dt, view, this.head, scale, chassis);
+    this.field.begin(state, camera, dt, view, this.head, scale, chassis, this.profile?.ear);
     for (const v of this.slots) {
       if (!v) continue;
       if (v.expires <= this.ctx.currentTime) this.free(v);
@@ -343,7 +358,7 @@ export class Soundstage {
       }
       if (this.routed) {
         const at = v.slot * PATHS * STRIDE;
-        direct.write(this.params, at, v.serial, cut, rate, this.head);
+        direct.write(this.params, at, v.serial, cut, rate, this.head, this.profile);
         budget--;
         for (const echo of v.returns) {
           if (echo.ray.gain > 0.002) this.returns.push(echo);
@@ -354,7 +369,15 @@ export class Soundstage {
     for (let i = 0; i < Math.min(budget, this.returns.length); i++) {
       const { ray, index, voice } = this.returns[i];
       const at = (voice.slot * PATHS + index) * STRIDE;
-      ray.write(this.params, at, voice.serial, this.field.cut + voice.jumps, rate, this.head);
+      ray.write(
+        this.params,
+        at,
+        voice.serial,
+        this.field.cut + voice.jumps,
+        rate,
+        this.head,
+        this.profile,
+      );
     }
     // Copy the compact control packet. No source audio crosses the main thread.
     if (this.routed) this.worklet!.port.postMessage(this.params);

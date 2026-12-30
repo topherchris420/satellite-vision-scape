@@ -2,8 +2,60 @@ import { Headphones, Square } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { Settings } from "@/game/joyride/settings";
 import { CHECK_SECONDS, listen, type Listening } from "@/game/joyride/sound/check";
+import {
+  earProfile,
+  PROFILE_BYTES,
+  readEarProfile,
+  selectEarProfile,
+  type EarProfile,
+} from "@/game/joyride/sound/profile";
 
 type Change = <K extends keyof Settings>(key: K, value: Settings[K]) => void;
+
+function PersonalEars({ stop }: { stop: () => void }) {
+  const [profile, show] = useState(earProfile);
+  const [error, message] = useState("");
+  const file = useRef<HTMLInputElement>(null);
+  const choose = (value?: EarProfile) => {
+    stop();
+    selectEarProfile(value);
+    show(value);
+    message("");
+  };
+  async function open(input: HTMLInputElement) {
+    const selected = input.files?.[0];
+    input.value = "";
+    if (!selected) return;
+    if (selected.size !== PROFILE_BYTES) {
+      message("Choose a .jhr file made with the Joyride converter.");
+      return;
+    }
+    try {
+      const data = await selected.arrayBuffer();
+      if (file.current === input) choose(readEarProfile(data));
+    } catch (e) {
+      message(e instanceof Error ? e.message : "Could not read this file.");
+    }
+  }
+  return (
+    <details className="joy-ears">
+      <summary>Ear filters · {profile ? "Personal HRTF" : "KEMAR"}</summary>
+      <small>
+        {profile
+          ? `Ear spacing ${Math.round(profile.ear * 2000)} mm · Measured at ${+profile.distance.toFixed(2)} m. Use Standard head size for the recorded timing.`
+          : "KEMAR is the default measured head. To use your own SOFA measurements, convert them locally from the project folder."}
+      </small>
+      {!profile && <code>python3 scripts/audio/pack-kemar.py ears.sofa --personal ears.jhr</code>}
+      <input ref={file} type="file" hidden accept=".jhr" onChange={(e) => void open(e.target)} />
+      <div>
+        <button onClick={() => file.current?.click()}>Load .jhr</button>
+        {profile && <button onClick={() => choose()}>Use KEMAR</button>}
+      </div>
+      <small>Only this tab uses your file. Nothing is uploaded or saved.</small>
+      {error && <small role="alert">{error}</small>}
+    </details>
+  );
+}
 
 function SoundCheck({ sound, audioMode, headSize }: Settings) {
   const active = useRef<ReturnType<typeof listen>>(null);
@@ -30,31 +82,36 @@ function SoundCheck({ sound, audioMode, headSize }: Settings) {
   }
 
   return (
-    <div className="joy-listen">
-      <button onClick={toggle} disabled={!sound}>
-        {playing ? <Square size={15} fill="currentColor" /> : <Headphones size={17} />}
-        {playing ? "Stop test" : "Test sound"}
-      </button>
-      <div role="status">
-        <b>
-          {playing
-            ? playing.cue
-            : !sound
-              ? "Sound off"
-              : position === "unavailable"
-                ? "Audio unavailable"
-                : "Drive-by · " + CHECK_SECONDS + " s"}
-        </b>
-        <small>
-          {playing
-            ? playing.renderer
-            : !sound
-              ? "Enable sound above to listen."
-              : "Start with low volume."}
-        </small>
+    <>
+      {audioMode === "measured" && <PersonalEars stop={stop} />}
+      <div className="joy-listen">
+        <button onClick={toggle} disabled={!sound}>
+          {playing ? <Square size={15} fill="currentColor" /> : <Headphones size={17} />}
+          {playing ? "Stop test" : "Test sound"}
+        </button>
+        <div role="status">
+          <b>
+            {playing
+              ? playing.cue
+              : !sound
+                ? "Sound off"
+                : position === "unavailable"
+                  ? "Audio unavailable"
+                  : "Drive-by · " + CHECK_SECONDS + " s"}
+          </b>
+          <small>
+            {playing
+              ? playing.renderer
+              : !sound
+                ? "Enable sound above to listen."
+                : "Start with low volume."}
+          </small>
+        </div>
+        {playing && (
+          <progress aria-label="Sound test" value={playing.elapsed} max={CHECK_SECONDS} />
+        )}
       </div>
-      {playing && <progress aria-label="Sound test" value={playing.elapsed} max={CHECK_SECONDS} />}
-    </div>
+    </>
   );
 }
 

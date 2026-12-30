@@ -195,7 +195,7 @@ Sound, sparks, smoke, debris, dents, slow motion, camera, rumble, the HUD and th
 
 ## Sound and verification
 
-Start with **Options → Spatial sound → Headphones** and use **Test sound** to listen to a drive-by, siren and overhead rotor. Turn off extra virtual surround and try the three head sizes. The [audio guide](JOYRIDE_AUDIO.md) explains the per-source ear filters, supported sample rates, fallbacks and reproducible listening tests.
+Start with **Options → Spatial sound → Headphones** and use **Test sound** to listen to a drive-by, siren and overhead rotor. Turn off extra virtual surround and try the three head sizes. You can also [load your own ear measurements](JOYRIDE_AUDIO.md#personal-ear-measurements) for the current tab. The [audio guide](JOYRIDE_AUDIO.md) explains the per-source ear filters, supported sample rates, fallbacks and reproducible listening tests.
 
 Press **F** in a run, then pause to check the actual graphics and audio paths, source count and frame intervals. With `bun run dev` on port 5173 and Playwright Chromium installed, the checks below exercise the real browser APIs. Use the port printed by Vite. The GPU check needs a WebGPU adapter.
 

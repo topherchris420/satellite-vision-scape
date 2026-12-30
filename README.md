@@ -239,7 +239,7 @@ Spend your earnings on upgrades, tune the handling or change the look in the gar
 
 **Watch** with **C** for chase, hood, cockpit and wide, or **V** to look back. Drag the view or hold the right-stick button and tilt to look sideways. Press **Esc** to pause or **R** to restart. After a close takedown or a crash, open **Crash replay** from pause or results. Drag to orbit, scrub to freeze, step with the arrow keys and save a clean photo.
 
-**Listen** with stereo headphones. Try **Options → Spatial sound → Headphones** and **Test sound**. The [Web Audio renderer](docs/JOYRIDE_AUDIO.md) filters each source for each ear using measured head responses. Turn in the cockpit and the sound follows the view. There are lighter browser HRTF and speaker settings too.
+**Listen** with stereo headphones. Try **Options → Spatial sound → Headphones** and **Test sound**. The [Web Audio renderer](docs/JOYRIDE_AUDIO.md) filters each source for each ear using measured head responses. Turn in the cockpit and the sound follows the view. Use the built-in KEMAR filters, [load personal measurements](docs/JOYRIDE_AUDIO.md#personal-ear-measurements) or switch to browser HRTF or speakers.
 
 The course is fictional. The view includes red sand, white geodesic panels, dishes, car parks and a dry creek. The radar, event map and scenery share one [public 2016 antenna layout](docs/PINE_GAP_REFERENCE.md). The rest of the exterior is approximate. [Course, controls and crash physics](docs/JOYRIDE.md) covers the distinctions and the rules.
 

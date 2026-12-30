@@ -582,6 +582,35 @@
     linear-gradient(90deg, #09071c 0%, #09071ced 41%, #09071c66 100%),
     var(--event-picture);
 }
+.joy-ears {
+  margin-top: 12px;
+  padding: 2px 0;
+}
+.joy-ears summary {
+  font-size: 14px;
+  color: var(--aqua);
+  padding: 6px 0;
+  cursor: pointer;
+}
+.joy-ears code {
+  display: block;
+  margin: 8px 0;
+  padding: 8px;
+  border-radius: 6px;
+  background: #07071a;
+  overflow-wrap: anywhere;
+  user-select: text;
+  font-size: 12px;
+}
+.joy-ears > div {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 8px 0;
+}
+.joy-ears [role="alert"] {
+  color: #ffb5bf;
+}
 .joy-listen {
   position: relative;
   display: flex;

@@ -8,11 +8,27 @@ Press **F** and pause a run to see the renderer in use, source count and audio c
 
 | Setting | What reaches the headphones or speakers |
 | --- | --- |
-| Headphones | A direct pair of measured ear filters for each mono source, plus selected early reflections and diffraction. The report says **KEMAR** when this is active. |
+| Headphones | A direct pair of measured ear filters for each mono source, plus selected early reflections and diffraction. The report says **KEMAR** or **Personal HRTF** when this is active. |
 | Browser HRTF | A Web Audio HRTF panner with delay, gain and low-pass filtering per source. This is also the fallback when the measured path cannot load. |
 | Speakers | Equal-power panning with per-source propagation. Useful when both ears can hear both speakers. |
 
 Web Audio needs a user gesture in many browsers. Start with a click, tap or key. The measured path also needs a secure context (localhost or HTTPS), AudioWorklet, WebAssembly SIMD and a supported sample rate. Joyride requests 48 kHz with interactive latency. If the device uses a different rate, the browser can resample the stereo output. If a different context rate is required, the ear filters support 32–96 kHz. Graphics selection and audio selection are independent.
+
+## Personal ear measurements
+
+If you have a free-field measurement of your own ears in SOFA format, convert it on your computer. The default KEMAR measurements work without this step. From a checkout with Python, NumPy, SciPy and h5py installed, run
+
+```sh
+python3 scripts/audio/pack-kemar.py ears.sofa --personal ears.jhr
+```
+
+In **Options → Headphones → Ear filters**, choose **Load .jhr**. Leave head size on **Standard** to use the original timing and ear spacing. Start at low volume and try **Test sound**. The renderer should say **Personal HRTF**. Choose **Use KEMAR** to go back to the default. You can change filters while a race is paused.
+
+The browser reads the converted file into memory for this tab. It never sends the measurements to a server or writes them to saved settings, ghosts or replays. Reload the tab to forget them. Keep the SOFA file and the converted profile private.
+
+The converter accepts stereo `SimpleFreeFieldHRIR` files with a fixed listener, Cartesian coordinates in metres or spherical coordinates in degrees and metres, and one measurement distance. The grid must cover the target directions from −40° elevation to the zenith within 18°. It uses receiver positions to order the ears and honours per-channel delays in samples. It separately interpolates magnitude spectra and arrival differences from up to four neighbours onto the 710-direction grid. This is an approximation for sparse measurements. Multi-distance sets, room recordings and headphone EQ curves are unsupported.
+
+Personal files use the `JHR2` header, two little-endian float32 values for measurement distance and half the receiver spacing in metres, then the same packed records as the default bank. No names or SOFA metadata are copied. Run `python3 scripts/audio/test_profiles.py` to check the converter on generated impulse measurements.
 
 ## Where the sound comes from
 
@@ -29,10 +45,10 @@ The files below live under `src/game/joyride/sound/`.
 
 1. **Propagation.** `trajectory.ts` keeps the last 256 poses of each moving source. For each arrival it finds the segment on which the source emitted the sound and solves `|p(now − t) − ear| = 343t` in metres and seconds. Position, velocity and exhaust direction can differ between direct and reflected arrivals from the same car. A source reset discards its old path. A cubic fractional delay of 0.5–600 ms produces Doppler. A camera cut crossfades read positions.
 2. **Obstructions.** `screens.ts` traces the two ears separately against oriented boxes for the Mustang, traffic, patrol, roadblocks, containers and wrecks. It accounts for the blocker's travel during propagation and samples a spinning wreck's orientation near the crossing. A grazing edge can shade one ear more than the other. The cabin, distance and obstructions affect level and bandwidth.
-3. **Reflections.** A road image depends on grazing angle and water. A second image can come from a gate overhead or the closest eligible dome. `reflections.ts` searches for a specular point on the convex sphere. Moving sources refine that point using the travel time. The return has its own delay, direction, filtering and spreading loss. Each ear checks both legs against the blockers at the time of passage. For the second ear the dome is locally approximated by the same tangent plane as for the first. These are first-order estimates. The road is locally flat, the cover model uses boxes and there is no full wave or room simulation.
+3. **Reflections.** A road image depends on grazing angle and water. A second image can come from a gate overhead or the closest eligible dome. `reflections.ts` searches for a specular point on the convex sphere. Moving sources refine that point using the travel time. The return has its own delay, direction, filtering and spreading loss. Each ear checks both legs against the blockers at the time of passage. The two ears share a local tangent plane at the dome’s specular point. These are first-order estimates. The road is locally flat, the cover model uses boxes and there is no full wave or room simulation.
 4. **Diffraction.** When one car, wreck or container shadows both ears, `diffraction.ts` estimates a separate path over one edge or two parallel edges of the box. The direction is the nearest bend. The distance includes the whole route. Translation and spin give each edge its own velocity. A low-pass filter fits the Maekawa barrier approximation at 125 Hz and 2.4 kHz using the extra path length. The algorithm rejects paths under grounded objects and skips paths around multiple blockers.
 5. **Ear filters.** `hrtf.ts` maps camera-local direction (+X right, +Y up, −Z ahead) to the two neighbouring azimuths on each of two elevation rows. It wraps at the azimuth seam. The 710 measured directions span −40° to +90° elevation. Steeper downward directions clamp to the bottom row. Directional colour and interaural delay are interpolated separately to avoid combining misaligned arrivals. The mixer converts ear delays from arrival time to source samples at the current Doppler ratio so the head keeps the same apparent width as a car passes.
-6. **Close sounds.** Inside the 1.4 m measurement radius, a ray from each ear through the source intersects the measurement sphere. Each ear gets its own four filter weights. The renderer also corrects the interaural level and time differences for wavefront curvature. This approximates close listening using a single measured distance. The database describes a generic dummy head, so elevation and front/back perception vary by listener.
+6. **Close sounds.** Inside the measurement radius (1.4 m for KEMAR), a ray from each ear through the source intersects the measurement sphere. Each ear gets its own four filter weights. The renderer also corrects the interaural level and time differences for wavefront curvature. This approximates close listening using a single measured distance. The default database describes a generic dummy head, so elevation and front/back perception vary by listener.
 7. **Mix.** `mixer.ts` sends poses up to 120 times a second. Audio stays in Web Audio. Each source has its own mono input, sample history and pair of convolution filters per path. The worklet crossfades changed filters and slews common delay over 32 ms while ear timing follows turns more quickly. Position prediction stops after 50 ms without an update.
 
 The mixer has 64 input slots, reserving 12 for transients. Each occupied input keeps its direct arrival. Diffracted and reflected arrivals compete by level for the remaining budget of 72 paths, or 48 above 64 kHz. If direct arrivals alone exceed that budget they still play. Hundreds of potential paths do not imply hundreds of simultaneous convolutions. A fully quiet filter window can skip convolution while its read position continues to advance.
