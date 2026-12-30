@@ -394,6 +394,7 @@ export async function createActors(
       emitters: {
         patrol: chase.audible,
         aircraft: air.ship,
+        landings: damage.landings,
         get exhaust() {
           return player.boost.nozzles;
         },

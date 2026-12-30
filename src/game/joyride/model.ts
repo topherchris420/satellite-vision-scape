@@ -181,6 +181,8 @@ export interface Wreck {
   lastBang: number;
   /** Up to two distinct areas of permanent deformation. */
   dents: Dent[];
+  /** Preserve the strike that took the car off its wheels, even if later hits are deeper. */
+  initialHit?: Dent;
   burning: boolean;
 }
 

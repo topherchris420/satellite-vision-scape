@@ -57,6 +57,7 @@ Road handling, take-offs, impacts and recovery share the 120 Hz step. The initia
 
 - `collision.ts` checks the 15 separating axes of two oriented boxes. It clips overlapping faces into contact patches and finds the closest points on crossing edges. Off-centre impulses account for the angular velocity at the contact, restitution and sliding friction.
 - `wreck.ts`, `debris.ts` and `pileup.ts` handle the ground, rails, traffic and secondary impacts. A high flip can clear a sedan and hit a taller truck. A resting wreck remains an obstacle. Credit for a chain reaction expires.
+- Wheels tear off at the struck corner, inherit the spin and velocity of their hubs and roll on the tread or skid on the sidewall. Loose wheels, panels, bumpers and glass make their own sounds when they land. These parts cannot steer a car or change a score.
 - The strongest contacts leave local dents. Their position also drives the impact sound and ejects debris. The energy readout in a replay is an estimate from the collision impulses, not a vehicle safety measurement.
 
 During a crash, steer the wreck for up to 2.5 seconds in Arcade or 2.9 in Expert. After the first tenth of a second you can spend 16% nitrous for one last directional kick. If you have bodywork left, recover on clear road with half the damage repaired and 2.2 seconds of protection. The clock keeps running.

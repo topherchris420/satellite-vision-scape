@@ -20,6 +20,7 @@ Web Audio needs a user gesture in many browsers. Start with a click, tap or key.
 
 - Exhaust outlets share positions and directions with the rendered parts in `exhaust.ts`. The V8's two banks share a firing clock and complementary pulse patterns. The exhaust has more high-frequency energy along its axis. Reflections also mirror that radiation pattern.
 - The helicopter uses the hub positions and blade rates in `rotors.ts`. Each hub produces its own blade-passage pulses and broadband noise.
+- `sound/landings.ts` compares the impulse and distance of individual tyre, panel, bumper and glass contacts. It places each audible bounce at the chosen contact point. Short intervals between sounds of the same material and a reserve of 12 inputs keep a shower of fragments from crowding out the next impact.
 - Playback and the listening test use independent graphs. Turning or muting sound never changes handling, scoring or simulation time.
 
 ## From source to ear

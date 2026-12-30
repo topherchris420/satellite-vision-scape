@@ -157,8 +157,10 @@ export function launch(
     burning: false,
   };
   const blow = game.bangs.at(-1);
-  if (blow && blow.t === state.elapsed && !blow.pair && blow.owner === undefined)
+  if (blow && blow.t === state.elapsed && !blow.pair && blow.owner === undefined) {
     hitPanel(w, blow.p, blow.force);
+    if (w.dents[0]) w.initialHit = { ...w.dents[0] };
+  }
   measure(w);
   game.wrecks.push(w);
   return w;
@@ -322,6 +324,8 @@ export function recordImpact(state: JoyrideState, a: Wreck, b: Wreck, hit: Hit) 
   const force = Math.min(1, Math.sqrt(energy / 145000));
   hitPanel(a, at, force);
   hitPanel(b, at, force);
+  for (const w of [a, b])
+    if (w.born === elapsed && !w.initialHit && w.dents[0]) w.initialHit = { ...w.dents[0] };
   game.collisions++;
   game.biggestHit = Math.max(game.biggestHit, energy);
   game.bangs.push({

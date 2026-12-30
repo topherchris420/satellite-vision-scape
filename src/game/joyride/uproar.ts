@@ -5,6 +5,8 @@ import { drivetrain } from "./drivetrain";
 import { COUPE_TIPS, type Outlet } from "./exhaust";
 import type { JoyrideState, Vec } from "./model";
 import { conditions, strikeClock } from "./presentation";
+import type { Landing } from "./wreckArt";
+import { LandingSounds } from "./sound/landings";
 import { Soundstage } from "./sound/mixer";
 import {
   blast,
@@ -26,6 +28,7 @@ import {
 export interface Emitters {
   patrol: (Object3D | null)[];
   aircraft: Object3D;
+  readonly landings: readonly Landing[];
   readonly exhaust: readonly Outlet[];
 }
 
@@ -48,6 +51,7 @@ export class Uproar {
   private readonly collector;
   private readonly hornUntil = new Map<number, number>();
   private readonly strike = strikeClock();
+  private readonly landingSounds = new LandingSounds();
   private bangs = 0;
   private hit = 0;
   private blasts = 0;
@@ -89,6 +93,7 @@ export class Uproar {
     this.gears.reset();
     this.transmission.reset();
     this.hornUntil.clear();
+    this.landingSounds.reset();
   }
 
   /** Start listening here without firing every impact from the beginning of the run. */
@@ -383,17 +388,8 @@ export class Uproar {
           pace,
         ),
       );
-      if (b.pair && b.force > 0.7) {
-        // A piece of glass lands away from the primary sheet-metal sound.
-        at.copy(b.p).addScaledVector(b.v, 0.16);
-        at.x += 1.5 * Math.sin(this.bangs * 8);
-        at.y = 0.08;
-        stage.once(at, { radius: 8, level: 1 }, 0.72, (v) => {
-          burst(v, noise, 6300, 3300, 0.16, 0.004, 0.32, 0.16, "bandpass");
-          ping(v, 3890, 3270, 0.024, 0.27, 0.23);
-        });
-      }
     }
+    this.landingSounds.play(stage, noise, this.emitters.landings, camera.position, pace);
   }
 
   update(

@@ -154,6 +154,8 @@ describe("traffic and wreckage", () => {
     r.elapsed = 2;
     fleet.update(r, 0);
     const mesh = fleet.root.getObjectByName("cruiser") as T.InstancedMesh;
+    expect(mesh.geometry.getAttribute("iFate").getY(0)).toBeGreaterThan(0);
+    expect(mesh.geometry.getAttribute("iFate").getY(0)).toBe(fleet.looks.get(w.id)!.lost);
     const dent = mesh.geometry.getAttribute("iDentA");
     expect(dent.getX(0)).toBeCloseTo(0.9);
     expect(dent.getY(0)).toBeCloseTo(CARS.cruiser.lift + 0.32);
@@ -233,7 +235,8 @@ describe("traffic and wreckage", () => {
       for (const { crush, lost } of fleet.looks.values()) {
         expect(crush).toBeGreaterThanOrEqual(Math.min(...Object.values(FIRST_CRUSH)));
         expect(crush).toBeLessThanOrEqual(1);
-        expect(lost).toBeLessThan(16);
+        // The long truck has three axles.
+        expect(lost).toBeLessThan(64);
       }
       // The next run starts with a clean road.
       damage.update(newRun("arcade", false, { ...STOCK }), 0, false);

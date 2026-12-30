@@ -200,6 +200,65 @@ export const FIRST_CRUSH: Record<WreckKind, number> = {
 
 type Kind = Exclude<WreckKind, "mustang">;
 
+export interface Hub {
+  centre: T.Vector3;
+  radius: number;
+}
+
+/** One tyre at the struck corner. A hard, broad hit can tear away its
+ * neighbour too. Blasts without a contact patch use a stable fallback. */
+export function detached(w: Pick<Wreck, "id" | "initialHit">, hubs: readonly Hub[]): number {
+  const n = hubs.length;
+  if (!n) return 0;
+  const hit = w.initialHit;
+  if (!hit) {
+    const k = w.id % n;
+    return (1 << k) | (w.id % 3 ? 0 : 1 << ((k + 1) % n));
+  }
+  let first = 0,
+    second = 0,
+    near = Infinity,
+    next = Infinity;
+  for (let i = 0; i < n; i++) {
+    const d = hubs[i].centre.distanceToSquared(hit);
+    if (d < near) {
+      second = first;
+      next = near;
+      first = i;
+      near = d;
+    } else if (d < next) {
+      second = i;
+      next = d;
+    }
+  }
+  const both = hit.force >= 0.82 && next - near < 1.5 ** 2;
+  return (1 << first) | (both ? 1 << second : 0);
+}
+
+/** Derive attachment points from the very vertices hidden by the damage
+ * shader. Stored relative to the centre of the rigid body, in local axes. */
+export function wheelHubs(g: T.BufferGeometry, lift: number): Hub[] {
+  const p = g.getAttribute("position");
+  const tags = g.getAttribute("hub");
+  const hubs: Hub[] = [];
+  const lo: number[] = [],
+    hi: number[] = [];
+  for (let i = 0; i < p.count; i++) {
+    const index = tags.getZ(i) - 1;
+    if (index < 0) continue;
+    const x = p.getX(i);
+    if (!hubs[index]) {
+      const radius = tags.getX(i);
+      hubs[index] = { centre: new T.Vector3(x, radius - lift, tags.getY(i)), radius };
+      lo[index] = hi[index] = x;
+    }
+    lo[index] = Math.min(lo[index], x);
+    hi[index] = Math.max(hi[index], x);
+  }
+  hubs.forEach(({ centre }, i) => (centre.x = (lo[i] + hi[i]) / 2));
+  return hubs;
+}
+
 /** `cruiser` is the police car's own shape, made of the same stuff, for when it stops being police. */
 export function fleetArt(
   art: RaceArt,
@@ -239,7 +298,8 @@ export function fleetArt(
       mesh.setColorAt(0, white);
       mesh.count = 0;
       root.add(mesh);
-      return [kind, { mesh, state, fate, dents }];
+      const hubs = wheelHubs(g, CARS[kind].lift);
+      return [kind, { mesh, state, fate, dents, hubs }];
     }),
   );
   const looks = new Map<number, Look>();
@@ -295,6 +355,9 @@ export function fleetArt(
   return {
     root,
     looks,
+    hub(kind: Kind, index: number) {
+      return batches.get(kind)!.hubs[index];
+    },
     update(state: JoyrideState, _dt: number) {
       for (const { mesh } of batches.values()) mesh.count = 0;
       const game = state.takedown;
@@ -332,7 +395,11 @@ export function fleetArt(
         }
         for (const w of game.wrecks) {
           let look = looks.get(w.id);
-          if (!look) looks.set(w.id, (look = { crush: FIRST_CRUSH[w.kind], burn: 0, lost: 0 }));
+          if (!look) {
+            const lost = w.kind === "mustang" ? 0 : detached(w, batches.get(w.kind)!.hubs);
+            look = { crush: FIRST_CRUSH[w.kind], burn: 0, lost };
+            looks.set(w.id, look);
+          }
           // Compute the permanent damage from the run even on the very first
           // frame after a seek, independently of the presentation frame rate.
           look.crush = Math.min(
