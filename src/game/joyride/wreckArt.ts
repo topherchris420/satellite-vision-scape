@@ -208,7 +208,8 @@ export function wreckArt(
     };
     for (; hits < impacts.length; hits++) {
       const i = impacts[hits];
-      if (i.kind !== "crater") spray(i.kind === "landing" ? 0 : i.x, i.z * 0.8, i.force * 0.7);
+      if (now - i.t < 0.32 && i.kind !== "crater")
+        spray(i.kind === "landing" ? 0 : i.x, i.z * 0.8, i.force * 0.7);
     }
     if (state.scraping && due("scrape", now, lite ? 0.06 : 0.02))
       spray(Math.sign(car.x), wide(), -0.14);
@@ -221,7 +222,7 @@ export function wreckArt(
     sparks.clear();
     vents.clear();
     seen = new Set();
-    heard = hits = 0;
+    heard = hits = owed = 0;
     rng = mulberry32(90210);
   }
 
@@ -312,25 +313,28 @@ export function wreckArt(
     update(state: JoyrideState, dt: number, calm: boolean) {
       const now = state.elapsed;
       const game = state.takedown;
-      if (now < last || !game) clear();
+      if (now < last || now - last > 0.5 || !game) clear();
       last = now;
       root.visible = !!game;
       if (!game) return;
       for (const w of game.wrecks) {
         if (!seen.has(w.id)) {
           seen.add(w.id);
-          burst(w, 1, calm);
+          // Scrubbing into the middle of a run must not re-launch every
+          // bumper or plume from the start. Missing wheels stay missing.
+          const fresh = now - w.born < 0.32;
+          if (fresh) burst(w, 1, calm);
           const look = fleet.looks.get(w.id);
-          shed("bumper", w.body, { out: 3, up: 5 }, shell(w));
+          if (fresh) shed("bumper", w.body, { out: 3, up: 5 }, shell(w));
           if (w.kind !== "mustang" && look) {
             // One wheel or two, and the car goes on without them.
             const corner = w.id % 4;
             for (const k of w.id % 3 ? [corner] : [corner, (corner + 1) % 4]) {
               look.lost |= 1 << k;
-              shed("wheel", w.body, { out: 6, up: 6.5 }, plain);
+              if (fresh) shed("wheel", w.body, { out: 6, up: 6.5 }, plain);
             }
           }
-          if (w.burning && !lite)
+          if (fresh && w.burning && !lite)
             for (let i = 0; i < 9; i++)
               smoke.emit({
                 x: w.body.p.x + wide(), y: w.body.p.y + rng(), z: w.body.p.z + wide(),
@@ -356,6 +360,7 @@ export function wreckArt(
       }
       for (; heard < game.bangs.length; heard++) {
         const b = game.bangs[heard];
+        if (now - b.t > 0.4) continue;
         strike(b, calm);
         if (b.force < 0.25) continue;
         if (b.pair) {

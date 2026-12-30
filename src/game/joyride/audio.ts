@@ -92,6 +92,46 @@ export class JoyrideAudio {
     void this.audio.context?.suspend().catch(() => {});
   }
 
+  /** A separate, effects-only mix keeps the paused run's voices, reverb
+   * tails, dispatch and music sample positions exactly where they were. */
+  replay() {
+    if (!this.settings?.sound) return;
+    const audio = new GameAudio();
+    try {
+      audio.unlock({ busesOnly: true });
+      const ctx = audio.context;
+      if (!ctx) return;
+      const stage = new Soundstage(ctx, audio.sfxBus!);
+      stage.configure(this.settings.audioMode, this.settings.headSize);
+      const mix = new Uproar(stage, audio.noiseBuffer!, this.emitters);
+      audio.sfxBus!.gain.value = 0.8;
+      void ctx.resume().catch(() => {});
+      return {
+        play(on: boolean) {
+          void (on ? ctx.resume() : ctx.suspend()).catch(() => {});
+        },
+        frame: (
+          state: JoyrideState,
+          lapse: number,
+          dt: number,
+          camera: PerspectiveCamera,
+          body: Object3D,
+          view: string,
+          seek: boolean,
+        ) => {
+          if (seek) mix.seek(state);
+          mix.update(state, lapse, dt, camera, body, view, this.buffers);
+        },
+        dispose() {
+          stage.dispose();
+          audio.dispose();
+        },
+      };
+    } catch {
+      audio.dispose();
+    }
+  }
+
   setSound(enabled: boolean): void {
     if (enabled === this.audio.isMuted) this.audio.toggleMute();
   }

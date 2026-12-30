@@ -1,0 +1,174 @@
+.joy-replay,
+.joy-orbit {
+  position: absolute;
+  inset: 0;
+  touch-action: none;
+}
+.joy-replay {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: center;
+  background: linear-gradient(180deg, #050519bc, transparent 29%, transparent 65%, #050519be);
+  font-variant-numeric: tabular-nums;
+  padding: max(env(safe-area-inset-top), 3vh) max(env(safe-area-inset-right), 3vw)
+    max(env(safe-area-inset-bottom), 3vh) max(env(safe-area-inset-left), 3vw);
+}
+.joy-orbit {
+  cursor: grab;
+}
+.joy-orbit:active {
+  cursor: grabbing;
+}
+.joy-replay header {
+  position: relative;
+  width: 100%;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  pointer-events: none;
+  text-shadow: 0 2px 8px #04041b;
+}
+.joy-replay header b {
+  display: inline-flex;
+  align-items: center;
+  background: var(--pink);
+  padding: 4px 8px;
+  color: white;
+  font:
+    clamp(14px, 1.9vh, 19px)/1 JoyRace,
+    sans-serif;
+  text-transform: uppercase;
+  transform: skewX(-9deg);
+  text-shadow: none;
+}
+.joy-replay header b span {
+  margin-left: 9px;
+  border-left: 1px solid #fff9;
+  padding-left: 9px;
+}
+.joy-replay .joy-save {
+  margin-left: auto;
+}
+@media (max-width: 530px) {
+  .joy-replay .joy-save span {
+    display: none;
+  }
+}
+.joy-replay header h2 {
+  margin-top: 7px;
+  color: var(--acid);
+  font-size: clamp(25px, 5.6vh, 50px);
+}
+.joy-replay p {
+  margin: 2px 0 0;
+  font-size: 13px;
+  line-height: 1.32;
+}
+.joy-replay button {
+  pointer-events: auto;
+  padding: 0 9px;
+}
+.joy-replay footer {
+  position: relative;
+  width: min(100%, 500px);
+  padding: 12px 16px 10px;
+  border: 1px solid #ffffff30;
+  border-radius: 14px;
+  background: #08091ee8;
+}
+.joy-transport {
+  display: flex;
+  gap: 6px;
+}
+.joy-transport button:disabled {
+  cursor: default;
+  opacity: 0.4;
+}
+.joy-transport button:nth-last-child(2) {
+  margin-left: auto;
+  color: var(--aqua);
+}
+.joy-transport .joy-watch {
+  background: var(--acid);
+  color: #08091e;
+  min-width: 56px;
+}
+.joy-timeline {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font:
+    18px JoyRace,
+    sans-serif;
+  margin-top: 6px;
+}
+.joy-timeline div {
+  position: relative;
+  flex: 1 1 auto;
+}
+.joy-timeline i {
+  position: absolute;
+  height: 23px;
+  top: 5px;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--pink);
+  z-index: 1;
+  pointer-events: none;
+}
+.joy-timeline input {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  height: 32px;
+  cursor: pointer;
+  accent-color: var(--aqua);
+}
+.joy-replay footer p {
+  color: #dedaf3;
+  font-size: 12px;
+  max-width: none;
+  text-align: center;
+}
+@media (max-width: 530px) {
+  .joy-replay footer p span {
+    display: none;
+  }
+  .joy-transport {
+    gap: 4px;
+  }
+  .joy-transport button,
+  .joy-transport .joy-watch {
+    padding: 0 5px;
+    gap: 4px;
+    min-width: 36px;
+    font-size: 12px;
+  }
+  .joy-replay footer {
+    padding: 10px;
+  }
+}
+@media (orientation: landscape) and (max-height: 540px) {
+  .joy-replay header h2 {
+    font-size: 23px;
+    margin-top: 2px;
+  }
+  .joy-replay header p {
+    font-size: 11px;
+  }
+  .joy-replay footer {
+    padding: 5px 8px 1px;
+    width: min(100%, 435px);
+  }
+  .joy-replay footer p {
+    display: none;
+  }
+  .joy-timeline {
+    margin: 0;
+  }
+  .joy-replay footer button {
+    min-height: 35px;
+  }
+}

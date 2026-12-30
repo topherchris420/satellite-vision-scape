@@ -621,6 +621,7 @@
 }
 .joy-overlay .joy-cta {
   margin-block: 20px 14px;
+  flex-wrap: wrap;
 }
 @media (max-width: 800px) {
   .joy-content.joy-options {

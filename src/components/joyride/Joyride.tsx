@@ -5,6 +5,7 @@ import {
   Camera,
   ChevronLeft,
   ChevronRight,
+  Clapperboard,
   Eye,
   Music,
   Pause,
@@ -17,6 +18,7 @@ import {
 } from "lucide-react";
 import type { JoyrideState } from "@/game/joyride/model";
 import type { Runtime } from "@/game/joyride/runtime";
+import type { Playback } from "@/game/joyride/playback";
 import { medalsFor, type ChallengeId } from "@/game/joyride/challenges";
 import type { Cut } from "@/game/joyride/director";
 import {
@@ -42,6 +44,7 @@ import {
 import { RULES } from "@/game/joyride/rules";
 import { defaults, restore, type Settings } from "@/game/joyride/settings";
 import { Garage } from "./Garage";
+import { Replay } from "./Replay";
 import { instruments } from "./instruments";
 import { JoyrideOptions } from "./JoyrideOptions";
 import "./joyride.css";
@@ -147,6 +150,19 @@ export function Joyride() {
   const [garage, setGarage] = useState(newGarage);
   const owned = useRef(garage);
   const [inGarage, setInGarage] = useState(false);
+  const [watching, setWatching] = useState<Playback | null>(null);
+  const replay = useRef<Playback | null>(null);
+  const closeReplay = useCallback(() => {
+    replay.current?.close();
+    replay.current = null;
+    setWatching(null);
+  }, []);
+  const watch = () => {
+    const player = runtime.current?.replay();
+    if (!player) return;
+    replay.current = player;
+    setWatching(player);
+  };
   /** The options or the garage are open. */
   const panel = useRef(false);
   const [pad, setPad] = useState(false);
@@ -243,6 +259,14 @@ export function Joyride() {
     let padInUse = false;
     /** Buttons do the same thing whether they are read by the race loop or by the menu. */
     function press(action: PadAction) {
+      const player = replay.current;
+      if (player) {
+        if (action === "confirm") player.toggle();
+        if (action === "pause" || action === "restart") closeReplay();
+        if (action === "camera") player.cycle();
+        if (action === "previous" || action === "next") player.next(action === "previous" ? -1 : 1);
+        return;
+      }
       const now = current.current;
       if (now === "playing") {
         if (action === "pause") pause();
@@ -364,6 +388,7 @@ export function Joyride() {
     }
     function fail() {
       if (!alive) return;
+      closeReplay();
       runtime.current?.pause();
       // The message is on the menu, so nothing may stand in front of it.
       panel.current = false;
@@ -404,6 +429,7 @@ export function Joyride() {
         held.delete(e.code);
         return;
       }
+      if (replay.current) return;
       if (e.altKey || e.ctrlKey || e.metaKey) return;
       // Letters typed on a number plate are not commands.
       const typing = e.target instanceof HTMLInputElement && e.target.type === "text";
@@ -461,7 +487,17 @@ export function Joyride() {
       runtime.current?.dispose();
       runtime.current = null;
     };
-  }, [pause, play, toggleFps, toggleOptions, toggleGarage, keepGarage, restored, graphics]);
+  }, [
+    pause,
+    play,
+    toggleFps,
+    toggleOptions,
+    toggleGarage,
+    keepGarage,
+    closeReplay,
+    restored,
+    graphics,
+  ]);
 
   function hold(action: Action) {
     function release(e: PointerEvent<HTMLButtonElement>) {
@@ -513,7 +549,9 @@ export function Joyride() {
       />
       <canvas ref={hud} className="joy-surface joy-hud" aria-hidden="true" />
       <output ref={stats} className="sr-only" aria-live="off" />
-      {playing ? (
+      {watching ? (
+        <Replay player={watching} close={closeReplay} />
+      ) : playing ? (
         <div className="joy-controls" onContextMenu={(e) => e.preventDefault()}>
           <div className="joy-tools">
             <button aria-label="Pause" title="Pause (Esc)" onClick={pause}>
@@ -666,6 +704,11 @@ export function Joyride() {
                                 : "Start pursuit"}
                       <ChevronRight />
                     </button>
+                    {(paused || result) && runtime.current?.hasReplay && (
+                      <button className="joy-restart" onClick={watch}>
+                        <Clapperboard size={16} /> Crash replay
+                      </button>
+                    )}
                     {!paused && (
                       <button
                         className="joy-restart"

@@ -10,6 +10,8 @@ import { director, type Cut } from "./director";
 import { STOCK, type Build } from "./garage";
 import { ghostPlayer, ghostRecorder, type Ghost, type GhostPlayer } from "./ghost";
 import type { JoyrideInput, JoyrideState } from "./model";
+import { playback, type Playback } from "./playback";
+import { replayTape, type ReplayTape } from "./replay";
 import { cameraRig } from "./rig";
 import type { Mode } from "./rules";
 import { createScene } from "./scene";
@@ -92,6 +94,8 @@ export async function createRuntime(
   const rig = cameraRig();
   const frames = between();
   const shots = director();
+  let tape: ReplayTape | null = null;
+  let review: Playback | null = null;
   let stand: ReturnType<typeof showroom> | null = null;
   let rival: GhostPlayer | null = null;
   let recorder = ghostRecorder(settings.mode);
@@ -101,10 +105,13 @@ export async function createRuntime(
     reducedMotion: settings.motion === "reduced",
     flashing: settings.flashing,
   });
-  function resize() {
+  function resize(still = false) {
     const width = canvas.clientWidth || 1,
       height = canvas.clientHeight || 1;
-    const scale = Math.min(devicePixelRatio, Math.sqrt(budget.pixels / (width * height)));
+    // A frozen replay can afford a clean frame without changing the race's
+    // adaptive resolution or permanently holding a large drawing buffer.
+    const pixels = still ? 2250000 * settings.resolution ** 2 : budget.pixels;
+    const scale = Math.min(devicePixelRatio, Math.sqrt(pixels / (width * height)));
     const w = Math.max(1, Math.round(width * scale)),
       h = Math.max(1, Math.round(height * scale));
     if (canvas.width !== w || canvas.height !== h) renderer.setSize(w, h, false);
@@ -252,10 +259,13 @@ export async function createRuntime(
     pendingRam = controls.ram || pendingRam;
     while (accumulator >= STEP) {
       if (state.takedown && accumulator < STEP * 2) frames.keep(state);
-      step(state, pendingRam ? { ...controls, ram: pendingRam } : controls);
+      const input = pendingRam ? { ...controls, ram: pendingRam } : controls;
+      step(state, input);
+      tape?.record(state, input);
       pendingRam = 0;
       recorder.record(state);
       accumulator -= STEP;
+      if (state.status !== "running") break;
     }
     try {
       render(frames.at(state, accumulator / STEP), dt * pace, dt);
@@ -275,6 +285,7 @@ export async function createRuntime(
   function dispose() {
     if (disposed) return;
     disposed = true;
+    review?.close();
     stand = null;
     pause();
     audio.dispose();
@@ -298,6 +309,53 @@ export async function createRuntime(
     pause,
     dispose,
     audio,
+    get hasReplay() {
+      return !!tape?.clips.length;
+    },
+    replay() {
+      if (!tape?.clips.length || disposed || running || review || stand) return null;
+      const track = audio.replay();
+      const choice = comfort();
+      review = playback(
+        tape,
+        {
+          draw(frame, lens, id, offset, lapse, dt, seek, still) {
+            if (seek) composite?.reset();
+            resize(still);
+            camera.clearViewOffset();
+            const body = actors.update(frame, lapse, choice, false, false, null);
+            const focus = lens.frame(camera, frame, id, offset, seek ? 0 : dt);
+            const shot = { ...choice, focus, packDepth: composite?.enabled };
+            world.render(camera, frame, shot, actors.submit, actors.movers);
+            composite?.draw(camera, frame, body, shot);
+            track?.frame(frame, lapse, dt, camera, body, lens.name, seek);
+          },
+          sound: (on) => track?.play(on),
+          // Capture before the compositor presents and discards the buffer.
+          // No HUD, DOM or extra WebGL preserveDrawingBuffer cost while racing.
+          photo() {
+            const image = output && !output.hidden ? output : canvas;
+            return new Promise<Blob>((resolve, reject) =>
+              image.toBlob(
+                (file) => (file ? resolve(file) : reject(new Error("No frame"))),
+                "image/png",
+              ),
+            );
+          },
+          end() {
+            review = null;
+            track?.dispose();
+            if (!disposed && !gl.isContextLost()) {
+              composite?.reset();
+              render(state, 0, 0);
+            }
+          },
+          fail: hooks.failed,
+        },
+        choice.reducedMotion,
+      );
+      return review;
+    },
     performanceSummary() {
       const summary = report.summary();
       return (
@@ -366,6 +424,7 @@ export async function createRuntime(
       best: Ghost | null = null,
       build?: Build | null,
     ) {
+      review?.close();
       if (running) pause();
       if (stand) {
         cancelAnimationFrame(raf);
@@ -381,6 +440,7 @@ export async function createRuntime(
         frames.clear();
         shots.reset();
         recorder = ghostRecorder(mode);
+        tape = state.takedown && typeof structuredClone === "function" ? replayTape(state) : null;
         rival = best ? ghostPlayer(best) : null;
         accumulator = boostFov = lift = felt = buzz = 0;
       }

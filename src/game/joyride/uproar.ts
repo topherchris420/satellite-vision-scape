@@ -74,6 +74,18 @@ export class Uproar {
     this.hornUntil.clear();
   }
 
+  /** Start listening here without firing every impact from the beginning of the run. */
+  seek(state: JoyrideState) {
+    this.reset();
+    const game = state.takedown;
+    this.bangs = game?.bangs.length ?? 0;
+    this.hit = state.impacts.length;
+    this.blasts = state.blasts.length;
+    this.made = game?.made ?? 0;
+    this.lastStrike = this.strike(state).index;
+    this.ram = game?.ram.fired ?? -9;
+  }
+
   private own(
     r: JoyrideState,
     dt: number,
