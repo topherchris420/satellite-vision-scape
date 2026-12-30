@@ -37,13 +37,13 @@ describe("traffic", () => {
     expect(new Set(road.map((c) => c.kind)).size).toBe(3);
   });
 
-  test("they keep to their side, off the ramps, and out of each other", () => {
+  test("they keep left, off the ramps, and out of each other", () => {
     let seen = 0;
     cruise(50, 0, (r) => {
       const cars = r.takedown!.civilians;
       for (const c of cars) {
         seen++;
-        expect(c.speed * c.x).toBeGreaterThanOrEqual(0);
+        expect(c.speed * c.x).toBeLessThanOrEqual(0);
         for (const k of RAMPS) {
           const onRamp = c.s > k.s - k.length - 12 && c.s < k.blockade + 3;
           expect(onRamp).toBe(false);
@@ -61,8 +61,9 @@ describe("traffic", () => {
 
   test("a hand's width at speed pays once. A lane away pays nothing", () => {
     for (const [x, times] of [
-      [2.05, 1],
-      [4.6, 0],
+      [-2.05, 1],
+      [-4.6, 0],
+      [-1.1, 0],
     ] as const) {
       const state = newRun("arcade", false, STOCK);
       const game = state.takedown!;
@@ -83,9 +84,10 @@ describe("traffic", () => {
 
   test("the wrong side of the road fills the tank, and only at speed", () => {
     for (const [speed, x, pays] of [
-      [45, -3, true],
-      [45, 3, false],
-      [20, -3, false],
+      [45, 3, true],
+      [45, -3, false],
+      [20, 3, false],
+      [45, 12, false], // inside the yard, clear of the oncoming lanes
     ] as const) {
       const state = newRun("arcade", false, STOCK);
       Object.assign(state.car, { s: 540, x, speed });

@@ -386,9 +386,10 @@ export function asphalt(
        base=mix(base,vec3(.42,.176,.064)*aggregate,dust*(.45+.45*k.g));
        float aa=clamp(depth*.001,.007,.09);
        float edge=1.-smoothstep(.067,.072+aa,abs(x-7.2));
-       float center=1.-smoothstep(.045,.055+aa,abs(x-.092));
+       float center=1.-smoothstep(.047,.056+aa,abs(x-.118));
        float lane=(1.-smoothstep(.053,.056+aa,abs(x-3.61)))*step(3.8,mod(s,7.5));
-       vec3 col=mix(base,vec3(1.,.53,.066),center*(.60+.35*n.r));
+       // Double unbroken white centrelines and worn, reflective lane dashes.
+       vec3 col=mix(base,vec3(.95,.93,.88),center*(.58+.34*n.r));
        col=mix(col,vec3(.78,.72,.69),max(edge,lane)*(.52+.44*n.r));
        float groove=abs(abs(mod(x,3.6)-1.8)-.79+.07*(b.r-.5));
        float tread=1.-smoothstep(.10,.31+aa,groove);

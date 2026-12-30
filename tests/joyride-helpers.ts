@@ -107,7 +107,7 @@ export function brawler(p: Brawler) {
     const game = r.takedown!;
     const { s, x, speed } = r.car;
     const delay = p.react / 120;
-    let goal = p.bold ? -3.4 : 0,
+    let goal = p.bold ? 3.4 : 0,
       hard = 0.42,
       boost = r.nitro > 45 || r.boosting;
     const ramp = RAMPS.find((k) => k.s >= s - 4 && k.s < s + 130);

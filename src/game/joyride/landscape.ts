@@ -1,7 +1,7 @@
 import * as T from "three";
-import { RADOME, RADOME_SHELL_LIFT } from "@/lib/site-layout";
+import { RADOME, RADOME_SHELL_LIFT, RADOME_SHELL_SIN } from "@/lib/site-layout";
 import { mulberry32 } from "@/lib/freeroam/rng";
-import { beside, FACILITY, openRuns, type Spot } from "./facility";
+import { beside, FACILITY, openRuns, type Spot, within } from "./facility";
 import type { Point, SceneryBatch } from "./sceneryBatch";
 
 /**
@@ -20,14 +20,47 @@ const steel = "#5b5f63",
 /** Wire is lost in the haze well before this, metres from the road. */
 const WIRE = 140;
 
+/** Clip once in unit-sphere coordinates. Retain each original panel's
+ * barycentric edges even when the base cuts a triangle into a trapezium. */
+function shell(ico: SceneryBatch["ico"]) {
+  const bottom = -RADOME_SHELL_LIFT;
+  type Corner = { p: T.Vector3; edge: T.Vector3 };
+  const panels: { corners: Corner[]; normal: T.Vector3 }[] = [];
+  for (let i = 0; i < ico.count; i += 3) {
+    // Local +Z is forward, so the basis reflects Three's triangle winding.
+    const points = [i, i + 2, i + 1].map((k, j) => ({
+      p: new T.Vector3().fromBufferAttribute(ico, k),
+      edge: new T.Vector3().setComponent(j, 1),
+    }));
+    const corners: Corner[] = [];
+    const normal = new T.Vector3();
+    for (let j = 0; j < 3; j++) {
+      const a = points[j],
+        b = points[(j + 1) % 3];
+      normal.add(a.p);
+      if (a.p.y >= bottom) corners.push(a);
+      if ((a.p.y - bottom) * (b.p.y - bottom) < 0) {
+        const t = (bottom - a.p.y) / (b.p.y - a.p.y);
+        const p = a.p.clone().lerp(b.p, t);
+        // Fit the cut to the circular foot, without flattening whole panels.
+        p.setY(0).setLength(RADOME_SHELL_SIN).setY(bottom);
+        corners.push({ p, edge: a.edge.clone().lerp(b.edge, t) });
+      }
+    }
+    if (corners.length >= 3) panels.push({ corners, normal: normal.normalize() });
+  }
+  return panels;
+}
+
 export function facility(kit: SceneryBatch, lite: boolean) {
   const { stand, contact, post, box, rod, pin, local, triangle, ico } = kit;
   const rand = mulberry32(86671);
+  const panels = shell(ico);
 
   function dome(at: Spot, r: number, lift: number) {
     stand(at[0], at[1], 0, lift);
     const plinth = lift ? 0.4 : RADOME.plinthHeight,
-      base = r * sin(RADOME.shellTheta),
+      base = r * RADOME_SHELL_SIN,
       h = plinth + r * RADOME_SHELL_LIFT;
     if (!lift) {
       contact(0, 0, r * 3.2, r * 3.2);
@@ -36,30 +69,26 @@ export function facility(kit: SceneryBatch, lite: boolean) {
     post(0, 0, -0.2, plinth + 0.2, base + 0.3, concrete, 28);
     post(0, 0, plinth - 0.12, 0.16, base + 0.12, galvanised, 28);
     const b = kit.panel,
-      v = new T.Vector3(),
-      face = new T.Vector3();
-    for (let i = 0; i < ico.count; i += 3) {
-      const corners = [i, i + 1, i + 2].map((k) => new T.Vector3().fromBufferAttribute(ico, k));
-      if (corners.every((c) => c.y < -RADOME_SHELL_LIFT)) continue;
-      face.set(0, 0, 0);
-      for (const c of corners) face.add(c);
-      face.normalize();
+      v = new T.Vector3();
+    for (const { corners, normal } of panels) {
       const shade = 0.94 + 0.06 * rand();
-      corners.forEach((c, j) => {
-        // The lowest ring of panels is cut to sit on the plinth.
-        const p = local(r * c.x, Math.max(plinth, h + r * c.y), r * c.z);
-        const n = kit.direction(v.copy(c).lerp(face, 0.18).normalize());
-        b.p.push(p.x, p.y, p.z);
-        b.n.push(n.x, n.y, n.z);
-        b.extra.push(+(j === 0), +(j === 1), +(j === 2));
-        // Red dust, thickest near the ground.
-        const dust = Math.max(0, 1 - (p.y - lift) / 7) * 0.24;
-        b.c.push(
-          0.74 * shade * (1 - 0.35 * dust),
-          0.735 * shade * (1 - 0.95 * dust),
-          0.71 * shade * (1 - 1.3 * dust),
-        );
-      });
+      for (let j = 2; j < corners.length; j++) {
+        for (const { p: c, edge } of [corners[0], corners[j - 1], corners[j]]) {
+          const p = local(r * c.x, h + r * c.y, r * c.z);
+          const n = kit.direction(v.copy(c).lerp(normal, 0.18).normalize());
+          b.p.push(p.x, p.y, p.z);
+          b.n.push(n.x, n.y, n.z);
+          b.extra.push(edge.x, edge.y, edge.z);
+          // Windblown red dust and a darker weather strip by the plinth.
+          const dust = Math.max(0, 1 - p.y / 7) * 0.32;
+          const cloth = p.y > lift + plinth + 0.01 ? shade : 0.81 * shade;
+          b.c.push(
+            0.74 * cloth * (1 - 0.35 * dust),
+            0.735 * cloth * (1 - 0.95 * dust),
+            0.71 * cloth * (1 - 1.3 * dust),
+          );
+        }
+      }
     }
     if (r < 6) return;
     // One small door, and floodlights at the foot.
@@ -107,7 +136,13 @@ export function facility(kit: SceneryBatch, lite: boolean) {
         triangle(a, b, c, panel);
         if (k) triangle(a, c, d, panel);
       }
+      // Rolled rim, radial spars and an opaque rear hub.
+      rod(rad(1, t), rad(1, tt), r * 0.012, galvanised, 4);
       if (!(j % 2)) rod(v(0, 0, -r * 0.14), rad(1, t), r * 0.012, steel, 4);
+    }
+    rod(v(0, 0, -r * 0.2), v(0, 0, 0), r * 0.16, steel, 8, 1.25);
+    for (const side of [-1, 1]) {
+      rod([0, h - r * 0.48, 0], v(side * r * 0.19, 0, -r * 0.11), r * 0.05, galvanised, 5);
     }
     for (let j = 0; j < 3; j++)
       rod(rad(0.92, (j * TAU) / 3), v(0, 0, r * 0.7), r * 0.014, galvanised, 4);
@@ -178,9 +213,18 @@ export function facility(kit: SceneryBatch, lite: boolean) {
     box(x, 0.82, z, 1.8, 0.62, 4.6, colour);
     box(x, 1.4, z + (tray ? 0.75 : -0.2), 1.62, 0.62, tray ? 1.7 : 3, "#20282e");
     box(x, 1.72, z + (tray ? 0.75 : -0.2), 1.6, 0.06, tray ? 1.6 : 2.8, colour);
-    if (lite) return;
-    for (const a of [-1, 1])
-      for (const b of [-1.4, 1.4]) box(x + a * 0.82, 0.38, z + b, 0.24, 0.72, 0.72, "#111214");
+    contact(x, z, 3.3, 7.2);
+    if (lite) {
+      for (const b of [-1.4, 1.4]) box(x, 0.37, z + b, 1.81, 0.72, 0.68, "#1a1a1c");
+      return;
+    }
+    for (const a of [-1, 1]) {
+      for (const b of [-1.4, 1.4])
+        rod([x + a * 0.69, 0.37, z + b], [x + a * 0.94, 0.37, z + b], 0.36, "#19191a", 8);
+      box(x + a * 0.7, 0.89, z + 2.3, 0.32, 0.17, 0.05, "#e2dcbf");
+      box(x + a * 0.7, 0.85, z - 2.3, 0.22, 0.26, 0.05, "#97241a");
+    }
+    if (tray) box(x, 1.14, z - 1.05, 1.57, 0.04, 2, "#484347");
   }
 
   function ribbon(line: Spot[], width: number, colour: string, y: number) {
@@ -207,8 +251,10 @@ export function facility(kit: SceneryBatch, lite: boolean) {
         // From the road it is a row of posts and three bright lines.
         const gap = long / Math.ceil(long / 6);
         for (let z = 0; z < long - 0.1; z += gap) box(0, 1.35, z, 0.07, 2.7, 0.07, galvanised);
-        for (const y of [0.85, 1.6, 2.5])
-          triangle([0, y, 0], [0, y + 0.05, 0], [0, y + 0.02, -long], galvanised);
+        for (const y of [0.85, 1.6, 2.5]) {
+          triangle([0, y, 0], [0, y + 0.04, 0], [0, y + 0.04, long], galvanised);
+          triangle([0, y, 0], [0, y + 0.04, long], [0, y, long], galvanised);
+        }
         continue;
       }
       for (let z = 0; z < long - 0.1; z += long / Math.ceil(long / 3)) {
@@ -230,14 +276,15 @@ export function facility(kit: SceneryBatch, lite: boolean) {
   const lay = (line: Spot[], width: number, colour: string, y: number) => {
     for (const run of openRuns(line, width / 2 + 2)) ribbon(run, width, colour, y);
   };
+  // A wash of ochre sand inside the darker, stonier creek banks.
+  for (const run of openRuns(FACILITY.creek, 9)) {
+    ribbon(run, 13, "#83492e", 0.012);
+    ribbon(run, 8.5, "#b97e4b", 0.025);
+  }
   for (const [i, road] of FACILITY.roads.entries()) lay(road, i ? 5.6 : 7, "#3d3a3a", 0.07);
   for (const track of FACILITY.tracks) lay(track, 3.6, "#9a5836", 0.05);
   for (const { at, radius, roof } of FACILITY.domes) {
-    const under = roof
-      ? FACILITY.buildings.find(
-          (b) => hypot(b.at[0] - at[0], b.at[1] - at[1]) < Math.max(...b.size) / 2,
-        )
-      : undefined;
+    const under = roof ? FACILITY.buildings.find((b) => within(at, b)) : undefined;
     dome(at, radius, under?.height ?? 0);
   }
   for (const [i, { at, radius }] of FACILITY.dishes.entries())
@@ -249,18 +296,22 @@ export function facility(kit: SceneryBatch, lite: boolean) {
     post(0, 0, 0, height, radius, "#a9ad9c", 22);
     post(0, 0, height, 0.35, radius + 0.05, "#8f9484", 22, 0.2);
   }
-  for (const { at, size, yaw } of FACILITY.parking) {
+  for (const { at, size, yaw, rows = 2 } of FACILITY.parking) {
     stand(at[0], at[1], yaw);
     box(0, -0.02, 0, size[0], 0.05, size[1], "#454143");
-    const across = size[0] > size[1];
-    for (let row = -1; row <= 1; row += 2)
-      for (let x = -size[0] / 2 + 2.2; x < size[0] / 2 - 2; x += 2.8) {
+    const count = Math.floor((size[0] - 3) / 2.8);
+    for (let row = 0; row < rows; row++) {
+      const z = size[1] * ((row + 0.5) / rows - 0.5);
+      for (let bay = 0; bay < count; bay++) {
+        const x = (bay + 0.5 - count / 2) * 2.8;
+        if (!lite) box(x - 1.4, 0.01, z, 0.09, 0.006, 5.25, "#b1afa4");
         if (rand() < 0.45) continue;
         const colour = ["#d8d8d4", "#d8d8d4", "#cfcac0", "#7b8085", "#6f2a20"][
           Math.floor(rand() * 5)
         ];
-        parked(x, row * (across ? size[1] * 0.2 : size[1] * 0.3), rand() < 0.4, colour);
+        parked(x, z, rand() < 0.4, colour);
       }
+    }
   }
   for (const line of FACILITY.fences) for (const run of openRuns(line, 3)) fence(run);
 }

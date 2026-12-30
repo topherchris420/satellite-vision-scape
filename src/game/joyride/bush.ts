@@ -241,14 +241,18 @@ export function bush(lite: boolean) {
       { geometry: g.wood, material: bark, ...(shadows && { depth: solid }) },
       { geometry: g.leaves, material: leaves.material, ...(shadows && { depth: leaves.depth }) },
     ];
+    // At road level a bare trunk stops at the first fork, below the
+    // crown. Keep its main limbs even on the cheap leaf-card model.
+    const silhouette = { wood: tree.far.wood, leaves: tree.distant.leaves };
     if (lite) {
-      layer(all[kind], -14, 230, detail(tree.distant, false), shade);
+      layer(all[kind], -BEHIND, 72, detail(tree.far, false), shade);
+      layer(all[kind], 72, 260, detail(silhouette, false), shade);
     } else {
       // Mulga is thousands of twigs. Its plainer mesh has plenty.
       const near = kind === "mulga" ? -BEHIND : 58;
       if (near > 0) layer(all[kind], -BEHIND, near, detail(tree.near, true), shade);
       layer(all[kind], near, 150, detail(tree.far, true), shade);
-      layer(all[kind], 150, AHEAD[kind], detail(tree.distant, false), shade);
+      layer(all[kind], 150, AHEAD[kind], detail(silhouette, false), shade);
     }
   }
 
