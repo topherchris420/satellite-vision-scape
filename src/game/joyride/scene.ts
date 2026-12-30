@@ -22,6 +22,14 @@ const CHUNK = 166;
 
 export type Scene = ReturnType<typeof createScene>;
 
+/** How a frame is taken, beyond what the player has turned down. */
+export interface Exposure extends Comfort {
+  /** Metres to what is in focus. 0 keeps everything sharp. */
+  focus?: number;
+  /** Borrow the weather of this moment of a run, and hold it. */
+  hour?: number;
+}
+
 /** `photo` is the HDRI for the sky, or null to draw one. */
 export function createScene(
   renderer: T.WebGLRenderer,
@@ -161,6 +169,7 @@ export function createScene(
     speed: 0,
     storm: new T.Vector3(),
     reduced: false,
+    focus: 0,
     movers: [],
     lamp: new T.Vector3(),
     lampAxis: new T.Vector3(),
@@ -176,14 +185,14 @@ export function createScene(
   function render(
     camera: T.PerspectiveCamera,
     state: JoyrideState,
-    { reducedMotion: reduced, flashing }: Comfort,
+    { reducedMotion: reduced, flashing, focus = 0, hour }: Exposure,
     submit?: (frustum: T.Frustum, origin: T.Vector3) => void,
     movers: Mover[] = [],
   ) {
     if (disposed) return;
     const { car, elapsed } = state;
     const { s } = car;
-    const weather = conditions(elapsed, s);
+    const weather = conditions(hour ?? elapsed, s);
     // A strike lifts the whole sky at once. With flashing off, only the far
     // bolt shows, and the light on the road never changes.
     const strike = bolt.update(state, flashing);
@@ -216,6 +225,7 @@ export function createScene(
     const yaw = heading(s) + car.yaw;
     // Off its wheels its lamps point anywhere but down the road.
     path(s, car.x, car.y + (state.takedown?.crash ? 9 : 0), asphalt.chassis.value);
+    asphalt.dip.value = hour === undefined ? 1 : 0.16;
     asphalt.lamps.value.set(Math.sin(yaw), Math.cos(yaw), state.braking || state.drifting ? 1 : 0);
     rain.update(elapsed, weather.rain, car.speed, heading(s), reduced);
     camera.updateWorldMatrix(true, false);
@@ -263,6 +273,7 @@ export function createScene(
       shot.speed = car.speed;
       shot.storm.copy(asphalt.storm.value);
       shot.reduced = reduced;
+      shot.focus = focus;
       shot.movers = movers;
       shot.lampAxis.set(Math.sin(yaw), -0.045, -Math.cos(yaw)).normalize();
       shot.lamp.copy(asphalt.chassis.value).addScaledVector(shot.lampAxis, 2.2);

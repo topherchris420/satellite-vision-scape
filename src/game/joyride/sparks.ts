@@ -29,7 +29,7 @@ export function createSparks(capacity: number) {
     vertexShader: `
       attribute vec4 aStart,aMove;
       uniform float clock;
-      varying float heat, across;
+      varying float warm, across;
       vec3 flight(float t){
         t=max(t,0.);
         float k=1.1, e=(1.-exp(-k*t))/k;
@@ -47,14 +47,15 @@ export function createSparks(capacity: number) {
         vec2 way=a.xy-b.xy; way=length(way)>1e-4?normalize(way):vec2(0.,1.);
         vec4 eye=mix(b,a,position.x);
         eye.xy+=vec2(-way.y,way.x)*position.y*(.009+.0012*-eye.z)*(1.-.6*age);
-        heat=(1.-age)*(.35+.65*position.x);
+        warm=(1.-age)*(.35+.65*position.x);
         across=position.y;
         gl_Position=projectionMatrix*eye;
       }`,
     fragmentShader: `
-      varying float heat, across;
+      varying float warm, across;
       void main(){
-        float core=1.-across*across;
+        // A thin trail is shaded past its own edges, where these run below nothing.
+        float core=max(0.,1.-across*across), heat=max(0.,warm);
         gl_FragColor=vec4((vec3(4.2,1.35,.26)*heat+vec3(2.6,2.2,1.4)*heat*heat*heat)*core,1.);
       }`,
   });

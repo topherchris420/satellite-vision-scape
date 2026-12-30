@@ -3,13 +3,18 @@ import { cockpitEye, bonnetEye } from "./mounted";
 import { displayBudget, frameReport, nextView, VIEWS } from "./presentation";
 import { createActors } from "./actors";
 import { JoyrideAudio } from "./audio";
+import { between } from "./between";
+import type { Look } from "./catalog";
 import { path } from "./course";
+import { director, type Cut } from "./director";
+import { STOCK, type Build } from "./garage";
 import { ghostPlayer, ghostRecorder, type Ghost, type GhostPlayer } from "./ghost";
 import type { JoyrideInput, JoyrideState } from "./model";
 import { cameraRig } from "./rig";
 import type { Mode } from "./rules";
 import { createScene } from "./scene";
 import type { Settings } from "./settings";
+import { DUSK, showroom, type Spot } from "./showroom";
 import { newRun, step, STEP } from "./simulation";
 import { loadSky } from "./skylight";
 
@@ -18,7 +23,7 @@ export type Runtime = Awaited<ReturnType<typeof createRuntime>>;
 export interface Hooks {
   input(): JoyrideInput;
   /** `gap` is seconds behind (positive) or ahead of the best run, when one is loaded. */
-  present(state: JoyrideState, view: string, fps: number, gap?: number): void;
+  present(state: JoyrideState, view: string, fps: number, gap?: number, cut?: Cut | null): void;
   /** Strength of a jolt from 0 to 1 and its length, for a controller's motors. */
   feel(strong: number, weak: number, ms: number): void;
   failed(): void;
@@ -59,6 +64,9 @@ export async function createRuntime(canvas: HTMLCanvasElement, hooks: Hooks, ini
     disposed = false;
   const report = frameReport();
   const rig = cameraRig();
+  const frames = between();
+  const shots = director();
+  let stand: ReturnType<typeof showroom> | null = null;
   let rival: GhostPlayer | null = null;
   let recorder = ghostRecorder(settings.mode);
   const ceiling = software ? 320000 : lite ? 790000 : 1600000;
@@ -67,7 +75,7 @@ export async function createRuntime(canvas: HTMLCanvasElement, hooks: Hooks, ini
     reducedMotion: settings.motion === "reduced",
     flashing: settings.flashing,
   });
-  function render(dt: number) {
+  function resize() {
     const width = canvas.clientWidth || 1,
       height = canvas.clientHeight || 1;
     const scale = Math.min(devicePixelRatio, Math.sqrt(budget.pixels / (width * height)));
@@ -75,16 +83,24 @@ export async function createRuntime(canvas: HTMLCanvasElement, hooks: Hooks, ini
       h = Math.max(1, Math.round(height * scale));
     if (canvas.width !== w || canvas.height !== h) renderer.setSize(w, h, false);
     camera.aspect = width / height;
+  }
+  /** `state` is the race as shown, `lapse` its time since the last frame, and `dt` yours. */
+  function render(state: JoyrideState, lapse: number, dt: number) {
+    resize();
+    camera.clearViewOffset();
     const c = state.car;
-    const cockpit = !rear && VIEWS[view] === "Cockpit",
-      hood = !rear && VIEWS[view] === "Hood",
+    const cut = shots.cut;
+    // Nobody wants to be inside while it rolls.
+    const seated = !rear && !cut && !state.takedown?.crash;
+    const cockpit = seated && VIEWS[view] === "Cockpit",
+      hood = seated && VIEWS[view] === "Hood",
       wide = !rear && VIEWS[view] === "Wide";
     const choice = comfort();
     const calm = choice.reducedMotion;
     const ghost = settings.ghost && rival ? rival.pose(state.elapsed) : null;
-    const body = actors.update(state, dt, choice, cockpit, hood, ghost);
-    const sway = rig.update(state, dt, calm);
-    const dir = rear ? -1 : 1;
+    const body = actors.update(state, lapse, choice, cockpit, hood, ghost);
+    const sway = rig.update(state, lapse, calm);
+    const dir = rear && !cut ? -1 : 1;
     const distance = (wide ? 10.8 : 7.6) + sway.back * dir;
     // Lift the boom over the roof of a tailgating cruiser, without moving
     // the player or hiding an approaching threat.
@@ -128,9 +144,45 @@ export async function createRuntime(canvas: HTMLCanvasElement, hooks: Hooks, ini
     boostFov += ((state.boosting && !calm ? 8 : 0) - boostFov) * Math.min(1, dt * 6);
     camera.fov =
       (cockpit ? 72 : hood ? 67 : wide ? 62 : 54) + portrait * (cockpit ? 49 : 27) + boostFov;
+    const far = shots.frame(state, dt, camera);
+    // The crash camera keeps the road ahead of the wreck readable.
+    const focus = cut === "takedown" ? far : 0;
     camera.updateProjectionMatrix();
     world.strain(budget.pixels / (ceiling * settings.resolution ** 2));
-    world.render(camera, state, choice, actors.submit, actors.movers);
+    world.render(camera, state, { ...choice, focus }, actors.submit, actors.movers);
+  }
+
+  /** The garage: the parked car, and whatever is on it. */
+  function display(dt: number) {
+    if (!stand) return;
+    resize();
+    const choice = comfort();
+    const focus = stand.frame(dt, camera, choice.reducedMotion);
+    camera.updateProjectionMatrix();
+    actors.update(stand.state, dt, choice, false, false, null);
+    world.strain(budget.pixels / (ceiling * settings.resolution ** 2));
+    world.render(
+      camera,
+      stand.state,
+      { ...choice, focus, hour: DUSK },
+      actors.submit,
+      actors.movers,
+    );
+  }
+  function browse(now: number) {
+    if (!stand) return;
+    const interval = last ? (now - last) * 0.001 : 0;
+    budget.sample(interval);
+    last = now;
+    try {
+      display(Math.min(0.1, interval));
+    } catch (e) {
+      console.error(e);
+      stand = null;
+      hooks.failed();
+      return;
+    }
+    raf = requestAnimationFrame(browse);
   }
 
   function pause() {
@@ -163,19 +215,25 @@ export async function createRuntime(canvas: HTMLCanvasElement, hooks: Hooks, ini
     budget.sample(interval);
     const dt = Math.min(0.25, interval);
     last = now;
-    accumulator += dt;
     const controls = hooks.input();
+    const pace = shots.pace(state, dt, {
+      reducedMotion: settings.motion === "reduced",
+      cuts: settings.cuts,
+      hold: controls.boost,
+    });
+    accumulator += dt * pace;
     while (accumulator >= STEP) {
+      if (state.takedown && accumulator < STEP * 2) frames.keep(state);
       step(state, controls);
       recorder.record(state);
       accumulator -= STEP;
     }
     try {
-      render(dt);
-      audio.update(state, dt);
+      render(frames.at(state, accumulator / STEP), dt * pace, dt);
+      audio.update(state, dt * pace, pace);
       jolt();
       const gap = settings.ghost ? rival?.gap(state.car.s, state.elapsed) : undefined;
-      hooks.present(state, rear ? "Rear" : VIEWS[view], budget.fps, gap);
+      hooks.present(state, rear ? "Rear" : VIEWS[view], budget.fps, gap, shots.cut);
     } catch (e) {
       console.error(e);
       pause();
@@ -189,6 +247,7 @@ export async function createRuntime(canvas: HTMLCanvasElement, hooks: Hooks, ini
   function dispose() {
     if (disposed) return;
     disposed = true;
+    stand = null;
     pause();
     audio.dispose();
     actors.dispose();
@@ -200,7 +259,7 @@ export async function createRuntime(canvas: HTMLCanvasElement, hooks: Hooks, ini
   audio.setMusic(settings.music);
   // Compile the shaders behind the starting screen, before starting the clock.
   try {
-    render(0);
+    render(state, 0, 0);
   } catch (e) {
     dispose();
     throw e;
@@ -227,6 +286,31 @@ export async function createRuntime(canvas: HTMLCanvasElement, hooks: Hooks, ini
       audio.setSound(next.sound);
       audio.setMusic(next.music);
     },
+    /** What the car wears. The ram bar is the only upgrade that shows. */
+    dress(look: Look, build: Build = STOCK) {
+      actors.dress(look, build);
+      // Behind a menu there is no next frame to show it in.
+      if (!running && !stand) render(state, 0, 0);
+    },
+    /** Parks the car in the garage light, or puts the road back. Not during a run. */
+    garage(open: boolean) {
+      if (running || open === !!stand) return;
+      cancelAnimationFrame(raf);
+      last = 0;
+      budget.reset();
+      stand = open ? showroom() : null;
+      if (open) raf = requestAnimationFrame(browse);
+      else render(state, 0, 0);
+    },
+    inspect(spot: Spot) {
+      stand?.look(spot);
+    },
+    orbit(round: number, up: number) {
+      stand?.orbit(round, up);
+    },
+    zoom(by: number) {
+      stand?.zoom(by);
+    },
     /** The run just driven, for the player to keep. */
     recording(): Ghost {
       return recorder.finish(state);
@@ -237,11 +321,23 @@ export async function createRuntime(canvas: HTMLCanvasElement, hooks: Hooks, ini
     lookBack(on: boolean) {
       rear = on;
     },
-    play(restart: boolean, mode: Mode = state.mode, best: Ghost | null = null) {
+    /** With a build it is a Takedown run, without one the classic chase. */
+    play(
+      restart: boolean,
+      mode: Mode = state.mode,
+      best: Ghost | null = null,
+      build?: Build | null,
+    ) {
       if (running) pause();
+      if (stand) {
+        cancelAnimationFrame(raf);
+        stand = null;
+      }
       if (restart) {
         report.clear();
-        state = newRun(mode, settings.helicopter);
+        state = newRun(mode, settings.helicopter, build ?? undefined);
+        frames.clear();
+        shots.reset();
         recorder = ghostRecorder(mode);
         rival = best ? ghostPlayer(best) : null;
         accumulator = boostFov = lift = felt = buzz = 0;

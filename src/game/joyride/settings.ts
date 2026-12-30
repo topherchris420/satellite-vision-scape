@@ -3,7 +3,11 @@ import type { Mode } from "./rules";
 export const GRAPHICS = ["auto", "light", "full"] as const;
 export const MOTION = ["full", "reduced"] as const;
 
+export const EVENTS = ["takedown", "pursuit"] as const;
+
 export interface Settings {
+  /** Fight the patrol, or only outrun it. */
+  event: (typeof EVENTS)[number];
   mode: Mode;
   /** Air One and its missiles, on their own record board. Off is the classic course. */
   helicopter: boolean;
@@ -13,6 +17,8 @@ export interface Settings {
   resolution: 1 | 0.75 | 0.5;
   /** Camera shake, lean, field-of-view kicks, speed blur and moving cloud. */
   motion: (typeof MOTION)[number];
+  /** Leave the car for a moment to show a takedown. */
+  cuts: boolean;
   /** Strobing light bars and lightning, or a steady glow. */
   flashing: boolean;
   hud: 1 | 1.2 | 1.4;
@@ -29,11 +35,13 @@ export interface Settings {
 /** A first visit follows the system's own preferences. */
 export function defaults(reducedMotion = false): Settings {
   return {
+    event: "takedown",
     mode: "arcade",
     helicopter: true,
     graphics: "auto",
     resolution: 1,
     motion: reducedMotion ? "reduced" : "full",
+    cuts: true,
     flashing: !reducedMotion,
     hud: 1,
     contrast: false,
@@ -47,11 +55,13 @@ export function defaults(reducedMotion = false): Settings {
 }
 
 const allowed: { [K in keyof Settings]: readonly Settings[K][] } = {
+  event: EVENTS,
   mode: ["arcade", "expert"],
   helicopter: [true, false],
   graphics: GRAPHICS,
   resolution: [1, 0.75, 0.5],
   motion: MOTION,
+  cuts: [true, false],
   flashing: [true, false],
   hud: [1, 1.2, 1.4],
   contrast: [true, false],

@@ -266,6 +266,8 @@ export function asphalt(
       haze: new T.Uniform(new T.Color()),
       chassis: new T.Uniform(new T.Vector3()),
       lamps: new T.Uniform(new T.Vector3()),
+      /** How far the headlights are turned up. */
+      dip: new T.Uniform(1),
       headTint: new T.Uniform(new T.Color(1, 0.94, 0.8)),
       detailMap: new T.Uniform(detail),
       sun: new T.Uniform(SUN),
@@ -312,6 +314,7 @@ export function asphalt(
     fragmentShader: `
      uniform vec2 screen;
      uniform vec3 storm,haze,chassis,lamps,headTint;
+     uniform float dip;
      varying float astern;
      uniform vec4 pool;
      varying vec4 reflected;
@@ -514,7 +517,7 @@ export function asphalt(
        #ifdef BROKEN
          reds*=1.-bury;
        #endif
-       vec3 glow=astern<0.?headTint*2.1:vec3(1.,.012,.016)*(1.55+lamps.z*2.3);
+       vec3 glow=astern<0.?headTint*2.1*dip:vec3(1.,.012,.016)*(1.55+lamps.z*2.3);
        col+=glow*smoothstep(.12,.5,abs(astern))*reds*wet*(.45+grit)/(1.+max(0.,chassis.y));
        float fog=1.-exp(-storm.z*storm.z*depth*depth);
        col=mix(col,haze,fog);

@@ -2,6 +2,7 @@ import { GameAudio } from "../audio/GameAudio";
 import { drivetrain } from "./drivetrain";
 import type { Impact, JoyrideState } from "./model";
 import { strikeClock } from "./presentation";
+import { uproar, type Kit } from "./uproar";
 
 type Clip = "dispatch" | "jump" | "motor" | "boost" | "rally";
 
@@ -45,6 +46,8 @@ export class JoyrideAudio {
   private nextLock = 0;
   private nextScrape = 0;
   private chirps = 0;
+  private readonly fight = uproar();
+  private kit?: Kit;
 
   /** Only called by the start, retry and resume gestures. */
   resume(): void {
@@ -76,6 +79,14 @@ export class JoyrideAudio {
       this.motorGain = ctx.createGain();
       this.motorGain.gain.value = 0;
       this.motorGain.connect(this.audio.sfxBus!);
+      this.kit = {
+        ctx,
+        bus: this.audio.sfxBus!,
+        rush: this.rush.bind(this),
+        note: this.note.bind(this),
+        strike: (speed) => this.audio.vehicleStrike(speed, "steel"),
+        explosion: this.explosion.bind(this),
+      };
       for (const clip of ["dispatch", "motor", "rally", "boost", "jump"] as const)
         void this.load(ctx, clip);
     }
@@ -149,6 +160,7 @@ export class JoyrideAudio {
     this.launched = -1;
     this.lastStrike = -1;
     this.gears.reset();
+    this.fight.reset();
   }
 
   /** One short note. The patrol's warnings are pitched so each move sounds different. */
@@ -304,7 +316,8 @@ export class JoyrideAudio {
     } else this.audio.vehicleStrike(5 + 24 * force, MATERIAL[kind]);
   }
 
-  update(state: JoyrideState, dt = 1 / 60): void {
+  /** `pace` is how fast the race runs, 1 being real time. */
+  update(state: JoyrideState, dt = 1 / 60, pace = 1): void {
     const ctx = this.audio.context;
     if (!this.running || !ctx || !this.siren || !this.rotor || !this.motorGain) return;
     const { elapsed, car, braking, boosting, drifting, stars } = state;
@@ -351,9 +364,13 @@ export class JoyrideAudio {
       // Loose surfaces and standing water share the low, broad hiss.
       surface: state.water > 0.2 || state.yard === "in" ? "gravel" : "asphalt",
     });
+    // Slow motion drops the pitch of everything that turns.
+    const drag = 0.5 + 0.5 * pace;
+    const off = state.takedown?.crash ? 0.25 : 1;
     this.play("motor", this.motorGain, 0.25);
-    this.sources.motor?.playbackRate.setTargetAtTime(0.44 + rpm * 1.1, now, 0.055);
-    this.motorGain.gain.setTargetAtTime(0.04 + throttle * 0.47, now, 0.08);
+    this.sources.motor?.playbackRate.setTargetAtTime((0.44 + rpm * 1.1) * drag, now, 0.055);
+    this.motorGain.gain.setTargetAtTime((0.04 + throttle * 0.47) * off, now, 0.08);
+    this.sources.rally?.playbackRate.setTargetAtTime(0.6 + 0.4 * pace, now, 0.07);
     if (
       boosting &&
       elapsed - state.lastBoost < 0.3 &&
@@ -370,6 +387,7 @@ export class JoyrideAudio {
     }
     this.warning(state);
     this.airstrike(state, now);
+    this.fight.update(state, this.kit!, pace);
     const { index } = this.strike(state);
     if (index > this.lastStrike) this.thunder();
     this.lastStrike = index;
@@ -386,7 +404,7 @@ export class JoyrideAudio {
     }
     const { tone, sweep, level } = this.siren;
     const proximity = 1 / (1 + (distance / 30) ** 2);
-    tone.frequency.setTargetAtTime(940 + closing * 2.5, now, 0.12);
+    tone.frequency.setTargetAtTime((940 + closing * 2.5) * drag, now, 0.12);
     sweep.frequency.setTargetAtTime(0.34 + stars * 0.18, now, 0.2);
     level.gain.setTargetAtTime(0.012 * stars * proximity, now, 0.08);
     this.previous = elapsed;

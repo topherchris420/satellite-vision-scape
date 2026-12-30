@@ -374,7 +374,10 @@ export function wreckArt(
       for (const { mesh, lumps } of heaps) {
         for (const [i, l] of lumps.entries()) {
           for (let n = 0; n < steps && !l.rest; n++) tumble(l, state, DEBRIS_STEP, LOOSE);
-          mesh.setMatrixAt(i, m.compose(l.p, l.turn, one));
+          // Carried on to the moment shown, or slow motion would show each step.
+          at.copy(l.p);
+          if (!l.rest) at.addScaledVector(l.v, owed);
+          mesh.setMatrixAt(i, m.compose(at, l.turn, one));
         }
         mesh.count = lumps.length;
         mesh.visible = lumps.length > 0;
