@@ -9,6 +9,11 @@ import { DECODE_SKY } from "./skylight";
 // One direction for the visible sun, vehicle highlights and cast shadows.
 export const SUN = new T.Vector3(0.31, 0.18, -1).normalize();
 
+// The creek, tracks and surrounding red sand recede through the same dust.
+export const GROUND_HAZE = `float groundHaze(float depth) {
+  return 1. - exp(-.000036 * depth * depth);
+}`;
+
 // A shared tile gives the asphalt three physical scales of variation and
 // breaks up the distant cloud banks. No image requests or per-frame noise.
 export function noiseTile() {
@@ -630,6 +635,7 @@ export function shoulders(
        gl_Position=projectionMatrix*eye;
      }`,
     fragmentShader: `uniform sampler2D noiseMap,detailMap; uniform vec3 haze,sun; uniform float night;
+     ${GROUND_HAZE}
      varying vec2 groundUV; varying vec3 ground; varying float depth;
      ${GROUND_GLSL}
      void main(){
@@ -655,7 +661,7 @@ export function shoulders(
          color*=mix(vec3(1.),vec3(.44,.43,.58),(1.-lit)*shadowPower);
        #endif
        vec3 fire=color*flares(ground,normal,1.);
-       gl_FragColor=vec4(mix(color*mix(vec3(.67,.68,.87),vec3(.075,.20,.32),night)+fire,haze,1.-exp(-.000036*depth*depth)),1.);
+       gl_FragColor=vec4(mix(color*mix(vec3(.67,.68,.87),vec3(.075,.20,.32),night)+fire,haze,groundHaze(depth)),1.);
        #include <colorspace_fragment>
      }`,
   });

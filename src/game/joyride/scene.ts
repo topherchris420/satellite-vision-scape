@@ -223,7 +223,6 @@ export function createScene(
     ridges.material.uniforms.haze.value.copy(haze.color);
     ridges.material.uniforms.night.value = night;
     materials.panel.userData.night.value = night;
-    scrub.update(s, reduced ? 0 : elapsed);
     sky.material.uniforms.weather.value.set(reduced ? 0 : elapsed, weather.rain, night);
     sky.material.uniforms.gone.value = weather.night;
     if (dry && !clearLight && canProbe) {
@@ -257,6 +256,7 @@ export function createScene(
     frustum.setFromProjectionMatrix(
       projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse),
     );
+    scrub.update(camera.position, frustum, reduced ? 0 : elapsed);
     const distance = Math.min(lite ? 275 : 470, 2.25 / haze.density);
     for (let i = 0; i < chunks.length; i++) {
       const end = i * CHUNK;

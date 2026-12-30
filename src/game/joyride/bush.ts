@@ -16,22 +16,21 @@ import { createLeafMaterials } from "@/lib/vegetation/tree-materials";
 import { windUniforms } from "@/lib/wind";
 import { LENGTH, path, rightEdge, HALF_WIDTH } from "./course";
 import { beside, built, FACILITY, inWorks, type Spot } from "./facility";
+import { SUN } from "./sunset";
+import { plantBand, plantView } from "./visibility";
 
 /**
  * What grows round Pine Gap: spinifex and tussock on red sand, groves of
  * mulga, a few desert oaks, ghost gums on the open ground and river red gums
  * along the dry creek. The same plants as the reconstruction grows.
  *
- * Plants are sorted along the road and only the stretch in view is drawn, so
+ * Plants are batched by distance from the eye and culled against the view, so
  * one mesh of each kind serves the whole course.
  */
 type Plant = { s: number; x: number; z: number; yaw: number; size: number; tint: number };
 type Kind = Species | "spinifex" | "tussock" | "shrub";
 
-const BEHIND = 40;
-/** How far the car moves before the stretch is taken again. */
-const STRIDE = 14;
-const AHEAD: Record<Kind, number> = {
+const RANGE: Record<Kind, number> = {
   spinifex: 165,
   tussock: 48,
   shrub: 170,
@@ -141,17 +140,16 @@ export function bush(lite: boolean) {
   const owned = new Set<{ dispose(): void }>();
   const own = <X extends { dispose(): void }>(x: X) => (owned.add(x), x);
   const all = plantings(lite);
+  for (const list of Object.values(all)) list.sort((a, b) => a.z - b.z);
   const blade = own(
     lite
       ? new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide })
       : new T.MeshStandardMaterial({ vertexColors: true, side: T.DoubleSide, roughness: 0.78 }),
   );
   const layers: {
-    list: Plant[];
+    band: ReturnType<typeof plantBand>;
     matrices: Float32Array;
     tints: Float32Array;
-    from: number;
-    to: number;
     meshes: T.InstancedMesh[];
   }[] = [];
   const m = new T.Matrix4(),
@@ -164,6 +162,7 @@ export function bush(lite: boolean) {
     to: number,
     parts: { geometry: T.BufferGeometry; material: T.Material; depth?: T.Material }[],
     colour: (p: Plant, out: T.Color) => void,
+    height = 2,
   ) {
     if (!list.length) return;
     const matrices = new Float32Array(list.length * 16),
@@ -176,12 +175,8 @@ export function bush(lite: boolean) {
       colour(p, c);
       c.toArray(tints, i * 3);
     });
-    // The most that ever stand in view at once.
-    let most = 0;
-    for (let i = 0, j = 0; i < list.length; i++) {
-      while (list[i].s - list[j].s > to - from + 2 * STRIDE) j++;
-      most = Math.max(most, i - j + 1);
-    }
+    const band = plantBand(list, from, to, height, parts[0].depth ? SUN : undefined);
+    const most = band.indices.length;
     const meshes = parts.map(({ geometry, material, depth }) => {
       const mesh = new T.InstancedMesh(own(geometry), material, most);
       mesh.instanceColor = new T.InstancedBufferAttribute(new Float32Array(most * 3), 3);
@@ -195,7 +190,7 @@ export function bush(lite: boolean) {
       root.add(mesh);
       return mesh;
     });
-    layers.push({ list, matrices, tints, from, to, meshes });
+    layers.push({ band, matrices, tints, meshes });
   }
 
   const grass = (kind: "spinifex" | "tussock") => (p: Plant, out: T.Color) => {
@@ -203,12 +198,12 @@ export function bush(lite: boolean) {
     out.copy(dry).lerp(green, p.tint);
   };
   if (lite) {
-    layer(all.spinifex, -14, 100, [{ geometry: widened(spinifexGeometry("far")), material: blade }], grass("spinifex"));
+    layer(all.spinifex, 0, 100, [{ geometry: widened(spinifexGeometry("far")), material: blade }], grass("spinifex"));
   } else {
     // A full tuft close by, a plain one beyond it.
-    layer(all.spinifex, -14, CLOSE, [{ geometry: widened(spinifexGeometry("near")), material: blade }], grass("spinifex"));
-    layer(all.spinifex, CLOSE, AHEAD.spinifex, [{ geometry: widened(spinifexGeometry("far")), material: blade }], grass("spinifex"));
-    layer(all.tussock, -14, AHEAD.tussock, [{ geometry: widened(tussockGeometry()), material: blade }], grass("tussock"));
+    layer(all.spinifex, 0, CLOSE, [{ geometry: widened(spinifexGeometry("near")), material: blade }], grass("spinifex"));
+    layer(all.spinifex, CLOSE, RANGE.spinifex, [{ geometry: widened(spinifexGeometry("far")), material: blade }], grass("spinifex"));
+    layer(all.tussock, 0, RANGE.tussock, [{ geometry: widened(tussockGeometry()), material: blade }], grass("tussock"));
   } // prettier-ignore
 
   const atlas = getFoliageAtlas(),
@@ -222,8 +217,8 @@ export function bush(lite: boolean) {
   const saltbush = foliage(1, 0.04, 0.01);
   layer(
     all.shrub,
-    -BEHIND,
-    lite ? 110 : AHEAD.shrub,
+    0,
+    lite ? 110 : RANGE.shrub,
     [{ geometry: shrubGeometry(atlasRect(ATLAS_CELLS.saltbush)), material: saltbush.material }],
     (p, out) => out.setRGB(0.2 + 0.1 * p.tint, 0.21 + 0.03 * p.tint, 0.1),
   );
@@ -245,46 +240,39 @@ export function bush(lite: boolean) {
     // crown. Keep its main limbs even on the cheap leaf-card model.
     const silhouette = { wood: tree.far.wood, leaves: tree.distant.leaves };
     if (lite) {
-      layer(all[kind], -BEHIND, 72, detail(tree.far, false), shade);
-      layer(all[kind], 72, 260, detail(silhouette, false), shade);
+      layer(all[kind], 0, 72, detail(tree.far, false), shade, tree.height * 1.6);
+      layer(all[kind], 72, 260, detail(silhouette, false), shade, tree.height * 1.6);
     } else {
       // Mulga is thousands of twigs. Its plainer mesh has plenty.
-      const near = kind === "mulga" ? -BEHIND : 58;
-      if (near > 0) layer(all[kind], -BEHIND, near, detail(tree.near, true), shade);
-      layer(all[kind], near, 150, detail(tree.far, true), shade);
-      layer(all[kind], 150, AHEAD[kind], detail(silhouette, false), shade);
+      const near = kind === "mulga" ? 0 : 58;
+      if (near > 0) layer(all[kind], 0, near, detail(tree.near, true), shade, tree.height * 1.6);
+      layer(all[kind], near, 150, detail(tree.far, true), shade, tree.height * 1.6);
+      layer(all[kind], 150, RANGE[kind], detail(silhouette, false), shade, tree.height * 1.6);
     }
   }
 
-  let last = NaN;
+  const changed = plantView();
   return {
     root,
     /** `time` drives the wind and nothing else. Pass 0 to hold it still. */
-    update(s: number, time: number) {
+    update(eye: T.Vector3, view: T.Frustum, time: number) {
       windUniforms.uWindTime.value = time;
-      if (Math.abs(s - last) < STRIDE) return;
-      last = s;
-      for (const { list, matrices, tints, from, to, meshes } of layers) {
-        const find = (at: number) => {
-          let lo = 0,
-            hi = list.length;
-          while (lo < hi) {
-            const mid = (lo + hi) >> 1;
-            if (list[mid].s < at) lo = mid + 1;
-            else hi = mid;
-          }
-          return lo;
-        };
-        const a = find(s + from),
-          count = Math.min(find(s + to) - a, meshes[0].instanceMatrix.count);
+      if (!changed(eye, view)) return;
+      for (const { band, matrices, tints, meshes } of layers) {
+        const count = band.select(eye, view);
         for (const mesh of meshes) {
           mesh.count = count;
           mesh.visible = count > 0;
+          if (!count) continue;
           for (const [attribute, source, width] of [
             [mesh.instanceMatrix, matrices, 16],
             [mesh.instanceColor!, tints, 3],
           ] as const) {
-            attribute.array.set(source.subarray(a * width, (a + count) * width));
+            const values = attribute.array;
+            for (let i = 0, dst = 0; i < count; i++) {
+              let src = band.indices[i] * width;
+              for (let j = 0; j < width; j++) values[dst++] = source[src++];
+            }
             attribute.clearUpdateRanges();
             attribute.addUpdateRange(0, count * width);
             attribute.needsUpdate = true;
