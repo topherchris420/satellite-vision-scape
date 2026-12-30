@@ -57,6 +57,14 @@ The files below live under `src/game/joyride/sound/`.
 
 The mixer has 64 input slots, reserving 12 for transients. Each occupied input keeps its direct arrival. Diffracted and reflected arrivals compete by level for the remaining budget of 72 paths, or 48 above 64 kHz. If direct arrivals alone exceed that budget they still play. Hundreds of potential paths do not imply hundreds of simultaneous convolutions. A fully quiet filter window can skip convolution while its read position continues to advance.
 
+Above 64 kHz, ongoing sources refresh their spectral filters in four groups. This spreads the cost of a head turn across four audio blocks. At 96 kHz the final group starts its crossfade 4 ms after the first. Propagation delay, interaural timing, camera cuts and new sources all update immediately. Real-time performance depends on the audio device and available CPU time.
+
+### Air absorption
+
+Distance also changes timbre. `air.ts` uses atmospheric absorption from ISO 9613-1 at an assumed 20°C and 96 kPa. Relative humidity is 25% in Dry and 85% in Rain. These values describe the two game presets. They are not measurements of Pine Gap. Over 100 m the model takes about 19.2 dB off an 8 kHz sound in Dry and 6.6 dB in Rain, before distance gain and occlusion. The loss at 1 kHz is about 0.5 dB in either preset.
+
+When the ear filters load, Joyride calculates a minimum-phase air response every four metres out to 208 m for each preset. Each arrival uses its own full path length, including every leg of a diffracted sound. The worklet interpolates the responses and folds the result into each ear filter when the pose changes. At 48 kHz the air response uses 32 taps and the combined filter retains the original 128 taps. Very deep spectral losses are approximate because the tails are finite. The browser fallback matches the half-power frequency with one low-pass filter.
+
 ## Rebuilding the assets
 
 The browser loads three files under `public/assets/joyride/`. They ship with the app. There is no external measurement service.
@@ -77,7 +85,7 @@ The packer resamples 44.1 kHz measurements to 48 kHz. It estimates sub-sample in
 
 ### Worklet interface
 
-The exported buffers are in linear memory. `inputs()`, `outputs()`, `controls()` and `filters()` return byte offsets. They store 32-bit floats. `voices()` returns 64, `fields()` returns 180 and `directions()` returns 711. Each input and each stereo output plane holds 128 samples. `init(taps, sampleRate)` sets the decoded filter length (a multiple of four up to 256) and sample rate. `mix(n, update)` renders 1–128 samples and consumes new pose data when `update` is set.
+The exported buffers are in linear memory. `inputs()`, `outputs()`, `controls()`, `filters()` and `atmosphere()` return byte offsets. They store 32-bit floats. `voices()` returns 64, `fields()` returns 180 and `directions()` returns 711. Each input and each stereo output plane holds 128 samples. `init(taps, sampleRate)` sets the decoded filter length (a multiple of four up to 256) and sample rate. After initialization, `airSize()` returns the length of the air table in floats, 106 × taps / 4. `mix(n, update)` renders 1–128 samples and consumes new pose data when `update` is set.
 
 Each input has five consecutive 36-float records in direct, road, structure, edge and cabin order. Filter references consist of four direction indices followed by four corresponding weights.
 
@@ -87,7 +95,7 @@ Each input has five consecutive 36-float records in direct, road, structure, edg
 | 1–2 | Centre delay in samples and its time derivative |
 | 3–7 | Left low-pass pole, left gain, right gain, head scale and cut/surface identifier |
 | 8–15 | Centre filter references, also used for measured delay |
-| 16–19 | Right pole, close-source flag, extra right-minus-left delay in samples and a reserved field |
+| 16–19 | Right pole, close-source flag, extra right-minus-left delay in samples and fractional air table row (0–52 wet, 53–105 dry) |
 | 20–27, 28–35 | Close-source filter references for left and right respectively |
 
 ## Browser checks

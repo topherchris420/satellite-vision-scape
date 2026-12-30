@@ -7,6 +7,7 @@ import { launch } from "../src/game/joyride/wreck";
 import { sphereImage } from "../src/game/joyride/sound/reflections";
 import { Screens } from "../src/game/joyride/sound/screens";
 import { bankWave } from "../src/game/joyride/sound/voices";
+import { airIndex, airCutoff } from "../src/game/joyride/sound/air";
 import {
   CAPACITY,
   decodeFilters,
@@ -31,7 +32,7 @@ const packed = await read("kemar.bin");
 const module = await WebAssembly.compile(await read("binaural.wasm"));
 
 function kernel(rate = 48000) {
-  const { filters, taps } = decodeFilters(packed, rate);
+  const { filters, taps, air } = decodeFilters(packed, rate);
   const k = new WebAssembly.Instance(module).exports as {
     memory: WebAssembly.Memory;
     init(taps: number, rate: number): void;
@@ -42,6 +43,8 @@ function kernel(rate = 48000) {
     directions(): number;
     voices(): number;
     filters(): number;
+    atmosphere(): number;
+    airSize(): number;
     mix(n: number, dirty: number): void;
   };
   k.init(taps, rate);
@@ -50,6 +53,8 @@ function kernel(rate = 48000) {
   expect(k.directions()).toBe(FILTER_COUNT);
   const floats = (ptr: number, n: number) => new Float32Array(k.memory.buffer, ptr, n);
   floats(k.filters(), filters.length).set(filters);
+  expect(k.airSize()).toBe(air.length);
+  floats(k.atmosphere(), air.length).set(air);
   const input = floats(k.inputs(), CAPACITY * 128),
     controls = floats(k.controls(), CAPACITY * PATHS * STRIDE);
   const left = floats(k.outputs(), 128),
@@ -65,6 +70,105 @@ function set(a: Float32Array, x: number, offset = 0, delay = 50, id = 1) {
 }
 
 describe("direct headphone rendering", () => {
+  for (const rate of [32000, 44100, 48000, 96000])
+    test("air absorption survives the ear convolution at " + rate + " Hz", () => {
+      const { input, controls, left, right, mix } = kernel(rate);
+      const bands = [500, 1000, 2000, 4000, 8000, 12000];
+      // Compute the spectrum of the actual worklet impulse, relative to
+      // the same measurement at zero travel distance. Independent targets
+      // in dB for 100 metres at 20°C and 96 kPa, from ISO 9613-1.
+      let serial = 0;
+      function spectrum(metres: number, dry: boolean) {
+        set(controls, 0, 0, 32, ++serial);
+        controls[19] = airIndex(metres, dry);
+        input[0] = 1;
+        const wave: number[] = [];
+        for (let i = 0; i < 3; i++) {
+          mix(128, i === 0 ? 1 : 0);
+          expect(power(left)).toBeCloseTo(power(right), 5);
+          wave.push(...left);
+          input[0] = 0;
+        }
+        return bands.map((f) => {
+          let re = 0,
+            im = 0;
+          for (let i = 0; i < wave.length; i++) {
+            const phase = (i * 2 * Math.PI * f) / rate;
+            re += wave[i] * Math.cos(phase);
+            im += wave[i] * Math.sin(phase);
+          }
+          return 20 * Math.log10(Math.hypot(re, im));
+        });
+      }
+      const reference = spectrum(0, false);
+      for (const [dry, losses] of [
+        [true, [0.25, 0.54, 1.67, 5.86, 19.19, 33.98]],
+        [false, [0.27, 0.52, 0.9, 2.08, 6.64, 14.06]],
+      ] as const)
+        for (const metres of [19.6, 67.2, 100]) {
+          const out = spectrum(metres, dry);
+          losses.forEach((db, j) => {
+            const observed = reference[j] - out[j];
+            expect(Math.abs(observed - (db * metres) / 100)).toBeLessThan(0.12);
+          });
+        }
+    });
+
+  test("the native fallback follows the weather and the reflected distance", () => {
+    const room = new Acoustics(),
+      source = new Motion(),
+      direct = new Ray(),
+      road = new Ray();
+    const camera = { position: new Vector3(0, 4, 0), quaternion: new Quaternion() };
+    source.move(new Vector3(0, 4, -100), 0);
+    for (const dry of [true, false]) {
+      const run = newRun("arcade", false, STOCK, dry);
+      room.begin(run, camera, 0, "Chase");
+      room.paths(source, { level: 1, radius: 45, bounce: true }, direct, road, new Ray());
+      expect(direct.air).toBeCloseTo(airIndex(100, dry), 6);
+      expect(road.air).toBeGreaterThan(direct.air);
+      expect(airCutoff(road.air)).toBeLessThan(airCutoff(direct.air));
+      expect(airCutoff(direct.air)).toBeCloseTo(dry ? 2778 : 5067, 0);
+      expect(direct.monoCutoff).toBe(airCutoff(direct.air));
+    }
+  });
+
+  test("all high-rate inputs finish a spectral update, and a cut replaces them together", () => {
+    const live = kernel(96000),
+      reference = kernel(96000);
+    // Exercise all four schedule positions, including the last inlet.
+    for (let slot = 60; slot < 64; slot++) {
+      const at = slot * STRIDE * PATHS;
+      for (const k of [live, reference]) {
+        set(k.controls, 0, at, 32, slot + 1);
+        for (let i = 0; i < 128; i++)
+          k.input[128 * slot + i] = 0.1 * Math.sin((i * 2 * Math.PI) / (slot - 47));
+      }
+      reference.controls[at + 19] = airIndex(100, true);
+    }
+    function advance(blocks: number) {
+      for (let b = 0; b < blocks; b++) {
+        live.mix(128, b === 0 ? 1 : 0);
+        reference.mix(128, b === 0 ? 1 : 0);
+      }
+      return power(live.left.map((sample, i) => sample - reference.left[i]));
+    }
+    expect(advance(8)).toBeGreaterThan(0.5);
+    live.controls.set(reference.controls);
+    expect(advance(5)).toBeLessThan(1e-10);
+
+    // A camera cut can expose the first wave from any of the four.
+    for (let slot = 60; slot < 64; slot++) reference.controls[slot * STRIDE * PATHS + 19] = 0;
+    expect(advance(5)).toBeGreaterThan(0.5);
+    for (let slot = 60; slot < 64; slot++) {
+      const at = slot * STRIDE * PATHS;
+      live.controls[at + 7]++;
+      live.controls[at + 19] = 0;
+    }
+    advance(1);
+    expect(advance(1)).toBeLessThan(1e-10);
+  });
+
   test("a close pinna sees a different angle, with continuous timing at the measurement radius", () => {
     const { input, controls, left, right, mix } = kernel();
     const source = new Ray();

@@ -11,9 +11,11 @@
 #define TAPS 256
 #define DIRS 711 // 710 measurements plus the estimated lower pole
 #define FIELDS 36
+#define AIR_ROWS 106 // two humidity presets, 0 to 208 metres in 4 m steps
 
 // One mono history feeds direct, road, structure, edge and cabin arrivals.
 static float ir[DIRS * (1 + 2 * TAPS)];
+static float air[AIR_ROWS * (TAPS/4)];
 static float in[VOICES][BLOCK], out[2][BLOCK];
 static float ctl[PATHS*VOICES][FIELDS];
 static float history[VOICES][RING];
@@ -21,7 +23,7 @@ static unsigned cursor, age[VOICES], source[VOICES];
 static int length;
 static float rate;
 typedef struct {
-    float low, pole, shape[8];
+    float low, pole, atmosphere, shape[8];
     int silence;
     float samples[TAPS+BLOCK], kernel[TAPS], previous[TAPS], blend;
 } Ear;
@@ -35,7 +37,7 @@ typedef struct {
     float itd, offset, gain[2], slope, correction;
     int prediction;
     unsigned stamp;
-    int remaining, fade;
+    int remaining, fade, pending;
     float last, goal;
     Ear ear[2];
 } Ray;
@@ -44,6 +46,8 @@ static Ray rays[PATHS*VOICES];
 API(inputs) float *inputs(void) { return &in[0][0]; }
 API(outputs) float *outputs(void) { return &out[0][0]; }
 API(filters) float *filters(void) { return ir; }
+API(atmosphere) float *atmosphere(void) { return air; }
+API(airSize) int airSize(void) { return AIR_ROWS*(length/4); }
 API(controls) float *controls(void) { return &ctl[0][0]; }
 API(fields) int fields(void) { return PATHS*FIELDS; }
 API(voices) int voices(void) { return VOICES; }
@@ -97,12 +101,12 @@ static inline void interpolate(float *dest, const float **bank, const float *wei
 // Compute sixteen consecutive output samples together. No startup latency
 // for an FFT block. Padding at the end is only read for partial quanta.
 // During a filter transition, use each input vector for both convolutions.
-static inline void convolve(float *y, const float *x, const float *h, int n, const float *from, float *was) {
+static inline void convolve(float *y, const float *x, const float *h, int n, int taps, const float *from, float *was) {
     for(int i=0;i<n;i+=16) {
         v128_t a=wasm_f32x4_splat(0), b=a, c=a, d=a;
         v128_t e=a, f=a, g=a, l=a;
         const float *p = x+i;
-        for(int j=0;j<length;j++,p--) {
+        for(int j=0;j<taps;j++,p--) {
             v128_t k=wasm_f32x4_splat(h[j]);
             a=wasm_f32x4_add(a,wasm_f32x4_mul(k,wasm_v128_load(p)));
             b=wasm_f32x4_add(b,wasm_f32x4_mul(k,wasm_v128_load(p+4)));
@@ -127,6 +131,24 @@ static inline void convolve(float *y, const float *x, const float *h, int n, con
         wasm_v128_store(y+i+8,c);
         wasm_v128_store(y+i+12,d);
     }
+}
+
+// Fold the atmospheric response into the time-aligned ear filter on a
+// pose change. This keeps one FIR per ear and the same latency, even for
+// long diffracted paths. The ear bank already tapers over its final quarter.
+static inline void absorb(float *kernel, float row) {
+    if(!(row>0 && row<=AIR_ROWS-1)) return;
+    int low=(int)row, high=low+(low+1<AIR_ROWS), taps=length/4;
+    float mix=row-low;
+    float h[TAPS/4], padded[TAPS+TAPS/4];
+    for(int j=0;j<taps;j++) {
+        float a=air[taps*low+j];
+        h[j]=a+(air[taps*high+j]-a)*mix;
+        padded[j]=0;
+    }
+    for(int j=0;j<length;j++) padded[taps+j]=kernel[j];
+    for(int j=length;j%16;j++) padded[taps+j]=0;
+    convolve(kernel,padded+taps,h,length,taps,0,0);
 }
 
 // The next n samples as a fraction of a transition still in progress.
@@ -212,6 +234,13 @@ static void render(int slot, int voice, int n, int update) {
     }
     float offset=end ? r->offset : r->offset+(r->goal-r->offset)*portion(&r->remaining,n);
     double centre=jump ? p[1] : r->delay;
+    // At high rates the long filters and short quanta can make one pose
+    // update disproportionately costly. Stagger only the spectral refresh.
+    // Propagation, ear timing, first arrivals and cuts stay immediate.
+    if(update || start) r->pending=1;
+    int refresh=r->pending && !end &&
+        (rate<=64000 || jump || ((slot ^ (cursor>>7)) & 3)==0);
+    if(refresh) r->pending=0;
     float step=1.f/n;
     for(int e=0;e<2;e++) {
         Ear *ear=&r->ear[e];
@@ -219,7 +248,9 @@ static void render(int slot, int voice, int n, int update) {
         if(!start) targetPole=ear->pole+(targetPole-ear->pole)*morph;
         const float *shape=p+(p[17] ? 20+8*e : 8);
         int changed=start;
-        if(update || start) {
+        if(refresh) {
+            if(ear->atmosphere!=p[19]) changed=1;
+            ear->atmosphere=p[19];
             for(int k=0;k<8;k++) {
                 if (ear->shape[k]!=shape[k]) changed=1;
                 ear->shape[k]=shape[k];
@@ -286,14 +317,15 @@ static void render(int slot, int voice, int n, int update) {
                 }
             }
             interpolate(ear->kernel,bank,shape+4,e);
+            absorb(ear->kernel,ear->atmosphere);
             ear->blend=start ? 1.f : 0.f;
         }
         float before=start ? (age[voice] ? 0 : gain) : r->gain[e];
         float from=ear->blend;
         ear->blend=morph==1.f?1.f:from+(1.f-from)*morph;
         if(!empty) {
-            if(from<1.f) convolve(now,stream,ear->kernel,n,ear->previous,was);
-            else convolve(now,stream,ear->kernel,n,0,0);
+            if(from<1.f) convolve(now,stream,ear->kernel,n,length,ear->previous,was);
+            else convolve(now,stream,ear->kernel,n,length,0,0);
             for(int i=0;i<n;i++) {
                 float mix=(i+1)*step;
                 float weight=from+(ear->blend-from)*mix;

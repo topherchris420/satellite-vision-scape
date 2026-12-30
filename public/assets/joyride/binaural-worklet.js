@@ -1,19 +1,21 @@
 // One mono input per source, with independent direct, exterior, edge and cabin HRIRs.
 // No promises, fetch, console or per-quantum allocation on the normal 128-frame path.
 class JoyrideEars extends AudioWorkletProcessor {
-  constructor({ processorOptions: { module, filters, taps, voices, fields } }) {
+  constructor({ processorOptions: { module, filters, air, taps, voices, fields } }) {
     super();
     this.kernel = new WebAssembly.Instance(module).exports;
+    this.kernel.init(taps, sampleRate);
     if (
       this.kernel.fields() !== fields ||
       this.kernel.voices() !== voices ||
+      this.kernel.airSize() !== air.length ||
       this.kernel.directions() * (2 * taps + 1) !== filters.length
     )
       throw new Error("Incompatible Joyride spatial kernel");
     const { memory, inputs, outputs, controls } = this.kernel;
     const floats = (ptr, size) => new Float32Array(memory.buffer, ptr, size);
-    this.kernel.init(taps, sampleRate);
     floats(this.kernel.filters(), filters.length).set(filters);
+    floats(this.kernel.atmosphere(), air.length).set(air);
     this.fields = fields;
     this.sources = Array.from({ length: voices }, (_, i) => floats(inputs() + 512 * i, 128));
     this.output = [floats(outputs(), 128), floats(outputs() + 512, 128)];

@@ -1,4 +1,5 @@
 import type { Vec } from "../model";
+import { airFilters } from "./air";
 
 /** MIT KEMAR normal pinna. Rows run from -40° to zenith, in 10° steps. */
 const ROWS = [56, 60, 72, 72, 72, 72, 72, 60, 56, 45, 36, 24, 12, 1];
@@ -16,7 +17,7 @@ export const BANK_BYTES = 4 + DIRECTIONS * (2 * TAPS + 1) * 2;
 export const CAPACITY = 64;
 /** Direct, road, structure, diffracted and cabin paths share one emission history. */
 export const PATHS = 5;
-/** 8 propagation values, 8 centre weights, 4 near-field controls and
+/** 8 propagation values, 8 centre weights, 3 ear controls, 1 air index and
  * two independent sets of 8 filter indices/weights for close sources. */
 export const STRIDE = 36;
 
@@ -132,7 +133,7 @@ export function decodeFilters(data: ArrayBuffer, rate: number) {
     const gain = Math.min(1.6, Math.sqrt(power / (ROWS[0] * Math.max(meanPower, 1e-12))));
     for (let k = 0; k < taps; k++) filters[pole + k] *= gain;
   }
-  return { filters, taps };
+  return { filters, taps, air: airFilters(rate, taps / 4) };
 }
 
 const assets = "/assets/joyride/";
@@ -148,13 +149,13 @@ export async function measuredNode(
     return res.arrayBuffer();
   }
   const [module, bank] = await Promise.all([
-    load("binaural.wasm?paths=" + PATHS + "&filters=" + FILTER_COUNT + "&timing=2").then((data) =>
+    load("binaural.wasm?paths=" + PATHS + "&filters=" + FILTER_COUNT + "&air=1").then((data) =>
       WebAssembly.compile(data),
     ),
     (personal ? Promise.resolve(personal) : load("kemar.bin")).then((data) =>
       decodeFilters(data, ctx.sampleRate),
     ),
-    ctx.audioWorklet.addModule(assets + "binaural-worklet.js?filters=" + FILTER_COUNT),
+    ctx.audioWorklet.addModule(assets + "binaural-worklet.js?filters=" + FILTER_COUNT + "&air=1"),
   ]);
   if (signal.aborted || ctx.state === "closed") return null;
   return new AudioWorkletNode(ctx, "joyride-ears", {

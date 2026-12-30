@@ -4,6 +4,7 @@ import { STOCK } from "../src/game/joyride/garage";
 import { newRun } from "../src/game/joyride/simulation";
 import { Acoustics, Motion, Ray, SOUND_SPEED } from "../src/game/joyride/sound/acoustics";
 import { EdgePath } from "../src/game/joyride/sound/diffraction";
+import { airIndex } from "../src/game/joyride/sound/air";
 import { launch } from "../src/game/joyride/wreck";
 
 const obstacle = () => ({
@@ -114,6 +115,8 @@ describe("binaural diffraction around vehicles and containers", () => {
     expect(edge.gain).toBeLessThan(direct.gain);
     const total = 2 * Math.hypot(6 - body.half.z, 0.3) + 2 * body.half.z;
     expect(edge.delay * SOUND_SPEED).toBeCloseTo(total, 7);
+    expect(edge.air).toBeCloseTo(airIndex(total, false), 7);
+    expect(edge.distance).toBeLessThan(total / 2);
     expect(edge.delay).toBeGreaterThan(direct.delay);
     camera.quaternion.setFromAxisAngle(new Vector3(0, 1, 0), Math.PI);
     hear();

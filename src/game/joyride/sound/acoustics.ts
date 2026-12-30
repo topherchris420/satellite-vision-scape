@@ -4,6 +4,7 @@ import { GATES, STREET } from "../course";
 import { FACILITY } from "../facility";
 import { Screens, type Chassis, type SoundScene } from "./screens";
 import { weights } from "./hrtf";
+import { airIndex, airCutoff } from "./air";
 import type { EarProfile } from "./profile";
 import { sphereImage } from "./reflections";
 import { EdgePath } from "./diffraction";
@@ -84,6 +85,7 @@ export class Ray {
   cutoff = 0;
   gain = 0;
   distance = 0;
+  air = 0;
   surface = 0;
   private left = 1;
   private right = 1;
@@ -127,7 +129,8 @@ export class Ray {
     return this.gain * (this.left + this.right) * 0.5;
   }
   get monoCutoff() {
-    return Math.sqrt(Math.min(this.cutoff, this.leftHz) * Math.min(this.cutoff, this.rightHz));
+    const limit = Math.min(airCutoff(this.air), this.cutoff);
+    return Math.sqrt(Math.min(limit, this.leftHz) * Math.min(limit, this.rightHz));
   }
 
   /** Write a path to the worklet. Near-field level correction uses the actual
@@ -154,6 +157,7 @@ export class Ray {
     const close = this.distance < range;
     out[at + 17] = +close;
     out[at + 18] = 0;
+    out[at + 19] = this.air;
     if (close) {
       const d = Math.max(0.22, this.distance),
         r = (profile?.ear ?? HEAD_RADIUS) * head;
@@ -186,6 +190,7 @@ export class Acoustics {
   private rib = false;
   private cabin = false;
   private wet = 0;
+  private dry = false;
   cut = 0;
   private view = "";
 
@@ -210,6 +215,7 @@ export class Acoustics {
       !!chassis &&
       this.car.begin(chassis, camera.position, this.listener.velocity, this.left, this.right);
     this.wet = state.water;
+    this.dry = !!state.takedown?.dry;
     this.screens.begin(state, camera.position, scale, chassis);
     // Reflect the closest loud arrivals from the same shells seen on screen.
     this.shell = -1;
@@ -287,7 +293,8 @@ export class Acoustics {
     to.delay = clamp(seconds, 0.0005, 0.6);
     const range = distance / send.radius;
     to.gain = (send.level * attenuation) / Math.sqrt(1 + range * range);
-    to.cutoff = Math.min(cutoff, 20500 / (1 + distance * 0.011));
+    to.cutoff = cutoff;
+    to.air = airIndex(distance, this.dry);
     to.clearFilters();
     if (interior) interior.transmit(to, !!send.own);
     else if (this.cabin) this.car.transmit(to, p, seconds, !!send.own);

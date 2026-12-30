@@ -16,24 +16,27 @@ try {
   const results = await page.evaluate(async () => {
     const { measuredNode, weights, CAPACITY, STRIDE, PATHS } =
       await import("/src/game/joyride/sound/hrtf.ts");
+    const { airIndex } = await import("/src/game/joyride/sound/air.ts");
     const results = [];
     for (const rate of [44100, 48000, 96000]) {
-      const ctx = new OfflineAudioContext(2, 6144, rate);
+      const ctx = new OfflineAudioContext(2, 10240, rate);
       const node = await measuredNode(ctx, new AbortController().signal);
       if (!node) throw Error("AudioWorklet unavailable. Use localhost or HTTPS.");
       const packet = new Float32Array(CAPACITY * PATHS * STRIDE);
-      // Left, right and directly below, through three distinct inlets.
-      for (const side of [0, 1, 2]) {
-        const input = ctx.createBuffer(1, 6144, rate);
+      // Left and right, then directly below with zero, dry and humid
+      // air loss. Keep delay and gain fixed to isolate each filter.
+      for (const side of [0, 1, 2, 3, 4]) {
+        const input = ctx.createBuffer(1, ctx.length, rate);
         input.getChannelData(0)[side * 2048] = 1;
         const feed = ctx.createBufferSource();
         feed.buffer = input;
-        const slot = [0, CAPACITY - 1, 1][side];
+        const slot = [0, CAPACITY - 1, 1, 2, 3][side];
         feed.connect(node, 0, slot);
         feed.start();
         const at = slot * PATHS * STRIDE;
         packet.set([slot + 1, 96, 0, 0, 1, 1, 1, 0], at);
-        weights(packet, at + 8, { x: [-1, 1, 0][side], y: side === 2 ? -1 : 0, z: 0 });
+        weights(packet, at + 8, { x: [-1, 1][side] ?? 0, y: side >= 2 ? -1 : 0, z: 0 });
+        if (side > 2) packet[at + 19] = airIndex(100, side === 3);
       }
       node.connect(ctx.destination);
       await new Promise((resolve, reject) => {
@@ -48,9 +51,20 @@ try {
       const out = await ctx.startRendering();
       const ears = [0, 1].map((ear) => {
         const samples = out.getChannelData(ear);
-        return [0, 1, 2].map((i) => {
+        return [0, 1, 2, 3, 4].map((i) => {
           const a = samples.subarray(i * 2048, (i + 1) * 2048);
-          return { peak: a.indexOf(Math.max(...a)), energy: a.reduce((s, v) => s + v * v, 0) };
+          let re = 0,
+            im = 0;
+          for (let j = 0; j < a.length; j++) {
+            const phase = (j * 2 * Math.PI * 8000) / rate;
+            re += a[j] * Math.cos(phase);
+            im += a[j] * Math.sin(phase);
+          }
+          return {
+            peak: a.indexOf(Math.max(...a)),
+            energy: a.reduce((s, v) => s + v * v, 0),
+            high: 20 * Math.log10(Math.hypot(re, im)),
+          };
         });
       });
       results.push({ rate, ears });
@@ -66,7 +80,11 @@ try {
     assert.deepEqual(l[0], r[1]);
     assert.deepEqual(l[1], r[0]);
     assert(l[2].energy > 0.1);
-    assert.deepEqual(l[2], r[2]);
+    assert.deepEqual(l.slice(2), r.slice(2));
+    const dry = l[2].high - l[3].high;
+    const humid = l[2].high - l[4].high;
+    assert(Math.abs(dry - 19.19) < 0.12 && Math.abs(humid - 6.64) < 0.12);
+    console.log(rate + " Hz, 100 m air loss at 8 kHz", { dry, humid });
     console.log(
       rate +
         " Hz. Near peak at " +
