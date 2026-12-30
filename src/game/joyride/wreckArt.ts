@@ -1,6 +1,6 @@
 import * as T from "three";
 import { mulberry32 } from "@/lib/freeroam/rng";
-import { heading, path } from "./course";
+import { heading, path, railSide } from "./course";
 import { DEBRIS_STEP, tumble, type Lump, type Stuff } from "./debris";
 import type { FleetArt, Hub } from "./fleetArt";
 import { block, coat, loft, turned, Workshop, type V } from "./shapes";
@@ -248,7 +248,7 @@ export function wreckArt(
         spray(i.kind === "landing" ? 0 : i.x, i.z * 0.8, i.force * 0.7);
     }
     if (state.scraping && due("scrape", now, lite ? 0.06 : 0.02))
-      spray(Math.sign(car.x), wide(), -0.14);
+      spray(railSide(car), wide(), -0.14);
   }
 
   function clear() {

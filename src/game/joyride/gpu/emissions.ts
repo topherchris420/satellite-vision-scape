@@ -1,5 +1,5 @@
 import { Vector3, type Object3D } from "three";
-import { path } from "../course";
+import { path, railSide } from "../course";
 import type { JoyrideState, Vec } from "../model";
 import { conditions } from "../presentation";
 
@@ -160,7 +160,7 @@ export class Emissions {
       this.nextSpray = t + 1 / 90;
       if (r.scraping && r.car.speed > 9) {
         impulse.copy(drift).multiplyScalar(0.35);
-        this.burst(at(Math.sign(r.car.x) * 1.1, 0.42, 0.7), impulse, STEEL, 0.39, frames * 16);
+        this.burst(at(railSide(r.car) * 1.1, 0.42, 0.7), impulse, STEEL, 0.39, frames * 16);
       }
       if (!game?.crash && !r.airtime && r.car.speed > 16) {
         const wet = clamp(

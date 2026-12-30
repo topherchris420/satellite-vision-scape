@@ -1,10 +1,10 @@
 import { Vector3 } from "three";
 import {
   clearanceSpeed,
-  corridor,
   heading,
   LENGTH,
   path,
+  railSide,
   RAMPS,
   rightEdge,
   SECTORS,
@@ -263,8 +263,7 @@ export function prompt(r: JoyrideState, slow = false): Message {
     speed > GRIND_SPEED &&
     r.elapsed > game.shield
   ) {
-    const [left, right] = corridor(s, x);
-    const leaving = word(x - left < right - x ? 1 : -1);
+    const leaving = word(-railSide(r.car));
     return ["STEER " + leaving, game.railTime > GRIND_GRACE ? pink : amber, "Rail damage"];
   }
   const won = game?.log.at(-1);

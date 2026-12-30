@@ -1,6 +1,6 @@
 import { Vector3, type Object3D, type PerspectiveCamera } from "three";
 import { WHEEL } from "../vehicles/mustang/body";
-import { heading, path } from "./course";
+import { heading, path, railSide } from "./course";
 import { drivetrain } from "./drivetrain";
 import { COUPE_TIPS, type Outlet } from "./exhaust";
 import type { JoyrideState, Vec } from "./model";
@@ -199,12 +199,14 @@ export class Uproar {
         pace,
       });
     }
-    if (r.scraping || r.damage > 0.55)
-      stage.loop("scrape", contact(body, Math.sign(car.x) * 0.94, 0.44, 1.3), motor, this.hiss, {
+    if (r.scraping || r.damage > 0.55) {
+      const side = railSide(car);
+      stage.loop("scrape", contact(body, side * 0.94, 0.44, 1.3), motor, this.hiss, {
         gain: r.scraping ? 0.29 : 0.04,
         cutoff: r.scraping ? 2400 : 6100,
         pace,
       });
+    }
   }
 
   private challenger(r: JoyrideState, pace: number, dt: number) {
