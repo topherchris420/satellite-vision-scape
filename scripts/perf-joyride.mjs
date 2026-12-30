@@ -6,12 +6,25 @@ import { strict as assert } from "node:assert";
 
 const base = process.argv[2] ?? "http://127.0.0.1:3000";
 const software = process.env.SOFTWARE === "1";
+const gpu = process.env.WEBGPU === "1";
+const spatial = process.env.BINAURAL === "1";
+const event = process.env.EVENT ?? "takedown";
+const events = { takedown: "Takedown", rush: "Dome Rush", duel: "Duel", pursuit: "Pursuit" };
+assert(Object.hasOwn(events, event), "EVENT must be takedown, rush, duel or pursuit");
 // In headless Linux the default compositor can stall when it presents
 // SwiftShader's first frame. Use the offscreen Vulkan path for this test.
 const softwareArgs =
   process.platform === "linux"
     ? [
-        "--use-angle=vulkan",
+        ...(process.env.ANGLE === "gl-egl"
+          ? [
+              "--use-angle=gl-egl",
+              "--use-gl=angle",
+              "--disable-accelerated-2d-canvas",
+              "--disable-gpu-rasterization",
+              "--disable-gpu-driver-bug-workarounds",
+            ]
+          : ["--use-angle=vulkan"]),
         "--enable-features=Vulkan",
         "--disable-vulkan-surface",
         "--use-vulkan=swiftshader",
@@ -22,12 +35,13 @@ const softwareArgs =
 const browser = await chromium.launch({
   executablePath: process.env.CHROMIUM || undefined,
   headless: software,
-  args: software ? softwareArgs : [],
+  args: software ? [...softwareArgs, ...(gpu ? ["--enable-unsafe-webgpu"] : [])] : [],
 });
+const ceiling = software ? 420000 : 180000;
 const deadline = setTimeout(() => {
-  console.error("Joyride did not complete its four views in three minutes.");
+  console.error(`Joyride did not complete its four views in ${ceiling / 60000} minutes.`);
   void browser.close();
-}, 180000);
+}, ceiling);
 try {
   const page = await browser.newPage({
     viewport: { width: 1280, height: 720 },
@@ -39,10 +53,18 @@ try {
     if (msg.type() === "error") errors.push(msg.text());
   });
   await page.goto(new URL("/joyride", base).href);
-  const start = page.getByRole("button", { name: /Start (takedown|pursuit)/i });
+  if (event !== "takedown") await page.getByText(events[event], { exact: true }).first().click();
+  const start = page.getByRole("button", { name: new RegExp("^Start " + events[event], "i") });
   await start.waitFor({ timeout: 120000 });
+  await page.keyboard.press("f");
+  await start.click();
+  await page.waitForFunction(() => document.querySelector("output")?.value.includes("km/h"), null, {
+    timeout: software ? 200000 : 90000,
+  });
+  // Inspect the existing context only after the renderer has chosen its own
+  // alpha/depth format. An earlier getContext call breaks packed WebGPU depth.
   const renderer = await page
-    .locator("canvas")
+    .locator("canvas.joy-surface")
     .first()
     .evaluate((canvas) => {
       const gl = canvas.getContext("webgl2");
@@ -54,12 +76,11 @@ try {
     JSON.stringify({
       version,
       renderer,
+      event,
       scenario: "scripted Joyride opening",
       viewport: "1280x720",
     }),
   );
-  await page.keyboard.press("f");
-  await start.click();
   for (const view of ["Chase", "Hood", "Cockpit", "Wide"]) {
     if (view !== "Chase") {
       await page.keyboard.press("r");
@@ -75,6 +96,8 @@ try {
     await page.keyboard.press("Escape");
     const report = await page.locator(".joy-fps").innerText({ timeout: 20000 });
     assert.match(report, /FPS average/);
+    if (gpu) assert.match(report, /WebGPU \+ WebGL 2/);
+    if (spatial) assert.match(report, /KEMAR · [1-9]\d* sources/);
     console.log(JSON.stringify({ view, report }));
   }
   assert.deepEqual(errors, []);
