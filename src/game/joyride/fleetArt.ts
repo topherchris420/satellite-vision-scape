@@ -59,14 +59,15 @@ if(hub.z>.5){
 } else if(iState.x>.001) transformed=crumpled(position);
 `;
 
-export function fleetMaterial(lite: boolean): T.MeshStandardMaterial {
+export function fleetMaterial(lite: boolean): T.Material {
   const m = lite
-    ? new T.MeshStandardMaterial({ vertexColors: true })
+    ? new T.MeshLambertMaterial({ vertexColors: true })
     : new T.MeshPhysicalMaterial({
         vertexColors: true,
         clearcoat: 1,
         clearcoatRoughness: 0.05,
       });
+  if (lite) m.defines = { ...m.defines, PLAIN: 1 };
   m.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader
       .replace("#include <common>", `#include <common>\n${CRUMPLE_GLSL}`)
@@ -99,12 +100,18 @@ export function fleetMaterial(lite: boolean): T.MeshStandardMaterial {
         `#include <color_fragment>
         float fKind=floor(vSurface.z+.5), fCoat=(fKind==1.||fKind>1.5&&fKind<4.5)?1.:0.;
         vec2 fAt=vRestAt.zy+vRestAt.x*vec2(.83,.57);
+        #ifdef PLAIN
+          float fWorn=vState.x*.4, fFilm=(1.-smoothstep(.2,.8,vRestAt.y))*.34;
+        #else
         float fWorn=vState.x*smoothstep(.42,.72,gnoise(fAt*4.3)*.7+gnoise(fAt*17.)*.3);
         // Road film low on the doors, and bare metal where the paint has gone.
         float fFilm=(1.-smoothstep(.2,.85,vRestAt.y+.2*gnoise(fAt*6.)))*.42;
+        #endif
         diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.10,.056,.036),fFilm);
         if(fKind==1.) diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.13,.125,.12),fWorn*.85);
+        #ifndef PLAIN
         if(fKind==4.) diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.20,.22,.23),smoothstep(.1,.4,vState.x)*gnoise(fAt*31.));
+        #endif
         diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.009,.008,.008),vBurn*.94);
         fCoat*=(1.-fWorn)*(1.-vBurn)*(1.-.8*fFilm);`,
       )
@@ -163,7 +170,7 @@ type Kind = CivilianKind | "cruiser";
 /** `cruiser` is the police car's own shape, made of the same stuff, for when it stops being police. */
 export function fleetArt(
   art: RaceArt,
-  material: T.MeshStandardMaterial,
+  material: T.Material,
   cruiser: T.BufferGeometry,
   flares: Flares,
   lite: boolean,
@@ -301,6 +308,8 @@ export function crushable(
   root: T.Object3D,
   wheels: { root: T.Object3D; radius: number; z: number }[],
   mapped: number,
+  /** Metres to round every corner to. What falls flat is dropped, which leaves far less to draw. */
+  coarse = 0,
 ): T.BufferGeometry {
   root.updateWorldMatrix(true, true);
   const inverse = root.matrixWorld.clone().invert();
@@ -313,13 +322,18 @@ export function crushable(
     n = new T.Matrix3(),
     v = new T.Vector3(),
     c = new T.Color();
+  /** Into the car's own space and onto the grid. Two corners with one name are one corner. */
+  const rounded = (p: T.Vector3) => {
+    p.applyMatrix4(m);
+    if (coarse) p.divideScalar(coarse).round().multiplyScalar(coarse);
+    return `${p.x} ${p.y} ${p.z}`;
+  };
   root.traverseVisible((mesh) => {
     if (!(mesh instanceof T.Mesh) || Array.isArray(mesh.material)) return;
     const material = mesh.material as T.MeshStandardMaterial;
     if (!material.visible || !material.color) return;
-    // Handles, bolts and badges are not missed on a car in that state.
     if (!mesh.geometry.boundingSphere) mesh.geometry.computeBoundingSphere();
-    if (mesh.geometry.boundingSphere!.radius < 0.11) return;
+    if (mesh.geometry.boundingSphere!.radius < (coarse ? 0.2 : 0.11)) return;
     c.copy(material.color);
     if (material.transparent) {
       if (material.opacity < 0.2 || material.blending === T.AdditiveBlending) return;
@@ -336,9 +350,18 @@ export function crushable(
     const g: T.BufferGeometry = mesh.geometry;
     const [at, face] = [g.getAttribute("position"), g.getAttribute("normal")];
     const count = g.index?.count ?? at.count;
+    const corner = (i: number) => (g.index ? g.index.getX(i) : i);
     for (let i = 0; i < count; i++) {
-      const k = g.index ? g.index.getX(i) : i;
-      position.push(...v.fromBufferAttribute(at, k).applyMatrix4(m).toArray());
+      if (coarse && i % 3 === 0) {
+        const [a, b, c] = [0, 1, 2].map((j) => rounded(v.fromBufferAttribute(at, corner(i + j))));
+        if (a === b || b === c || c === a) {
+          i += 2;
+          continue;
+        }
+      }
+      const k = corner(i);
+      rounded(v.fromBufferAttribute(at, k));
+      position.push(v.x, v.y, v.z);
       normal.push(...v.fromBufferAttribute(face, k).applyMatrix3(n).normalize().toArray());
       color.push(c.r, c.g, c.b);
       surface.push(rough, material.metalness ?? 0, kind);

@@ -237,6 +237,7 @@ function police(art: RaceArt, lib: VehicleMaterialLibrary, lite: boolean) {
       z: mount.position.z,
     })),
     0x8d8a80,
+    lite ? 0.09 : 0,
   );
   for (const wheel of source.wheels) wheel.mount.removeFromParent();
   if (lite) compactRig(art, source.root, 0xbaa995);
@@ -361,7 +362,7 @@ export async function createActors(
     );
     const air = art.keep(airArt(art, ground, lite));
     const skin = art.keep(fleetMaterial(lite));
-    player.teach?.(skin);
+    if (skin instanceof THREE.MeshStandardMaterial) player.teach?.(skin);
     const flares = art.keep(createFlares(lite ? 40 : 96));
     art.root.add(flares.mesh);
     const fleet = fleetArt(art, skin, chase.shell, flares, lite);

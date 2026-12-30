@@ -32,8 +32,8 @@ const BEHIND = 40;
 /** How far the car moves before the stretch is taken again. */
 const STRIDE = 14;
 const AHEAD: Record<Kind, number> = {
-  spinifex: 210,
-  tussock: 90,
+  spinifex: 165,
+  tussock: 48,
   shrub: 170,
   mulga: 380,
   desertOak: 420,
@@ -41,7 +41,7 @@ const AHEAD: Record<Kind, number> = {
   redGum: 420,
   gardenGum: 420,
 };
-const CLOSE = 46;
+const CLOSE = 22;
 
 /** The reconstruction widens each blade in its own shader. Here the width is built in. */
 function widened(g: T.BufferGeometry) {
@@ -51,6 +51,27 @@ function widened(g: T.BufferGeometry) {
     at.setXYZ(i, at.getX(i) + side.getX(i), at.getY(i) + side.getY(i), at.getZ(i) + side.getZ(i));
   g.deleteAttribute("aSide");
   return g;
+}
+
+/** The same leaves without wind or light through them, for machines that draw in software. */
+function plainLeaves(map: T.Texture, mean: T.Vector3) {
+  const m = new T.MeshLambertMaterial({
+    map,
+    alphaTest: 0.5,
+    side: T.DoubleSide,
+    vertexColors: true,
+  });
+  m.onBeforeCompile = (shader) => {
+    shader.uniforms.uLeafMean = { value: mean };
+    shader.fragmentShader = shader.fragmentShader
+      .replace("#include <common>", "#include <common>\nuniform vec3 uLeafMean;")
+      .replace(
+        "#include <color_fragment>",
+        "#include <color_fragment>\ndiffuseColor.rgb/=max(uLeafMean,vec3(.02));",
+      );
+  };
+  m.customProgramCacheKey = () => "joyride-plain-leaves";
+  return m;
 }
 
 /** Slow swells of the country: where the groves are, and where the ground lies bare. */
@@ -82,12 +103,12 @@ export function plantings(lite: boolean): Record<Kind, Plant[]> {
       put(p);
     }
   }; // prettier-ignore
-  scatter(lite ? 5000 : 21000, 1.9, 80, 1.7, (p) => {
+  scatter(lite ? 3600 : 21000, 1.9, 80, 1.7, (p) => {
     if (rand() < 0.25 + swell(p[0], p[1], 34, 0.4)) add("spinifex", p, 0.42 + 0.75 * rand());
   });
   if (!lite) scatter(5200, 1.3, 20, 1.4, (p) => add("tussock", p, 0.3 + 0.35 * rand()));
   scatter(lite ? 300 : 900, 3, 60, 1.2, (p) => add("shrub", p, 0.6 + 0.7 * rand()));
-  scatter(lite ? 380 : 760, 6.5, 130, 1.05, (p) => {
+  scatter(lite ? 280 : 760, 6.5, 130, 1.05, (p) => {
     const grove = swell(p[0], p[1], 47, 2.1);
     if (grove > 0.55 && rand() < grove) add("mulga", p, 0.75 + 0.5 * rand());
   });
@@ -182,7 +203,7 @@ export function bush(lite: boolean) {
     out.copy(dry).lerp(green, p.tint);
   };
   if (lite) {
-    layer(all.spinifex, -BEHIND, 120, [{ geometry: widened(spinifexGeometry("far")), material: blade }], grass("spinifex"));
+    layer(all.spinifex, -14, 100, [{ geometry: widened(spinifexGeometry("far")), material: blade }], grass("spinifex"));
   } else {
     // A full tuft close by, a plain one beyond it.
     layer(all.spinifex, -14, CLOSE, [{ geometry: widened(spinifexGeometry("near")), material: blade }], grass("spinifex"));
@@ -192,9 +213,13 @@ export function bush(lite: boolean) {
 
   const atlas = getFoliageAtlas(),
     mean = getFoliageAtlasMean();
-  const saltbush = createLeafMaterials(atlas, mean, { height: 1, sway: 0.04, flutter: 0.01 });
-  own(saltbush.material);
-  own(saltbush.depth);
+  const still = lite ? own(plainLeaves(atlas, mean)) : null;
+  const foliage = (height: number, sway: number, flutter: number) => {
+    if (still) return { material: still, depth: undefined };
+    const { material, depth } = createLeafMaterials(atlas, mean, { height, sway, flutter });
+    return { material: own(material), depth: own(depth) };
+  };
+  const saltbush = foliage(1, 0.04, 0.01);
   layer(
     all.shrub,
     -BEHIND,
@@ -211,19 +236,13 @@ export function bush(lite: boolean) {
   for (const kind of ["mulga", "desertOak", "ghostGum", "redGum", "gardenGum"] as const) {
     const tree = buildTree(kind, 7);
     const shade = (p: Plant, out: T.Color) => out.setScalar(0.82 + 0.36 * p.tint);
-    const leaves = createLeafMaterials(atlas, mean, {
-      height: tree.height,
-      sway: 0.12,
-      flutter: 0.02,
-    });
-    own(leaves.material);
-    own(leaves.depth);
+    const leaves = foliage(tree.height, 0.12, 0.02);
     const detail = (g: { wood: T.BufferGeometry; leaves: T.BufferGeometry }, shadows: boolean) => [
       { geometry: g.wood, material: bark, ...(shadows && { depth: solid }) },
       { geometry: g.leaves, material: leaves.material, ...(shadows && { depth: leaves.depth }) },
     ];
     if (lite) {
-      layer(all[kind], -BEHIND, 240, detail(tree.distant, false), shade);
+      layer(all[kind], -14, 230, detail(tree.distant, false), shade);
     } else {
       // Mulga is thousands of twigs. Its plainer mesh has plenty.
       const near = kind === "mulga" ? -BEHIND : 58;

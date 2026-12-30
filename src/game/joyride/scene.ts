@@ -140,7 +140,9 @@ export function createScene(
   world.add(scrub.root);
   parts.dispose();
   world.traverse((o) => {
-    if (!(o instanceof T.Mesh && o.material === materials.shade)) o.layers.enable(MIRROR_LAYER);
+    // The bush stands behind the rail, where the road cannot show it.
+    const seen = !(o instanceof T.Mesh && o.material === materials.shade);
+    if (seen && o.parent !== scrub.root) o.layers.enable(MIRROR_LAYER);
     if (o !== ridges) {
       o.updateMatrixWorld(true);
       o.matrixAutoUpdate = false;
@@ -240,7 +242,7 @@ export function createScene(
     frustum.setFromProjectionMatrix(
       projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse),
     );
-    const distance = Math.min(lite ? 320 : 470, 2.25 / haze.density);
+    const distance = Math.min(lite ? 275 : 470, 2.25 / haze.density);
     for (let i = 0; i < chunks.length; i++) {
       const end = i * CHUNK;
       const { group, bounds, clip } = chunks[i];

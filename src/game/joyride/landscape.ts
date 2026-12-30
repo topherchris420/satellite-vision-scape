@@ -178,6 +178,7 @@ export function facility(kit: SceneryBatch, lite: boolean) {
     box(x, 0.82, z, 1.8, 0.62, 4.6, colour);
     box(x, 1.4, z + (tray ? 0.75 : -0.2), 1.62, 0.62, tray ? 1.7 : 3, "#20282e");
     box(x, 1.72, z + (tray ? 0.75 : -0.2), 1.6, 0.06, tray ? 1.6 : 2.8, colour);
+    if (lite) return;
     for (const a of [-1, 1])
       for (const b of [-1.4, 1.4]) box(x + a * 0.82, 0.38, z + b, 0.24, 0.72, 0.72, "#111214");
   }
@@ -202,6 +203,14 @@ export function facility(kit: SceneryBatch, lite: boolean) {
       if (beside(a).clear > WIRE) continue;
       const long = hypot(b[0] - a[0], b[1] - a[1]);
       stand(a[0], a[1], atan2(-(b[0] - a[0]), -(b[1] - a[1])));
+      if (lite) {
+        // From the road it is a row of posts and three bright lines.
+        const gap = long / Math.ceil(long / 6);
+        for (let z = 0; z < long - 0.1; z += gap) box(0, 1.35, z, 0.07, 2.7, 0.07, galvanised);
+        for (const y of [0.85, 1.6, 2.5])
+          triangle([0, y, 0], [0, y + 0.05, 0], [0, y + 0.02, -long], galvanised);
+        continue;
+      }
       for (let z = 0; z < long - 0.1; z += long / Math.ceil(long / 3)) {
         box(0, 1.2, z, 0.06, 2.4, 0.06, galvanised);
         rod([0, 2.4, z], [0.28, 2.72, z], 0.025, galvanised, 3);

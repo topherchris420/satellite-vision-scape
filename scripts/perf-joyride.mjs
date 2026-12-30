@@ -39,7 +39,7 @@ try {
     if (msg.type() === "error") errors.push(msg.text());
   });
   await page.goto(new URL("/joyride", base).href);
-  const start = page.getByRole("button", { name: /Start pursuit/i });
+  const start = page.getByRole("button", { name: /Start (takedown|pursuit)/i });
   await start.waitFor({ timeout: 120000 });
   const renderer = await page
     .locator("canvas")
