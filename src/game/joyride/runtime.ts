@@ -499,6 +499,7 @@ export async function createRuntime(
         frames.clear();
         shots.reset();
         recorder = ghostRecorder(mode);
+        recorder.record(state);
         tape = state.takedown && typeof structuredClone === "function" ? replayTape(state) : null;
         ghostLine = best ? ghostPlayer(best) : null;
         accumulator = boostFov = lift = felt = buzz = 0;

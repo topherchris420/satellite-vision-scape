@@ -26,6 +26,7 @@ import type { Mover } from "./film";
 import { STOCK, type Build } from "./garage";
 import { gloss } from "./gloss";
 import { rival } from "./rival";
+import type { GhostPose } from "./ghost";
 import { MIRROR_LAYER, type Scene } from "./scene";
 import { brokenAsphalt } from "./sunset";
 import { createFlares } from "./flares";
@@ -37,9 +38,18 @@ import { CARS } from "./wreck";
 import { wreckArt } from "./wreckArt";
 
 /** Vehicle meshes face +Z. Road yaw and steering increase to the driver's right. */
-function place(root: THREE.Group, rider: Rider) {
+function place(root: THREE.Group, rider: GhostPose) {
+  if (rider.tumble) {
+    placeTumble(root, rider.tumble);
+    return;
+  }
   path(rider.s, rider.x, rider.y, root.position);
   root.rotation.set(-rider.pitch, Math.PI - heading(rider.s) - rider.yaw, rider.roll, "YXZ");
+}
+
+function placeTumble(root: THREE.Group, body: NonNullable<GhostPose["tumble"]>) {
+  root.position.set(0, -CARS.mustang.lift, 0).applyQuaternion(body.turn).add(body.p);
+  root.quaternion.copy(body.turn);
 }
 
 type PaintedBody = THREE.Mesh<THREE.BufferGeometry, THREE.MeshPhysicalMaterial[]>;
@@ -156,14 +166,13 @@ async function driver(
     for (const pool of floor.beams) pool.material.color.copy(beam);
   }
   dress(newLook(), STOCK);
-  const lift = new THREE.Vector3();
   const update = (
     state: JoyrideState,
     dt: number,
     reducedMotion: boolean,
     cockpit: boolean,
     hood: boolean,
-    ghost: Rider | null,
+    ghost: GhostPose | null,
     sideways: boolean,
   ) => {
     // Looking through either side window needs the complete door mesh.
@@ -185,9 +194,7 @@ async function driver(
     const thrown = state.takedown?.crash?.wreck.body;
     if (thrown) {
       // Off its wheels it is a box, and goes where the box goes.
-      lift.set(0, CARS.mustang.lift, 0).applyQuaternion(thrown.turn);
-      car.root.position.copy(thrown.p).sub(lift);
-      car.root.quaternion.copy(thrown.turn);
+      placeTumble(car.root, thrown);
     } else {
       car.root.rotation.x += sprung.pitch - state.ride.pitch;
       car.root.rotation.z += sprung.roll + state.ride.roll;
@@ -215,7 +222,8 @@ async function driver(
     floor.place(r);
     // There is no road to lie on over a hole.
     floor.floor.visible =
-      roadHeight(state, r.s, r.x) > -0.12 && (!thrown || (lift.y > 0.6 && thrown.p.y < 1.1));
+      roadHeight(state, r.s, r.x) > -0.12 &&
+      (!thrown || (thrown.p.y - car.root.position.y > 0.6 && thrown.p.y < 1.1));
     boost.update(state.boosting, state.elapsed, reducedMotion);
     return car.root;
   };
@@ -431,7 +439,7 @@ export async function createActors(
         { reducedMotion, flashing }: Comfort,
         cockpit = false,
         hood = false,
-        ghost: Rider | null = null,
+        ghost: GhostPose | null = null,
         sideways = false,
       ) {
         const body = player.update(state, dt, reducedMotion, cockpit, hood, ghost, sideways);
