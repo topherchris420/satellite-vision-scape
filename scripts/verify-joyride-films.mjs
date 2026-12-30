@@ -16,7 +16,7 @@ try {
     page.on("request", (req) => {
       if (req.resourceType() === "media") requests.push(req.url());
     });
-    const films = [["cinematic", 24], ["gameplay", 40], ["full", 57]];
+    const films = [["cinematic", 24], ["rush", 28], ["gameplay", 40], ["full", 57]];
     await page.goto(origin + "/joyride?watch=cinematic");
     for (const [watch, seconds] of films) {
       if (watch !== "cinematic") {

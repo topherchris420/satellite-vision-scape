@@ -29,6 +29,7 @@
 <p align="center">
   Two cruisers on your tail. Three jumps. 72 seconds.<br />
   <a href="https://geotwn.vercel.app/joyride"><strong>Play Joyride</strong></a> ·
+  <a href="docs/media/pine-gap-joyride-dome-rush.mp4?raw=true"><strong>Dome Rush · headphones</strong></a> · 0:28 ·
   <a href="docs/media/pine-gap-joyride-full-run.mp4?raw=true"><strong>Full run (remastered)</strong></a> · 0:57<br />
   <sub>The staged cinematic inspired this fictional course. The gameplay trailer and full run show the same scripted drive, captured frame by frame with the original HUD and game audio. Only the gameplay trailer adds camera angles.</sub>
 </p>
@@ -217,6 +218,9 @@ Pine Gap rewards a careful look. Take your time with the instruments. Discoverie
 There are two ways into **99.9% SURE**. [Open Pine Gap in a browser](https://geotwn.vercel.app/) on desktop or phone, with no download or account. Or [get the San Andreas PC playtest](#the-full-cleo-storyline) to play the mod in your own copy of classic GTA: San Andreas. The PC story does not run in the browser.
 
 ### [Joyride](https://geotwn.vercel.app/joyride)
+
+[![Dome Rush in the rain. A cruiser rolls across the wet road beside the Mustang.](docs/media/pine-gap-joyride-dome-rush.jpg)](docs/media/pine-gap-joyride-dome-rush.mp4?raw=true)
+*▶ [Dome Rush, 28 seconds](docs/media/pine-gap-joyride-dome-rush.mp4?raw=true) · A scripted WebGPU run captured frame by frame. Ten takedowns, one crash and a seven-hit chain. Wear headphones for the binaural mix. Contains flashing lights.*
 
 The gold coupé pulls up beside you. Hold **Z** or **X** to check the window, listen for its exhaust, then tap **Q** or **E** to hit back. Land a counter as its warning builds and you get a full tank of nitrous for the next jump.
 

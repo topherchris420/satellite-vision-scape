@@ -239,7 +239,8 @@
   font-size: 12px;
 }
 .joy-start .jr-film-links {
-  gap: 14px;
+  gap: 10px;
+  justify-content: space-between;
   margin-top: 10px;
 }
 .joy-start .jr-film-links a {
@@ -444,6 +445,11 @@
   .joy-start .jr-film-links a {
     flex: 1;
     font-size: 12px;
+    gap: 4px;
+  }
+  .joy-start .jr-film-links svg {
+    display: block;
+    width: 11px;
   }
 }
 @media (max-width: 360px) {

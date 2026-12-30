@@ -1,5 +1,7 @@
 import { useRef, useState } from "react";
 import { ArrowLeft, ArrowUpRight, Play } from "lucide-react";
+import rush from "../../../docs/media/pine-gap-joyride-dome-rush.mp4?url";
+import rushPoster from "../../../docs/media/pine-gap-joyride-dome-rush.jpg?url";
 import cinematic from "../../../docs/media/pine-gap-joyride.mp4?url";
 import gameplay from "../../../docs/media/pine-gap-joyride-gameplay.mp4?url";
 import gameplayPoster from "../../../docs/media/pine-gap-joyride-gameplay.jpg?url";
@@ -10,8 +12,18 @@ import "./films.css";
 // Vite emits the same recordings used in the README. No off-site player or second set of masters.
 const films = [
   {
+    id: "rush",
+    title: "Dome Rush",
+    label: "Rush",
+    duration: "0:28",
+    src: rush,
+    poster: rushPoster,
+    note: "Ten takedowns, one crash and a seven-hit chain. This scripted sprint was captured frame by frame with WebGPU and the in-game cameras. Wear headphones for the binaural game audio. Contains flashing lights.",
+  },
+  {
     id: "cinematic",
     title: "Cinematic",
+    label: "Cinematic",
     duration: "0:24",
     src: cinematic,
     poster: "/joyride.jpg",
@@ -20,6 +32,7 @@ const films = [
   {
     id: "gameplay",
     title: "Gameplay trailer",
+    label: "Trailer",
     duration: "0:40",
     src: gameplay,
     poster: gameplayPoster,
@@ -28,6 +41,7 @@ const films = [
   {
     id: "full",
     title: "Full run",
+    label: "Full run",
     duration: "0:57",
     src: full,
     poster: fullPoster,
@@ -39,9 +53,13 @@ export function JoyrideFilmLinks() {
   return (
     <nav className="jr-film-links" aria-label="Watch Joyride">
       {films.map((film) => (
-        <a key={film.id} href={`/joyride?watch=${film.id}`}>
+        <a
+          key={film.id}
+          href={`/joyride?watch=${film.id}`}
+          aria-label={`Watch ${film.title}, ${film.duration}`}
+        >
           <Play size={13} fill="currentColor" aria-hidden />
-          {film.title}
+          {film.label}
           <small>{film.duration}</small>
         </a>
       ))}
