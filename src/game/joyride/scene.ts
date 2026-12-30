@@ -7,7 +7,8 @@ import { film, type Mover, type Shot } from "./film";
 import { groundLight } from "./light";
 import { conditions } from "./presentation";
 import { lens, lightning, rainfall } from "./storm";
-import { landscape } from "./landscape";
+import { bush } from "./bush";
+import { facility, rubble } from "./landscape";
 import { primitives, sceneryBatch, sceneryMaterials } from "./sceneryBatch";
 import { asphalt, holed, ranges, shoulders, noiseTile, SUN, sunsetSky } from "./sunset";
 import { SHADOW_ASPECT, sunShadow } from "./sunShadow";
@@ -32,7 +33,7 @@ export function createScene(
   scene.add(world);
   const tile = noiseTile();
   const sky = sunsetSky(tile, photo);
-  const ridges = ranges();
+  const ridges = ranges(tile, lite);
   world.add(sky, ridges);
   // Capture the opening light once. Modulate its intensity as dusk advances.
   let environment: T.WebGLRenderTarget | null = null;
@@ -69,8 +70,8 @@ export function createScene(
   }
   const haze = scene.fog;
   sky.material.uniforms.haze.value = haze.color;
-  const sunset = new T.Color(0xff9685),
-    twilight = new T.Color(0x283762);
+  const sunset = new T.Color(0xd79a7d),
+    twilight = new T.Color(0x1c3a4c);
   const rain = rainfall(lite);
   const stock = lite ? null : film(renderer, light);
   const optics = stock ? null : lens(lite);
@@ -89,7 +90,7 @@ export function createScene(
   // sees the edge of the scenery during the countdown or finish animation.
   for (let from = -CHUNK; from < LENGTH + CHUNK; from += CHUNK) {
     const kit = sceneryBatch(parts, !lite);
-    landscape(kit, from, from + CHUNK, lite);
+    rubble(kit, from, from + CHUNK, lite);
     trackside(kit, from, from + CHUNK);
     const group = kit.finish(materials);
     group.name = "Joyride track " + from;
@@ -108,6 +109,20 @@ export function createScene(
     chunks.push({ group, bounds, clip });
     world.add(group);
   }
+  // The real site stands apart from the course and is seen from most of it.
+  const site = sceneryBatch(parts, !lite);
+  facility(site, lite);
+  const pineGap = site.finish(materials, true);
+  pineGap.name = "Pine Gap";
+  const landmarks: ReturnType<typeof trackVisibility>[] = [];
+  for (const mesh of pineGap.children) {
+    if (!(mesh instanceof T.Mesh) || mesh.material.transparent) continue;
+    if (mesh.material !== materials.lit) soft?.cast(mesh);
+    landmarks.push(trackVisibility(mesh.geometry));
+  }
+  world.add(pineGap);
+  const scrub = bush(lite);
+  world.add(scrub.root);
   parts.dispose();
   world.traverse((o) => {
     if (!(o instanceof T.Mesh && o.material === materials.shade)) o.layers.enable(MIRROR_LAYER);
@@ -180,7 +195,10 @@ export function createScene(
     fill.intensity = 1.06 - 0.5 * night;
     rim.intensity = 0.9 + 0.45 * night + 3.4 * strike;
     scene.environmentIntensity = 1 - 0.64 * night;
-    ridges.material.color.setRGB(1 - 0.88 * night, 1 - 0.42 * night, 1 + night);
+    ridges.material.uniforms.haze.value.copy(haze.color);
+    ridges.material.uniforms.night.value = night;
+    materials.panel.userData.night.value = night;
+    scrub.update(s, reduced ? 0 : elapsed);
     sky.material.uniforms.weather.value.set(reduced ? 0 : elapsed, weather.rain, night);
     const asphalt = road.material.uniforms;
     asphalt.storm.value.set(weather.rain, night, haze.density);
@@ -190,7 +208,8 @@ export function createScene(
     if (water) asphalt.pool.value.set(water.x, water.s, water.width, water.length);
     dirt.material.uniforms.haze.value.copy(haze.color);
     dirt.material.uniforms.night.value = night;
-    if (materials.solid.userData.wet) materials.solid.userData.wet.value = weather.rain;
+    for (const { userData } of [materials.solid, materials.tall])
+      if (userData.wet) userData.wet.value = weather.rain;
     light.dig(state);
     const ground = light.uniforms.pitCount.value ? cut : whole;
     [road.material, dirt.material] = ground;
@@ -210,6 +229,7 @@ export function createScene(
         end >= s - distance && end - CHUNK <= s + distance && frustum.intersectsBox(bounds);
       if (group.visible) for (const update of clip) update(frustum);
     }
+    for (const update of landmarks) update(frustum);
     const destination = renderer.getRenderTarget();
     if (destination) resolutionXY.set(destination.width, destination.height);
     else renderer.getDrawingBufferSize(resolutionXY);
@@ -259,6 +279,7 @@ export function createScene(
     for (const mat of Object.values(materials)) mat.dispose();
     for (const mesh of [sky, ridges]) mesh.material.dispose();
     for (const material of [...whole, ...cut]) material.dispose();
+    scrub.dispose();
     rain.dispose();
     bolt.dispose();
     optics?.dispose();

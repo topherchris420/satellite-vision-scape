@@ -52,13 +52,18 @@ describe("traffic", () => {
       for (const a of cars)
         for (const b of cars)
           if (a.id < b.id && Math.abs(a.x - b.x) < 1.7)
-            expect(Math.abs(a.s - b.s)).toBeGreaterThan(SIZE[a.kind].long + SIZE[b.kind].long - 0.5);
+            expect(Math.abs(a.s - b.s)).toBeGreaterThan(
+              SIZE[a.kind].long + SIZE[b.kind].long - 0.5,
+            );
     });
     expect(seen).toBeGreaterThan(1000);
   });
 
   test("a hand's width at speed pays once. A lane away pays nothing", () => {
-    for (const [x, times] of [[2.05, 1], [4.6, 0]] as const) {
+    for (const [x, times] of [
+      [2.05, 1],
+      [4.6, 0],
+    ] as const) {
       const state = newRun("arcade", false, STOCK);
       const game = state.takedown!;
       game.met = game.road.length;
@@ -77,7 +82,11 @@ describe("traffic", () => {
   });
 
   test("the wrong side of the road fills the tank, and only at speed", () => {
-    for (const [speed, x, pays] of [[45, -3, true], [45, 3, false], [20, -3, false]] as const) {
+    for (const [speed, x, pays] of [
+      [45, -3, true],
+      [45, 3, false],
+      [20, -3, false],
+    ] as const) {
       const state = newRun("arcade", false, STOCK);
       Object.assign(state.car, { s: 540, x, speed });
       state.nitro = 0;

@@ -178,10 +178,11 @@ export const GRADE_GLSL = `
     vec3 hot=max(vec3(0.),c-.50);
     c=min(c,vec3(.50))+.50*(1.-exp(-hot*1.55));
     float l=dot(c,vec3(.2126,.7152,.0722));
-    c*=mix(vec3(.90,.99,1.13),vec3(1.05,1.,.93),smoothstep(.015,.42,l));
-    c=mix(vec3(l),c,1.09-.10*night);
+    vec3 deep=mix(vec3(.90,1.,1.10),vec3(.72,1.03,1.14),night);
+    c*=mix(deep,vec3(1.05,1.,.93),smoothstep(.015,.42,l));
+    c=mix(vec3(l),c,1.14-.04*night);
     vec3 g=sqrt(clamp(c,0.,1.));
-    return mix(g,g*g*(3.-2.*g),.24);
+    return mix(g,g*g*(3.-2.*g),.34+.14*night);
   }`;
 
 const PRINT = `

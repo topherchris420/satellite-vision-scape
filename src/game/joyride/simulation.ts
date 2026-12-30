@@ -36,8 +36,17 @@ const GRAVITY = 9.81;
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(v, hi));
 const approach = (v: number, to: number, max: number) => v + clamp(to - v, -max, max);
 
-/** The classic car. Its records depend on these four numbers. */
-const CLASSIC = { throttle: 10.6, nitro: 24, top: 61, burn: 31, bend: 1.74 };
+/** The classic car. Its records depend on these numbers. */
+const CLASSIC = {
+  throttle: 10.6,
+  nitro: 24,
+  top: 61,
+  burn: 31,
+  charge: 20,
+  bend: 1.74,
+  grip: 1,
+  loose: 1,
+};
 
 function rider(s: number, x: number, speed: number): Rider {
   return { s, x, speed, y: 0, roll: 0, yaw: 0, pitch: 0, steer: 0, active: true };
@@ -228,7 +237,7 @@ function drive(state: JoyrideState, input: JoyrideInput) {
         state.turnLoad,
         Math.sign(steer),
         // Lifting or braking into a bend lightens the tail and brings the slide sooner.
-        dt * (4.4 + (c.speed - 29) * 0.06) * (1 + 0.35 * Math.max(0, state.transfer)),
+        dt * (4.4 + (c.speed - 29) * 0.06) * (1 + 0.35 * Math.max(0, state.transfer)) * tune.loose,
       )
     : approach(state.turnLoad, 0, dt * 9);
   const slide = load && Math.abs(state.turnLoad) >= 0.9;
@@ -247,7 +256,9 @@ function drive(state: JoyrideState, input: JoyrideInput) {
   if (!airborne) {
     // Quadratic drag gives a sustainable top speed around 152 km/h without boost.
     const engine =
-      (pedal ? 0 : nitro ? tune.nitro : throttle * tune.throttle) * (1 - 0.06 * state.damage) * state.load;
+      (pedal ? 0 : nitro ? tune.nitro : throttle * tune.throttle) *
+      (1 - 0.06 * state.damage) *
+      state.load;
     const brakes = pedal * (18 + 1.5 * (surface - 1)) * (1 - 0.42 * state.lock) * state.load;
     const braking = pedal ? brakes : input.handbrake ? (locked ? 6.3 : 10) : 0;
     // Past the angle the tyres can hold, a slide only scrubs speed away.
@@ -276,7 +287,7 @@ function drive(state: JoyrideState, input: JoyrideInput) {
     const bendForce = tune.bend * curvature(c.s) * c.speed ** 2;
     // Front bite rises as the nose loads up, and goes away with the wheels locked.
     const bite = (1 + 0.1 * state.transfer) * (1 - 0.72 * state.lock);
-    const grip = (locked ? 3.8 : slide ? 4.4 : 7.5) * upset;
+    const grip = (locked ? 3.8 : slide ? 4.4 : 7.5) * upset * tune.grip;
     const sideForce = (steer * bite * lateralSpeed - state.lateral) * grip - bendForce;
     state.lateral = clamp(
       state.lateral + clamp(sideForce, -48, 48) * dt,
@@ -303,7 +314,8 @@ function drive(state: JoyrideState, input: JoyrideInput) {
     state.driftAngle *= Math.exp(-2.45 * dt);
   }
   state.nitro = clamp(
-    state.nitro + dt * (nitro ? -tune.burn : drift ? 20 : !input.boost && c.speed > 10 ? 1.85 : 0),
+    state.nitro +
+      dt * (nitro ? -tune.burn : drift ? tune.charge : !input.boost && c.speed > 10 ? 1.85 : 0),
     0,
     100,
   );

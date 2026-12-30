@@ -346,7 +346,7 @@ describe("a whole run", () => {
   });
 
   test("parts help", () => {
-    const max = { engine: 3, nitro: 3, armour: 3, ram: 3 };
+    const max = { ...STOCK, engine: 3, nitro: 3, armour: 3, ram: 3 };
     const [stock, best] = [STOCK, max].map((build) => fight("arcade", BRAWLER, { build }).run);
     expect(best.status).toBe("escaped");
     expect(best.damage).toBeLessThan(stock.damage);

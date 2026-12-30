@@ -1,12 +1,41 @@
+import {
+  entry,
+  KINDS,
+  newLook,
+  plateText,
+  SHOP,
+  STANCE,
+  type IdOf,
+  type Kind,
+  type Look,
+  type Stance,
+} from "./catalog";
 import type { JoyrideState } from "./model";
 
-/** What takedown money buys. Parts change how the car drives. Paint and neon do not. */
+/** What takedown money buys that changes the driving. Looks are in the catalogue. */
 export const PARTS = ["engine", "nitro", "armour", "ram"] as const;
 export type Part = (typeof PARTS)[number];
-export type Build = Record<Part, number>;
+/** Free adjustments. Each gives something up for what it gains, so 0 is as good as any. */
+export const DIALS = {
+  gearing: { name: "Gearing", low: "Short: pulls harder", high: "Long: faster flat out" },
+  balance: { name: "Balance", low: "Planted: more grip", high: "Loose: slides fill the tank" },
+  shot: { name: "Nitrous shot", low: "Small: lasts longer", high: "Big: hits harder" },
+} as const;
+export type Dial = keyof typeof DIALS;
+export const DIAL_KEYS = Object.keys(DIALS) as Dial[];
+export const REACH = 3;
+export type Build = Record<Part | Dial, number>;
 export const MOST = 3;
 export const PRICES = [800, 2000, 4500] as const;
-export const STOCK: Build = { engine: 0, nitro: 0, armour: 0, ram: 0 };
+export const STOCK: Build = {
+  engine: 0,
+  nitro: 0,
+  armour: 0,
+  ram: 0,
+  gearing: 0,
+  balance: 0,
+  shot: 0,
+};
 
 /** Everything the driving and the fighting read from a build. */
 export interface Tune {
@@ -15,10 +44,14 @@ export interface Tune {
   nitro: number;
   /** No faster than this, m/s. */
   top: number;
-  /** Per cent of the tank a second. */
+  /** Per cent of the tank a second, burned under nitrous and won back in a slide. */
   burn: number;
+  charge: number;
   /** How hard a bend throws the car wide. Lower than the classic car, which is slower. */
   bend: number;
+  /** How well it holds the road, and how soon the tail steps out, as multiples. */
+  grip: number;
+  loose: number;
   /** Share of a blow that reaches the bodywork. */
   armour: number;
   /** How hard you hit, as a multiple of the stock car. */
@@ -37,76 +70,50 @@ const LEVELS = {
 } as const;
 
 export function tune(build: Build): Tune {
+  const { gearing, balance, shot } = build;
   return {
-    throttle: LEVELS.throttle[build.engine],
-    nitro: LEVELS.nitro[build.nitro],
-    top: LEVELS.pace[build.engine] + LEVELS.extra[build.nitro],
-    burn: LEVELS.burn[build.nitro],
+    throttle: LEVELS.throttle[build.engine] * (1 - 0.04 * gearing),
+    nitro: LEVELS.nitro[build.nitro] * (1 + 0.04 * shot),
+    top: LEVELS.pace[build.engine] + LEVELS.extra[build.nitro] + 1.1 * gearing,
+    burn: LEVELS.burn[build.nitro] * (1 + 0.09 * shot),
+    charge: 20 * (1 + 0.16 * balance),
     bend: 0.95,
+    grip: 1 - 0.045 * balance,
+    loose: 1 + 0.14 * balance,
     armour: LEVELS.armour[build.armour],
     ram: LEVELS.ram[build.ram],
   };
 }
 
-/** A car with any part on it races on its own board. */
-export const tuned = (build: Build) => PARTS.some((part) => build[part] > 0);
-
-/** `rgb` is linear light, as the paint shader takes it. */
-export const PAINTS = [
-  { id: "white", name: "White", rgb: [0.52, 0.525, 0.515], price: 0 },
-  { id: "red", name: "Signal red", rgb: [0.5, 0.012, 0.016], price: 500 },
-  { id: "black", name: "Midnight", rgb: [0.012, 0.014, 0.022], price: 500 },
-  { id: "blue", name: "Storm blue", rgb: [0.012, 0.09, 0.42], price: 500 },
-  { id: "acid", name: "Acid", rgb: [0.42, 0.62, 0.02], price: 750 },
-  { id: "orange", name: "Red earth", rgb: [0.62, 0.13, 0.012], price: 750 },
-  { id: "violet", name: "Violet", rgb: [0.16, 0.022, 0.4], price: 750 },
-  { id: "pink", name: "Neon pink", rgb: [0.68, 0.03, 0.2], price: 1000 },
-] as const;
-export type PaintId = (typeof PAINTS)[number]["id"];
-
-export const NEONS = [
-  { id: "cyan", name: "Cyan", hex: 0x24e7ff, price: 0 },
-  { id: "off", name: "Off", hex: 0x000000, price: 0 },
-  { id: "pink", name: "Pink", hex: 0xff2180, price: 400 },
-  { id: "acid", name: "Acid", hex: 0xb8ff1e, price: 400 },
-  { id: "amber", name: "Amber", hex: 0xff9d1c, price: 400 },
-  { id: "violet", name: "Violet", hex: 0x8a3dff, price: 400 },
-  { id: "red", name: "Red", hex: 0xff1b2d, price: 400 },
-] as const;
-export type NeonId = (typeof NEONS)[number]["id"];
+/** A car that does not drive like the stock one races on its own board. */
+export const tuned = (build: Build) => Object.values(build).some((level) => level !== 0);
 
 export interface Garage {
   cash: number;
   build: Build;
-  paint: PaintId;
-  neon: NeonId;
-  /** Colours already paid for, as `paint:red` and `neon:pink`. */
+  look: Look;
+  /** Looks already paid for, as `paint:red` and `wheel:mesh`. */
   owned: string[];
 }
 
 export const newGarage = (): Garage => ({
   cash: 0,
   build: { ...STOCK },
-  paint: "white",
-  neon: "cyan",
+  look: newLook(),
   owned: [],
 });
 
-export type Item =
-  | { kind: "part"; part: Part }
-  | { kind: "paint"; id: PaintId }
-  | { kind: "neon"; id: NeonId };
-
-const colour = (item: Exclude<Item, { kind: "part" }>) =>
-  item.kind === "paint"
-    ? PAINTS.find((p) => p.id === item.id)!
-    : NEONS.find((n) => n.id === item.id)!;
+export type Item = { kind: "part"; part: Part } | { [K in Kind]: { kind: K; id: IdOf<K> } }[Kind];
 
 /** What it costs now. 0 when it is yours already, null when there is no more of it to buy. */
 export function price(garage: Garage, item: Item): number | null {
   if (item.kind === "part") return PRICES[garage.build[item.part]] ?? null;
-  return garage.owned.includes(item.kind + ":" + item.id) ? 0 : colour(item).price;
+  return garage.owned.includes(item.kind + ":" + item.id) ? 0 : entry(item.kind, item.id).price;
 }
+
+/** The car as it would look with this on it, paid for or not. */
+export const wearing = (look: Look, item: Item): Look =>
+  item.kind === "part" ? look : { ...look, [item.kind]: item.id };
 
 /** Buys it, or fits what is already yours. The same garage comes back when it cannot be done. */
 export function buy(garage: Garage, item: Item): Garage {
@@ -118,7 +125,7 @@ export function buy(garage: Garage, item: Item): Garage {
     return { ...garage, cash, build };
   }
   const owned = cost ? [...garage.owned, item.kind + ":" + item.id] : garage.owned;
-  return { ...garage, cash, owned, [item.kind]: item.id };
+  return { ...garage, cash, owned, look: wearing(garage.look, item) };
 }
 
 /** Finishing pays on top of the takedowns. */
@@ -128,24 +135,32 @@ export function payout(run: JoyrideState): number {
   return run.takedown.cash + (run.status === "escaped" ? ESCAPE_PAY : 0);
 }
 
+const whole = (v: unknown, least: number, most: number) =>
+  typeof v === "number" && Number.isInteger(v) ? Math.max(least, Math.min(v, most)) : 0;
+
 /** Storage is the player's to edit. Keep what makes sense and drop the rest. */
 export function parseGarage(raw: string | null): Garage {
   const garage = newGarage();
   try {
     const saved = JSON.parse(raw ?? "null") as Partial<Garage> | null;
     if (!saved || typeof saved !== "object") return garage;
-    const whole = (v: unknown, most: number) =>
-      typeof v === "number" && Number.isInteger(v) && v >= 0 ? Math.min(v, most) : 0;
-    garage.cash = whole(saved.cash, 9_999_999);
-    for (const part of PARTS) garage.build[part] = whole(saved.build?.[part], MOST);
-    const known = [...PAINTS.map((p) => "paint:" + p.id), ...NEONS.map((n) => "neon:" + n.id)];
+    garage.cash = whole(saved.cash, 0, 9_999_999);
+    for (const part of PARTS) garage.build[part] = whole(saved.build?.[part], 0, MOST);
+    for (const dial of DIAL_KEYS) garage.build[dial] = whole(saved.build?.[dial], -REACH, REACH);
+    const known = KINDS.flatMap((k) => SHOP[k].filter((e) => e.price).map((e) => k + ":" + e.id));
     if (Array.isArray(saved.owned)) garage.owned = known.filter((id) => saved.owned!.includes(id));
-    for (const kind of ["paint", "neon"] as const) {
-      const list: readonly { id: string; price: number }[] = kind === "paint" ? PAINTS : NEONS;
-      const pick = list.find((c) => c.id === saved[kind]);
+    const look = saved.look;
+    if (!look || typeof look !== "object") return garage;
+    for (const kind of KINDS) {
+      const pick = SHOP[kind].find((e) => e.id === look[kind]);
       if (pick && (!pick.price || garage.owned.includes(kind + ":" + pick.id)))
-        Object.assign(garage, { [kind]: pick.id });
+        Object.assign(garage.look, { [kind]: pick.id });
     }
+    for (const key of Object.keys(STANCE) as (keyof Stance)[])
+      garage.look.stance[key] = whole(look.stance?.[key], 0, STANCE[key].most);
+    if (Array.isArray(look.mix) && look.mix.length === 3)
+      garage.look.mix = [0, 1, 2].map((i) => whole(look.mix![i], 0, i ? 100 : 359)) as Look["mix"];
+    if (typeof look.plate === "string") garage.look.plate = plateText(look.plate);
     return garage;
   } catch {
     return newGarage();

@@ -68,7 +68,7 @@ export const PUDDLES = [
  */
 export const STREET = {
   lamp: { gap: 28, x: HALF_WIDTH - 0.15, y: 9.39, wide: 1.31, long: 0.34 },
-  fin: { gap: 56, first: 14, x: 9.35, y: 3.65, tall: 4.75, long: 0.35 },
+  fin: { gap: 56, first: 14, x: 9.35, y: 5.4, tall: 0.62, long: 1.7 },
   rib: { gap: 6, x: HALF_WIDTH + 0.22, y: 4.98, tall: 7.95, long: 0.51, top: 9.28, wide: 12.8 },
   rail: { x: HALF_WIDTH + 0.1, y: 0.8 },
 };

@@ -175,7 +175,11 @@ function drive(state: JoyrideState, i: number, rank: number, dt: number) {
     const top = car.speed + (gap < 12 ? 9 : gap < 30 ? 16 : 26);
     // One that is ahead lets you come to it.
     const least = game.crash ? 9 : Math.min(30, car.speed * 0.72);
-    let desired = clamp(car.speed + (gap + offset) * (gap < -4 ? 0.5 : 1.3), least, Math.max(20, top));
+    let desired = clamp(
+      car.speed + (gap + offset) * (gap < -4 ? 0.5 : 1.3),
+      least,
+      Math.max(20, top),
+    );
     if (ramp) desired = Math.min(desired, 62);
     if (blocked) desired = Math.min(desired, blocked.most);
     if (game.crash) desired = Math.min(desired, Math.max(12, car.speed + 9));

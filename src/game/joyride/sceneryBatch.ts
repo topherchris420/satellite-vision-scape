@@ -7,32 +7,66 @@ export type Point = [number, number, number];
 type Tint = T.ColorRepresentation;
 type Surface = "solid" | "lit" | "panel" | "shade";
 
+/**
+ * A clear evening in the desert: what stands tall keeps its outline a long way
+ * off, while the ground under it is already lost in the haze.
+ */
+const clearAir = (mat: T.Material) => {
+  const before = mat.onBeforeCompile,
+    key = mat.customProgramCacheKey.bind(mat);
+  mat.onBeforeCompile = (shader, gl) => {
+    before.call(mat, shader, gl);
+    shader.fragmentShader = shader.fragmentShader.replace(
+      "#include <fog_fragment>",
+      `#ifdef USE_FOG
+        float thin=fogDensity*.5*vFogDepth;
+        gl_FragColor.rgb=mix(gl_FragColor.rgb,fogColor,min(.8,1.-exp(-thin*thin)));
+      #endif`,
+    );
+  };
+  mat.customProgramCacheKey = () => key() + "|clear";
+  return mat;
+};
+
 const panelMaterial = (full: boolean) => {
   // Use barycentric edge distances rather than drawing a second wire mesh.
   // Fade the seams once the panels are less than a few pixels across.
   const mat = full
     ? new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.46 })
     : new T.MeshLambertMaterial({ vertexColors: true });
+  const night = { value: 0 };
+  mat.userData.night = night;
   mat.onBeforeCompile = (shader) => {
+    shader.uniforms.night = night;
     shader.vertexShader =
-      "attribute vec3 tri;varying vec3 panel;\n" +
-      shader.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\npanel=tri;");
+      "attribute vec3 tri;varying vec3 panel;varying float up;\n" +
+      shader.vertexShader.replace(
+        "#include <begin_vertex>",
+        "#include <begin_vertex>\npanel=tri;up=position.y;",
+      );
     shader.fragmentShader =
-      "varying vec3 panel;\n" +
-      shader.fragmentShader.replace(
-        "#include <color_fragment>",
-        `#include <color_fragment>
+      "varying vec3 panel;varying float up;uniform float night;\n" +
+      shader.fragmentShader
+        // Floodlights at the foot of each dome come up as the sun goes down.
+        .replace(
+          "#include <emissivemap_fragment>",
+          `#include <emissivemap_fragment>
+          totalEmissiveRadiance+=diffuseColor.rgb*vec3(1.,.86,.66)*night*(.035+.30*exp(-up*.13));`,
+        )
+        .replace(
+          "#include <color_fragment>",
+          `#include <color_fragment>
         vec3 g = max(fwidth(panel),vec3(.0001));
         vec3 a = smoothstep(vec3(0.0),g*.72,panel);
         float seam = 1.-min(a.x,min(a.y,a.z));
         diffuseColor.rgb *= 1.0-.23*seam*(1.-smoothstep(.07,.32,max(g.x,max(g.y,g.z))));`,
-      );
+        );
   };
   // A radome is a skin stretched thin enough to let a signal through. Low sun
   // gets through it too.
-  return full
-    ? subsurface(mat, { tint: [1, 0.72, 0.5], wrap: 0.45, through: 0.85, focus: 3 })
-    : mat;
+  return clearAir(
+    full ? subsurface(mat, { tint: [1, 0.72, 0.5], wrap: 0.3, through: 0.3, focus: 3 }) : mat,
+  );
 };
 
 /**
@@ -76,7 +110,9 @@ export function weathered(relief: T.Texture, look: T.MeshStandardMaterialParamet
         .replace(
           "#include <roughnessmap_fragment>",
           `#include <roughnessmap_fragment>
-          roughnessFactor=clamp(.44+.6*wear.a-wet*(.18+.34*side.y),.16,1.);`,
+          // Sand drinks the rain. Only what stands on it shines.
+          float soil=side.y*step(vPlace.y,.1);
+          roughnessFactor=clamp(.44+.6*wear.a-wet*(.18+.34*side.y)*(1.-soil)+.5*soil,.16,1.);`,
         )
         .replace(
           "#include <normal_fragment_maps>",
@@ -91,10 +127,14 @@ export function weathered(relief: T.Texture, look: T.MeshStandardMaterialParamet
 
 /** With a relief tile the scenery is lit and textured in full. Without one it is plain. */
 export function sceneryMaterials(relief: T.Texture | null = null) {
-  return {
-    solid: relief
+  const solid = () =>
+    relief
       ? weathered(relief)
-      : new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide }),
+      : new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide });
+  return {
+    solid: solid(),
+    /** The same, for what is seen from a kilometre off. */
+    tall: clearAir(solid()),
     lit: new T.MeshBasicMaterial({ vertexColors: true }),
     panel: panelMaterial(!!relief),
     shade: new T.ShaderMaterial({
@@ -198,11 +238,17 @@ export function sceneryBatch(parts: ReturnType<typeof primitives>, sunlit = fals
   let yaw = 0,
     rightX = 1,
     rightZ = 0;
-  function site(s: number, x = 0) {
-    path(s, x, 0, anchor);
-    yaw = -heading(s);
+  /** Build at a place in the world, turned as three.js turns things. */
+  function stand(x: number, z: number, turn = 0, y = 0) {
+    anchor.set(x, y, z);
+    yaw = turn;
     rightX = Math.cos(yaw);
     rightZ = -Math.sin(yaw);
+  }
+  /** Build at a place on the road, facing along it. */
+  function site(s: number, x = 0) {
+    const at = path(s, x);
+    stand(at.x, at.z, -heading(s));
   }
   function local(x: number, y: number, z: number) {
     return new T.Vector3(
@@ -352,7 +398,7 @@ export function sceneryBatch(parts: ReturnType<typeof primitives>, sunlit = fals
       buf.c.push(tint.r, tint.g, tint.b);
     }
   }
-  function finish(materials: SceneryMaterials) {
+  function finish(materials: SceneryMaterials, far = false) {
     const group = new T.Group();
     for (const name of Object.keys(surfaces) as Surface[]) {
       const b = surfaces[name];
@@ -365,7 +411,7 @@ export function sceneryBatch(parts: ReturnType<typeof primitives>, sunlit = fals
       if (name === "panel") g.setAttribute("tri", new T.Float32BufferAttribute(b.extra, 3));
       if (b.indices.length) g.setIndex(b.indices);
       g.computeBoundingSphere();
-      const mesh = new T.Mesh(g, materials[name]);
+      const mesh = new T.Mesh(g, materials[far && name === "solid" ? "tall" : name]);
       mesh.name = "Joyride " + name;
       group.add(mesh);
     }
@@ -381,6 +427,7 @@ export function sceneryBatch(parts: ReturnType<typeof primitives>, sunlit = fals
   }
   return {
     site,
+    stand,
     local,
     direction,
     box,

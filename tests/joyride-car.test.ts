@@ -180,7 +180,7 @@ describe("the street in the paint", () => {
     for (const p of placed) {
       if (near(p.y, lamp.y)) expect(p.s % lamp.gap).toBe(0);
       if (near(p.y, rib.y) && near(Math.abs(p.x), rib.x)) expect((p.s - start) % rib.gap).toBe(0);
-      if (near(p.y, fin.y) && near(Math.abs(p.x), fin.x + 0.87))
+      if (near(p.y, fin.y) && near(Math.abs(p.x), fin.x + 0.12))
         expect((p.s - fin.first) % fin.gap).toBe(0);
     }
     const tile = noiseTile(),

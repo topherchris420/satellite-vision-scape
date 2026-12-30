@@ -109,7 +109,6 @@ export function brawler(p: Brawler) {
     const delay = p.react / 120;
     let goal = p.bold ? -3.4 : 0,
       hard = 0.42,
-      brake = false,
       boost = r.nitro > 45 || r.boosting;
     const ramp = RAMPS.find((k) => k.s >= s - 4 && k.s < s + 130);
     const block = RAMPS.find((k) => k.blockade >= s && k.blockade < s + 90);
@@ -154,7 +153,7 @@ export function brawler(p: Brawler) {
       (goal - seen) * hard - r.lateral * 0.04 + (bend * speed ** 2 * 0.95) / (90 * (r.grip || 1));
     queue.push({
       throttle: true,
-      brake,
+      brake: false,
       steer: Math.max(-1, Math.min(1, steer)),
       boost,
       handbrake: false,

@@ -1,7 +1,9 @@
 import * as T from "three";
+import { terrainHeight } from "@/lib/terrain";
 import { HALF_WIDTH, LENGTH, STREET, heading, path, rightEdge } from "./course";
 import { SKIRT } from "./craters";
 import { GROUND_GLSL, groundLight, shadowDefines, type GroundLight } from "./light";
+import { onSite, PLACEMENT } from "./facility";
 import { DECODE_SKY } from "./skylight";
 
 // One direction for the visible sun, vehicle highlights and cast shadows.
@@ -46,7 +48,7 @@ export function sunsetSky(tile: T.Texture, photo: T.Texture | null = null) {
      varying vec3 vWorld;
      void main() {
        vWorld=position;
-       gl_Position=projectionMatrix*viewMatrix*vec4(position+cameraPosition,1.);
+       gl_Position=(projectionMatrix*viewMatrix*vec4(position+cameraPosition,1.)).xyww;
      }`,
     fragmentShader: `
      uniform vec3 dir,weather,haze;
@@ -65,19 +67,19 @@ export function sunsetSky(tile: T.Texture, photo: T.Texture | null = null) {
          vec3 c=decodeSky(texture2D(photoMap,at).rgb)*.52;
          float l=dot(c,vec3(.2126,.7152,.0722));
          // Grade it to this evening: embers low down, bruised violet, then ink.
-         vec3 tint=mix(vec3(1.75,.86,.44),vec3(1.62,.80,.72),smoothstep(.01,.2,h));
-         tint=mix(tint,vec3(.92,.98,1.62),smoothstep(.14,.46,h));
-         tint=mix(tint,vec3(.70,1.,2.05),smoothstep(.34,.9,h));
+         vec3 tint=mix(vec3(1.75,.86,.44),vec3(1.55,.86,.62),smoothstep(.01,.2,h));
+         tint=mix(tint,vec3(.72,1.02,1.26),smoothstep(.12,.42,h));
+         tint=mix(tint,vec3(.52,1.02,1.5),smoothstep(.34,.9,h));
          tint=mix(tint,vec3(1.52,.90,.44),.85*exp(-r*3.));
          c=mix(l*tint,c,.34);
          // The cloud deck drifts, thickens with the rain and catches the last light.
          vec2 p=v.xz/max(.03,h+.05)*.008+weather.x*vec2(.00084,.00034);
          float m=texture2D(noiseMap,p*.59).r+.48*texture2D(noiseMap,p*1.63).g+.205*texture2D(noiseMap,p*4.).b;
          float cloud=smoothstep(.80,1.2,m)*smoothstep(.03,.2,h);
-         vec3 bank=l*vec3(.20,.23,.34)+vec3(.42,.13,.11)*exp(-max(h,0.)*6.)*(.35+l);
+         vec3 bank=l*vec3(.19,.25,.31)+vec3(.42,.15,.09)*exp(-max(h,0.)*6.)*(.35+l);
          c=mix(c,bank,cloud*(.16+.62*weather.y));
          c*=mix(vec3(1.),vec3(.50,.55,.72),weather.y);
-         vec3 dark=mix(vec3(.085,.075,.17),vec3(.008,.015,.055),smoothstep(.0,.42,h));
+         vec3 dark=mix(vec3(.055,.115,.155),vec3(.006,.026,.05),smoothstep(.0,.42,h));
          dark=dark*(.55+min(l,.9)*1.5)*(1.-.45*cloud);
          c=mix(c,dark,smoothstep(.0,1.,night));
          c+=vec3(9.,6.4,3.6)*(1.-smoothstep(.024,.031,r))*(1.-night)*(1.-night);
@@ -113,50 +115,111 @@ export function sunsetSky(tile: T.Texture, photo: T.Texture | null = null) {
   return sky;
 }
 
-export function ranges() {
-  const positions: number[] = [];
-  const colors: number[] = [];
-  const steps = 240;
+/**
+ * The ridges round the basin, seen from among the domes: steep to the east,
+ * west and north, open to the south. They are the reconstruction's own relief
+ * (synthetic, not a survey), each point drawn at its true bearing and height
+ * above the horizon. The ring travels with the camera, like the sky.
+ */
+export function ranges(tile: T.Texture, lite = false) {
+  const spokes = lite ? 180 : 360,
+    rings = lite ? 26 : 48;
+  const [east, south] = PLACEMENT.about;
+  const base = terrainHeight(east, south) + 2;
   const { sin, cos, PI } = Math;
-  for (const [i, hue] of [0xe5966c, 0xb46d51, 0x774552].entries()) {
-    const phase = i * 0.63,
-      color = new T.Color(hue),
-      radius = 1030 - 115 * i;
-    function point(j: number, height: number) {
-      const angle = (j * 2 * PI) / steps;
-      positions.push(radius * sin(angle), height, radius * cos(angle));
-    }
-    function elevation(j: number) {
-      const t = ((j % steps) * 2 * PI) / steps;
-      return (
-        33 +
-        9 * (3 - i) +
-        25 * sin(3 * t + phase) +
-        23 * cos(5 * t - phase) +
-        9 * sin(12 * t) +
-        8 * cos(67 * t + phase)
-      );
-    }
-    for (let j = 0; j < steps; j++) {
-      point(j, -14);
-      point(j, elevation(j));
-      point(j + 1, elevation(j + 1));
-      point(j + 1, elevation(j + 1));
-      point(j + 1, -14);
-      point(j, -14);
-      const value = 0.84 + 0.13 * sin(9.8 * j);
-      for (const k of [0.72, 1, 0.98, 0.98, 0.72, 0.72])
-        colors.push(color.r * k * value, color.g * k * value, color.b * k * value);
+  const positions: number[] = [],
+    normals: number[] = [],
+    place: number[] = [],
+    index: number[] = [];
+  const n = new T.Vector3();
+  const height = (x: number, z: number) => {
+    // Quartzite breaks in ledges. Crags stand only where the ground is steep and high.
+    const h = terrainHeight(x, z) - base,
+      crag = Math.max(0, h - 22) / 90;
+    const f = (k: number, u: number) =>
+      Math.abs(sin(x * k + 1.7 * sin(z * k * 0.61 + u)) * cos(z * k * 0.83 + u));
+    return h + crag * (15 * f(0.021, 0.3) + 8 * f(0.053, 1.9) + 4 * f(0.131, 4.2));
+  };
+  for (let i = 0; i <= rings; i++) {
+    const far = 330 * (3400 / 330) ** (i / rings);
+    // Squeezed into a thin shell so that nothing on the course is ever behind it.
+    const scale = (1000 + 40 * (i / rings)) / far;
+    for (let j = 0; j <= spokes; j++) {
+      const a = (j * 2 * PI) / spokes;
+      const [x, z] = [sin(a), cos(a)];
+      const [e, s] = onSite([x * far, z * far], true);
+      const h = height(east + e, south + s),
+        d = 14;
+      const [ex, sx] = onSite([d, 0], true),
+        [ez, sz] = onSite([0, d], true);
+      n.set(
+        h - height(east + e + ex, south + s + sx),
+        d,
+        h - height(east + e + ez, south + s + sz),
+      ).normalize();
+      positions.push(x * far * scale, h * scale, z * far * scale);
+      normals.push(n.x, n.y, n.z);
+      place.push(east + e, h, south + s, far);
+      if (i && j) {
+        const k = i * (spokes + 1) + j;
+        index.push(k, k - 1, k - spokes - 1, k - 1, k - spokes - 2, k - spokes - 1);
+      }
     }
   }
+  // Painted from the back, so the near slopes cover the far ones without a depth buffer.
+  const strip = spokes * 6;
+  const back: number[] = [];
+  for (let i = rings - 1; i >= 0; i--)
+    for (const k of index.slice(i * strip, (i + 1) * strip)) back.push(k);
   const g = new T.BufferGeometry();
   g.setAttribute("position", new T.Float32BufferAttribute(positions, 3));
-  g.setAttribute("color", new T.Float32BufferAttribute(colors, 3));
-  const mountains = new T.Mesh(
-    g,
-    new T.MeshBasicMaterial({ vertexColors: true, fog: false, side: T.DoubleSide }),
-  );
+  g.setAttribute("normal", new T.Float32BufferAttribute(normals, 3));
+  g.setAttribute("place", new T.Float32BufferAttribute(place, 4));
+  g.setIndex(back);
+  const material = new T.ShaderMaterial({
+    side: T.DoubleSide,
+    depthWrite: false,
+    uniforms: {
+      noiseMap: new T.Uniform(tile),
+      sun: new T.Uniform(SUN),
+      haze: new T.Uniform(new T.Color()),
+      night: new T.Uniform(0),
+    },
+    vertexShader: `attribute vec4 place; varying vec4 at; varying vec3 face;
+     void main(){
+       at=place; face=normal;
+       // As far off as the sky: behind everything that is really there.
+       gl_Position=(projectionMatrix*modelViewMatrix*vec4(position,1.)).xyww;
+       gl_Position.z*=.999999;
+     }`,
+    fragmentShader: `uniform sampler2D noiseMap; uniform vec3 sun,haze; uniform float night;
+     varying vec4 at; varying vec3 face;
+     void main(){
+       vec3 n=normalize(face);
+       float steep=1.-n.y;
+       vec2 p=at.xz;
+       float broad=texture2D(noiseMap,p*.00031).r, patchy=texture2D(noiseMap,p*.0017).g, fine=texture2D(noiseMap,p*.011).b;
+       // Red scree and quartzite, with spinifex and mulga wherever soil has caught.
+       vec3 rock=mix(vec3(.30,.105,.055),vec3(.55,.25,.14),.55*patchy+.45*fine);
+       float ledge=texture2D(noiseMap,vec2(p.x*.0006+p.y*.0004,at.y*.021)).r;
+       rock*=.72+.5*ledge;
+       vec3 scrub=mix(vec3(.17,.16,.085),vec3(.30,.255,.14),fine);
+       float cover=smoothstep(.62,.34,steep+.55*(patchy-.5)+.3*(fine-.5));
+       vec3 c=mix(rock,scrub,cover*.8);
+       c*=.82+.36*broad;
+       float day=1.-night;
+       float direct=max(0.,dot(n,sun));
+       c*=vec3(.36,.36,.47)*(.35+.65*day)+vec3(2.7,1.45,.70)*direct*day*day;
+       // Air gathers with distance, and lies thickest on the plain.
+       float air=1.-exp(-at.w*.00045-1.9*exp(-max(at.y,0.)*.045));
+       c=mix(c,haze*mix(vec3(.74,.78,.95),vec3(.5,.6,.75),night)*(1.-exp(-max(at.y,0.)*.06))+haze*exp(-max(at.y,0.)*.06),clamp(air,0.,.95));
+       gl_FragColor=vec4(c,1.);
+       #include <colorspace_fragment>
+     }`,
+  });
+  const mountains = new T.Mesh(g, material);
   mountains.frustumCulled = false;
+  mountains.renderOrder = 103;
   return mountains;
 }
 
@@ -436,10 +499,10 @@ export function asphalt(
        vec2 ray=vec2(dot(-eye.xz,across),dot(-eye.xz,vec2(across.y,-across.x)))/max(.034,eye.y);
        vec2 lit=p+ray*${metres(STREET.lamp.y)}+jitter*vec2(2.1,11.);
        vec2 d=vec2(abs(lit.x)-${metres(STREET.lamp.x)},mod(lit.y+${metres(STREET.lamp.gap / 2)},${metres(STREET.lamp.gap)})-${metres(STREET.lamp.gap / 2)})*vec2(.88,.103);
-       vec3 lamp=lit.x>0.?vec3(.025,.56,1.):vec3(1.,.34,.085);
+       vec3 lamp=lit.x>0.?vec3(.62,.80,1.):vec3(1.,.42,.12);
        vec2 signAt=p+ray*${metres(STREET.fin.y)}+jitter*vec2(1.2,7.);
        vec2 sd=vec2(abs(signAt.x)-${metres(STREET.fin.x)},mod(signAt.y,${metres(STREET.fin.gap)})-${metres(STREET.fin.first)})*vec2(.74,.087);
-       vec3 signCol=signAt.x>0.?vec3(1.,.008,.11):vec3(.007,.68,1.);
+       vec3 signCol=vec3(1.,.80,.52);
        float energy=wet*fresnel*(.42+grit*.86);
        col+=energy*(lamp/(1.+dot(d,d)*3.5)+signCol*1.35/(1.+dot(sd,sd)*3.));
        float reds=tail(reflected.xy,jitter)+tail(reflected.zw,jitter);
@@ -533,7 +596,7 @@ export function shoulders(
          color*=mix(vec3(1.),vec3(.44,.43,.58),(1.-lit)*shadowPower);
        #endif
        vec3 fire=color*flares(ground,normal,1.);
-       gl_FragColor=vec4(mix(color*mix(vec3(.67,.68,.87),vec3(.09,.18,.41),night)+fire,haze,1.-exp(-.00009*depth*depth)),1.);
+       gl_FragColor=vec4(mix(color*mix(vec3(.67,.68,.87),vec3(.09,.18,.41),night)+fire,haze,1.-exp(-.000036*depth*depth)),1.);
        #include <colorspace_fragment>
      }`,
   });
