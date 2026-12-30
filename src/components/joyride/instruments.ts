@@ -13,9 +13,12 @@ import {
 } from "@/game/joyride/course";
 import { groundZero, wayOut } from "@/game/joyride/airstrike";
 import { holeAhead } from "@/game/joyride/craters";
-import type { JoyrideState } from "@/game/joyride/model";
+import type { Cut } from "@/game/joyride/director";
+import { drivetrain } from "@/game/joyride/drivetrain";
+import type { How, JoyrideState } from "@/game/joyride/model";
 import { strikeClock } from "@/game/joyride/presentation";
 import type { Settings } from "@/game/joyride/settings";
+import { pay } from "@/game/joyride/takedown";
 
 const ink = "#0a0e20",
   pink = "#ff2180",
@@ -89,6 +92,29 @@ function radar(g: CanvasRenderingContext2D, state: JoyrideState) {
     if (!ramp && !p.active) continue;
     locate(p.s, p.x);
     circle(point.x, point.z, ramp ? 4 : 3, ramp ? cyan : pink);
+  }
+  // Traffic is a dash along its lane, amber when it is coming at you. Wrecks are crosses.
+  for (const c of state.takedown?.civilians ?? []) {
+    if (Math.abs(c.s - state.car.s) > 125) continue;
+    locate(c.s, c.x);
+    g.save();
+    g.translate(point.x, point.z);
+    g.rotate(heading(c.s));
+    g.fillStyle = c.speed < 0 ? amber : "#cfd6ee";
+    g.fillRect(-1.6, -3.4, 3.2, 6.8);
+    g.restore();
+  }
+  for (const w of state.takedown?.wrecks ?? []) {
+    if (w.kind === "mustang" || Math.abs(w.body.s - c.s) > 125) continue;
+    locate(w.body.s, w.x);
+    g.beginPath();
+    for (const way of [1, -1]) {
+      g.moveTo(point.x - 3, point.z - 3 * way);
+      g.lineTo(point.x + 3, point.z + 3 * way);
+    }
+    g.strokeStyle = "#8f93ad";
+    g.lineWidth = 1.8;
+    g.stroke();
   }
   for (const hole of state.craters) {
     if (Math.abs(hole.s - c.s) > 125) continue;
@@ -166,9 +192,32 @@ export function strike(r: JoyrideState) {
   return { from, tell: 1, open: out.open, ttg: out.ttg, clear };
 }
 
-export function prompt(r: JoyrideState): Message {
+export const HOWS: Record<How, string> = {
+  rail: "Into the rail",
+  slam: "Slammed",
+  shunt: "From behind",
+  traffic: "Into traffic",
+  roadblock: "Into their own roadblock",
+  ramp: "Off the ramp",
+  stomp: "Landed on",
+  pileup: "Pile-up",
+  missile: "By their own missile",
+  revenge: "With your own wreck",
+};
+const CHAINS = ["TAKEDOWN", "DOUBLE TAKEDOWN", "TRIPLE TAKEDOWN"];
+const chained = (links: number) => CHAINS[links - 1] ?? "TAKEDOWN   ×" + links;
+const earned = (how: How, links: number) => "+$" + pay(how, links);
+
+/** `slow` is whether nitrous slows time in a crash. */
+export function prompt(r: JoyrideState, slow = false): Message {
   const recent = (t: number, d: number) => t >= 0 && r.elapsed - t < d;
   const { s, x, speed } = r.car;
+  const game = r.takedown;
+  const won = game?.log.at(-1);
+  if (won && recent(won.t, game!.crash ? 0.6 : 1.25))
+    return [chained(won.chain), acid, HOWS[won.how] + "   " + earned(won.how, won.chain)];
+  if (game?.crash)
+    return ["CRASHED", pink, "Steer into a cruiser" + (slow ? ". Hold nitro to slow time" : "")];
   if (r.capture > 0.05) {
     if (Math.abs(x) > 6 && s < YARD.start) return ["STEER " + word(-x), pink];
     return ["FLOOR IT!", pink];
@@ -189,6 +238,10 @@ export function prompt(r: JoyrideState): Message {
     return ["BOXED IN", pink, "Gap " + word(danger.open) + ", or nitro through"];
   if (danger) return ["CUTTING ACROSS", pink, "Go " + word(danger.open)];
   if (recent(r.lastEvaded, 1)) return ["MISSILE DODGED   +400", acid];
+  if (game && recent(game.lastBreach, 1.2)) return ["ROADBLOCK BREACHED", acid];
+  if (game && recent(game.lastNear, 0.7)) return ["NEAR MISS", acid];
+  if (game && game.oncomingNow > 30)
+    return ["ONCOMING   " + Math.floor(game.oncomingNow) + " M", amber];
   const hole = holeAhead(r);
   if (hole)
     return ["CRATER   " + Math.ceil(hole.s - s) + " M", amber, "Keep " + word(roundHole(r, hole))];
@@ -227,7 +280,7 @@ export function prompt(r: JoyrideState): Message {
     return [SECTORS[sector].name.toUpperCase(), white, "Act " + (sector + 1) + " of 3"];
   if (r.boosting) return ["NITRO", cyan];
   if (r.stars === 0) return ["LOST THE TAIL", acid];
-  if (r.elapsed < 3) return ["LOSE THE TAIL", acid];
+  if (r.elapsed < 3) return [game ? "WRECK THE PATROL" : "LOSE THE TAIL", acid];
   return ["", white];
 }
 
@@ -256,14 +309,28 @@ export interface Readout {
   fps?: number;
   /** Seconds behind (positive) or ahead of the best run here. */
   gap?: number;
-  settings: Pick<Settings, "hud" | "contrast" | "captions">;
+  /** The camera has left the car. */
+  cut?: Cut | null;
+  settings: Pick<Settings, "hud" | "contrast" | "captions" | "motion">;
 }
+
+/** The revs belong to the engine you hear. This one only turns the needle. */
+const gears = drivetrain();
+let turned = -1;
+function revs(r: JoyrideState) {
+  if (r.elapsed < turned) gears.reset();
+  const dt = Math.max(0, Math.min(0.1, r.elapsed - turned));
+  turned = r.elapsed;
+  const pull = r.braking ? 0 : Math.max(0, Math.min(1, (r.acceleration + 9) / 14));
+  const air = r.airtime > 0;
+  return gears.update(dt, Math.abs(r.car.speed), r.boosting ? 1 : pull * 0.72, air, r.drifting ? 1 : 0);
+} // prettier-ignore
 
 /** Native pixel HUD independent of the adaptive 3D drawing buffer. */
 export function instruments(
   canvas: HTMLCanvasElement,
   r: JoyrideState,
-  { touch, view, fps, gap, settings }: Readout,
+  { touch, view, fps, gap, cut, settings }: Readout,
 ) {
   const g = canvas.getContext("2d");
   if (!g) return;
@@ -301,6 +368,28 @@ export function instruments(
     g.fillText(value, x, y);
   };
 
+  const engine = revs(r);
+  if (cut === "takedown") {
+    // The hit has the screen to itself: black above and below, and its name.
+    const bar = Math.round(h * 0.085);
+    g.fillStyle = "#05060f";
+    g.fillRect(0, 0, w, bar);
+    g.fillRect(0, h - bar, w, bar);
+    const { how, chain } = r.takedown!.log.at(-1)!;
+    const title = chained(chain);
+    const px = Math.min(w * 0.115, h * 0.2);
+    g.save();
+    g.translate(w * 0.06, h - bar - px * 0.62);
+    g.transform(1, -0.05, -0.16, 1, 0, 0);
+    g.font = px + "px JoyRace, sans-serif";
+    const fit = Math.min(1, (w * 0.84) / g.measureText(title).width);
+    g.scale(fit, fit);
+    text(title, px * 0.045, px * 0.06, px, pink, "left");
+    text(title, 0, 0, px, acid, "left");
+    text(HOWS[how] + "   " + earned(how, chain), px * 0.05, px * 0.42, px * 0.34, white, "left");
+    g.restore();
+    return;
+  }
   const shade = g.createLinearGradient(0, 0, 0, h);
   shade.addColorStop(0, "#07041dbb");
   shade.addColorStop(0.27, "#07041d00");
@@ -324,7 +413,15 @@ export function instruments(
   g.fillRect(0, 38, 164, 5);
   g.fillStyle = acid;
   g.fillRect(0, 38, (164 * r.car.s) / LENGTH, 5);
-  text("JUMPS   " + r.jumps + " / 3", 0, 65, 18, white, "left");
+  const downs = r.takedown?.log.length;
+  text(
+    downs === undefined ? "JUMPS   " + r.jumps + " / 3" : "TAKEDOWNS   " + downs,
+    0,
+    65,
+    18,
+    white,
+    "left",
+  );
   text(view.toUpperCase(), 164, 65, 18, cyan, "right");
   // Bodywork empties as the car takes hits. Notches keep it readable without the colour.
   const body = 1 - r.damage;
@@ -374,7 +471,16 @@ export function instruments(
     g.stroke();
   }
   text(Math.floor(r.score).toLocaleString("en-US") + " PTS", 0, 53, 27, white, "right");
-  text("DRIFT  " + Math.floor(r.driftPoints).toLocaleString("en-US"), 0, 75, 18, acid, "right");
+  text(
+    r.takedown
+      ? "$" + r.takedown.cash.toLocaleString("en-US")
+      : "DRIFT  " + Math.floor(r.driftPoints).toLocaleString("en-US"),
+    0,
+    r.takedown ? 79 : 75,
+    r.takedown ? 24 : 18,
+    acid,
+    "right",
+  );
   g.restore();
 
   const patrol = threat(r);
@@ -421,7 +527,7 @@ export function instruments(
     wedge(danger.open, danger.open, acid, false);
   }
 
-  const [msg, col, detail] = prompt(r);
+  const [msg, col, detail] = prompt(r, settings.motion === "full");
   if (msg) {
     g.save();
     g.translate(
@@ -469,21 +575,37 @@ export function instruments(
   g.fillStyle = settings.contrast ? solid : "#0a0e2099";
   g.fill();
   const tyres = surface(r);
-  if (tyres) text(tyres[0], 0, -40, 17, tyres[1]);
-  for (let i = 0; i < 47; i++) {
-    g.save();
-    g.rotate((i / 46 - 0.5) * 4.55);
-    g.fillStyle = i / 46 > speed / 220 ? "#fff5" : r.boosting ? cyan : i > 37 ? pink : white;
-    g.fillRect(-1.5, -73, 3, i % 5 === 0 ? 11 : 7);
-    g.restore();
-  }
-  text(String(speed), 0, 15, 67);
-  text("KM/H", 0, 36, 17);
+  if (tyres) text(tyres[0], 0, -36, 17, tyres[1]);
+  // The revs run round the outside and the tank round the inside, blue to red as in the car.
+  const from = Math.PI * 0.75,
+    sweep = Math.PI * 1.5;
+  const ring = (radius: number, wide: number, color: string, a: number, b: number) => {
+    if (b <= a) return;
+    g.beginPath();
+    g.arc(0, 0, radius, from + sweep * a, from + sweep * b);
+    g.lineWidth = wide;
+    g.strokeStyle = color;
+    g.stroke();
+  };
+  const rpm = Math.min(1, engine.rpm);
+  ring(69, 7, "#fff3", 0, 0.82);
+  ring(69, 7, pink + "66", 0.83, 1);
+  ring(69, 7, white, 0, Math.min(rpm, 0.82));
+  ring(69, 7, pink, 0.83, rpm);
   for (let i = 0; i < 12; i++) {
-    g.fillStyle = i * 100 < r.nitro * 12 ? cyan : "#b0daff42";
-    g.fillRect(-58 + i * 10, 48, 8, 6);
+    const on = i * 100 < r.nitro * 12;
+    ring(
+      58,
+      6,
+      on ? (r.boosting ? white : cyan) : "#b0daff30",
+      i / 12 + 0.008,
+      (i + 1) / 12 - 0.008,
+    );
   }
-  text("NITRO", 0, 70, 16, cyan);
+  text(String(speed), 0, 17, 62);
+  text("KM/H", -9, 37, 16, white, "center");
+  text(String(engine.gear), 21, 38, 21, acid, "center");
+  text("NITRO", 0, 64, 16, cyan);
   g.restore();
   const { age } = storm(r);
   const caption = !settings.captions

@@ -135,6 +135,8 @@ function recover(state: JoyrideState) {
     state.status = "wrecked";
     return;
   }
+  // It comes back beaten straight, so it can take a few more. The price of a crash is the time.
+  state.damage *= 0.5;
   const { s, x } = clearSpot(state, car.s);
   Object.assign(car, { s, x, y: 0, yaw: 0, pitch: 0, roll: 0, steer: 0, speed: RESTART });
   game.wrecks = game.wrecks.filter((w) => w !== wreck);

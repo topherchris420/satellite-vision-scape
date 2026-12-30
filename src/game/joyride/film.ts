@@ -238,7 +238,7 @@ const PRINT = `
       float own=circle(here);
       vec3 sum=c; float total=1.;
       for(int i=0;i<26;i++){
-        float r=sqrt((float(i)+.5)/26.), a=float(i)*2.3999632+grain*.9;
+        float r=sqrt((float(i)+.5)/26.), a=(float(i)+grain)*2.3999632;
         vec2 p=st+vec2(cos(a)/aspect,sin(a))*r*.0135;
         float away=far(p), size=away<here?circle(away):min(circle(away),own);
         float w=smoothstep(0.,.0022,size-r*.0135+.0011);

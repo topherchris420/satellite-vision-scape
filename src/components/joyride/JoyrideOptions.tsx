@@ -44,6 +44,11 @@ const switches = [
   ["autoGas", "Auto gas", "Accelerates for you. Brake and drift still work."],
   ["ghost", "Best-run ghost", "Shows your fastest escape on the road, with the gap in seconds."],
   [
+    "cuts",
+    "Takedown camera",
+    "Leaves the car for a second to show a big hit. Off keeps you in your seat.",
+  ],
+  [
     "flashing",
     "Flashing lights",
     "Turn off for steady police lights, no lightning and no blast flash.",
@@ -118,7 +123,7 @@ export function JoyrideOptions({
           ["reduced", "Reduced"],
         ]}
         change={change}
-        note="Reduced removes shake, lean, zoom and motion blur."
+        note="Reduced removes shake, lean, zoom, motion blur, slow motion and camera cuts."
       />
       <Choice
         legend="HUD size"

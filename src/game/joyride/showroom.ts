@@ -124,7 +124,7 @@ export function showroom() {
       camera.lookAt(target);
       camera.fov = 38;
       const w = 1000 * camera.aspect;
-      camera.setViewOffset(w, 1000, wide ? 0.17 * w : 0, wide ? -40 : 200, w, 1000);
+      camera.setViewOffset(w, 1000, wide ? 0.2 * w : 0, wide ? -40 : 200, w, 1000);
       return far;
     },
   };

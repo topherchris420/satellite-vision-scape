@@ -216,8 +216,8 @@ describe("your own crash", () => {
     expect(state.car.speed).toBeGreaterThan(20);
     expect(state.elapsed).toBeLessThan(game.shield);
     expect(game.wrecks.some((w) => w.kind === "mustang")).toBe(false);
-    // Damage was counted once, not at every bounce.
-    expect(state.damage).toBe(damage);
+    // Damage was counted once, not at every bounce, and half of it is beaten out again.
+    expect(state.damage).toBeCloseTo(damage / 2, 9);
     car(state, { s: state.car.s + 15, x: state.car.x, speed: -18 });
     run(state, 0.6);
     expect(game.crash).toBeNull();

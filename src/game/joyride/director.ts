@@ -26,6 +26,25 @@ const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(v, hi
 /** Nowhere a camera can stand: inside a ramp or the containers behind it. */
 const shut = (s: number) => RAMPS.some((r) => s > r.s - r.length - 3 && s < r.blockade + 6);
 
+const other = new Vector3();
+/** How high a camera at `eye` has to be to clear the nearest car, on its wheels or not. */
+function over(state: JoyrideState, eye: Vector3, subject: Wreck): number {
+  let top = eye.y;
+  const clear = (x: number, y: number, z: number, half: number) => {
+    if (Math.hypot(x - eye.x, z - eye.z) < 3.9 && y + half + 1 > eye.y && y - half - 1 < eye.y)
+      top = Math.max(top, y + half + 1);
+  };
+  const game = state.takedown!;
+  for (const o of [state.car, ...state.police, ...game.civilians]) {
+    if (!o.active || (o === state.car && game.crash)) continue;
+    const { x, y, z } = path(o.s, o.x, o.y + 1, other);
+    clear(x, y, z, 1.1);
+  }
+  for (const { id, body, reach } of game.wrecks)
+    if (id !== subject.id) clear(body.p.x, body.p.y, body.p.z, reach.y);
+  return top;
+}
+
 export function director() {
   let clock = 0,
     heard = 0,
@@ -34,7 +53,9 @@ export function director() {
     crashed = -1,
     dip = -9,
     cut: { wreck: number; since: number; ahead: number; side: number; up: number } | null = null,
-    rested = -9;
+    rested = -9,
+    /** How far the crash camera has been lifted over something. */
+    lift = 0;
   /** From the wreck to the crash camera: along, across, up. */
   const off = new Vector3();
   const eye = new Vector3(),
@@ -82,6 +103,7 @@ export function director() {
         if (crashed < 0) {
           crashed = clock;
           off.set(-7.4, state.car.x * -0.05, 2.7);
+          lift = 0;
         }
         cut = null;
       } else crashed = -1;
@@ -123,6 +145,10 @@ export function director() {
         off.z += (2.3 - off.z) * k;
         path(w.body.s + off.x, clamp(w.x + off.y, -6.6, 6.6), 0, eye);
         eye.y = Math.max(eye.y + 1.1, eye.y + p.y * 0.45 + off.z);
+        const up = over(state, eye, w) - eye.y;
+        // Up at once, down gently.
+        lift = Math.max(up, lift + (up - lift) * k * 0.7);
+        eye.y += lift;
         look.copy(p).lerp(path(w.body.s + 9, w.x * 0.8, 0.6), 0.22);
         camera.fov = 56 + portrait * 25;
       } else {
@@ -130,11 +156,8 @@ export function director() {
         const s = w.body.s + cut!.ahead * (1 - 0.16 * t);
         const x = clamp(w.x + cut!.side * (3.1 - 1.5 * t), -6.2, 6.2);
         path(s, x, 0, eye);
-        let up = cut!.up + 0.5 * t;
-        // Over the roof of whoever is parked there.
-        for (const o of [state.car, ...state.police, ...state.takedown!.civilians])
-          if (o.active && Math.abs(o.s - s) < 3.6 && Math.abs(o.x - x) < 2) up = 3.4;
-        eye.y += up;
+        eye.y += cut!.up + 0.5 * t;
+        eye.y = over(state, eye, w);
         // You are in the picture too.
         path(state.car.s, state.car.x, state.car.y + 0.7, look).lerp(p, 0.72);
         camera.fov = 50 - 7 * t + portrait * 25;

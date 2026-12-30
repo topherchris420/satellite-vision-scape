@@ -9,6 +9,8 @@ export interface Settings {
   /** Fight the patrol, or only outrun it. */
   event: (typeof EVENTS)[number];
   mode: Mode;
+  /** Leave the upgrades in the garage, and race on the stock car's board. */
+  stock: boolean;
   /** Air One and its missiles, on their own record board. Off is the classic course. */
   helicopter: boolean;
   /** Auto picks from the device. Light drops the mirror pass and thins the rain. */
@@ -37,6 +39,7 @@ export function defaults(reducedMotion = false): Settings {
   return {
     event: "takedown",
     mode: "arcade",
+    stock: false,
     helicopter: true,
     graphics: "auto",
     resolution: 1,
@@ -57,6 +60,7 @@ export function defaults(reducedMotion = false): Settings {
 const allowed: { [K in keyof Settings]: readonly Settings[K][] } = {
   event: EVENTS,
   mode: ["arcade", "expert"],
+  stock: [true, false],
   helicopter: [true, false],
   graphics: GRAPHICS,
   resolution: [1, 0.75, 0.5],

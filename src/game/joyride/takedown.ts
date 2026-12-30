@@ -13,6 +13,10 @@ export const HEAVY_AT = 4;
 export const POINTS = 1000;
 export const PAY = 150;
 
+/** What a takedown pays. What you did yourself is worth more than what followed from it. */
+export const worth = (how: How) => (how === "revenge" ? 2 : how === "pileup" ? 0.5 : 1);
+export const pay = (how: How, links: number) => (PAY + 50 * Math.min(links - 1, 5)) * worth(how);
+
 export const freshUnit = (heavy = false): Unit => ({
   hurt: 0,
   shoved: -9,
@@ -90,12 +94,10 @@ export function fell(
   }
   if (!how) return w;
   const links = chain(state) + 1;
-  // What you did yourself is worth more than what followed from it.
-  const worth = how === "revenge" ? 2 : how === "pileup" ? 0.5 : 1;
-  const points = POINTS * Math.min(links, 6) * worth;
+  const points = POINTS * Math.min(links, 6) * worth(how);
   game.chain = links;
   game.bestChain = Math.max(game.bestChain, links);
-  game.cash += (PAY + 50 * Math.min(links - 1, 5)) * worth;
+  game.cash += pay(how, links);
   game.log.push({ t: state.elapsed, how, chain: links, points, wreck: w.id });
   state.score += points;
   state.nitro = 100;
