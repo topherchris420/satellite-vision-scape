@@ -97,13 +97,28 @@ export function trackside(kit: SceneryBatch, from: number, to: number) {
   }
   for (const turn of CURVES) {
     const outside = -Math.sign(turn.angle);
-    for (let s = turn.start - 8; s < turn.end; s += 8) {
+    // Give the surveyed exteriors room above the guardrail. Smaller
+    // retroreflective turn boards sit at the driver's eye level here.
+    const bySite = turn.start >= 1380;
+    for (let s = turn.start - 8; s < turn.end; s += bySite ? 15 : 10) {
       if (!inside(s) || (outside > 0 && s > YARD.start && s < YARD.end + 4)) continue;
       site(s, outside * (HALF_WIDTH + 1));
-      box(0, 1.7, 0, 0.22, 3.4, 0.21, silver);
-      box(-outside * 0.13, 2.24, 0, 0.19, 2.54, 3.6, black);
+      const scale = bySite ? 0.52 : 0.8,
+        y = 1.04 + 1.18 * scale;
+      box(0, y / 2, 0, 0.12, y, 0.12, silver);
+      box(-outside * 0.13, y, 0, 0.13, 2.54 * scale, 3.6 * scale, black);
       for (const a of [-1, 1])
-        box(-outside * 0.34, 2.24 + 0.45 * a, 0, 0.09, 0.31, 1.55, amber, true, -a * 0.68);
+        box(
+          -outside * 0.24,
+          y + 0.45 * a * scale,
+          0,
+          0.08,
+          0.34 * scale,
+          1.55 * scale,
+          amber,
+          true,
+          -a * 0.68,
+        );
     }
   }
   for (const [start, end] of GATES) {

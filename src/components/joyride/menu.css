@@ -1,0 +1,681 @@
+/* The route remains in view while the player chooses a race. */
+.joy-start {
+  --gutter: clamp(24px, 5.4vw, 106px);
+  padding-inline: max(var(--gutter), env(safe-area-inset-left))
+    max(var(--gutter), env(safe-area-inset-right));
+  background:
+    linear-gradient(90deg, #060719f2, #0a081ddb 25%, #0b081f77 39%, transparent 59%),
+    linear-gradient(0deg, #08081df5, #09082399 10%, transparent 28%, transparent 80%, #09071c5c),
+    var(--event-picture) 68% 54% / cover;
+}
+.joy-start .joy-content {
+  width: min(440px, 39vw);
+  padding: clamp(10px, 2vh, 30px) 0 0;
+}
+.joy-start h1 {
+  font-size: clamp(74px, min(9.7vw, 14vh), 146px);
+  margin: 0.15em 0 0.5em;
+  line-height: 0.88;
+  transform: rotate(-4deg) skewX(-3deg);
+}
+.joy-start h1 span {
+  transform: rotate(-4deg) translate(0.64em, -0.15em);
+  text-shadow: 3px 5px #090720;
+  line-height: 0.58;
+}
+.joy-select {
+  display: flex;
+  gap: 5px;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  min-width: 0;
+}
+.joy-select legend,
+.joy-select input,
+.joy-air input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+  overflow: hidden;
+}
+.joy-select label,
+.joy-air {
+  flex: 1 1 0;
+  min-width: 0;
+  cursor: pointer;
+}
+.joy-select span,
+.joy-air span {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  text-align: center;
+  border: 1px solid #e6e9ff42;
+  background: #0b0c23bd;
+  color: #e3e2ee;
+  text-shadow: none;
+  white-space: nowrap;
+}
+.joy-events {
+  margin: 0 4px;
+  transform: skew(-7deg);
+}
+.joy-events span {
+  min-height: 47px;
+  gap: 4px;
+  font:
+    clamp(16px, 1.5vw, 20px)/1 JoyRace,
+    sans-serif;
+  text-transform: uppercase;
+}
+.joy-events label:nth-of-type(2) {
+  flex-grow: 1.13;
+}
+.joy-events label:nth-of-type(3) {
+  flex-grow: 0.68;
+}
+.joy-events label:nth-of-type(4) {
+  flex-grow: 0.89;
+}
+.joy-events svg {
+  width: 17px;
+  transform: skew(7deg);
+}
+@media (max-width: 420px), (max-width: 650px) and (orientation: landscape) {
+  .joy-events label svg {
+    display: none;
+  }
+}
+.joy-select input:checked + span {
+  border-color: var(--acid);
+  color: var(--acid);
+  background: linear-gradient(95deg, #ddff402e, #ddff400e), #0a0c1d;
+  box-shadow: inset 0 -3px var(--acid);
+}
+.joy-select label:hover span,
+.joy-air:hover span {
+  border-color: var(--aqua);
+}
+.joy-select input:focus-visible + span,
+.joy-air input:focus-visible + span {
+  outline: 3px solid white;
+  outline-offset: 3px;
+}
+.joy-target {
+  width: min(100%, 440px);
+  font-size: clamp(11px, 1.65vh, 14px);
+  font-weight: 600;
+}
+.joy-target > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+  color: white;
+}
+.joy-target strong {
+  font:
+    1.7em/1 JoyRace,
+    sans-serif;
+  text-transform: uppercase;
+  color: var(--acid);
+}
+.joy-target table {
+  margin-block: 0.65em;
+  background: #08061ca6;
+  width: 100%;
+  font-variant-numeric: tabular-nums;
+}
+.joy-target th,
+.joy-target td {
+  text-align: right;
+  padding: 0.25em 0.6em;
+}
+.joy-target thead,
+.joy-target tr:nth-child(3) {
+  color: #cecede;
+}
+.joy-target th[scope="row"] {
+  text-align: left;
+}
+.joy-target tbody tr:first-child {
+  border-block: 1px solid #38edff55;
+  color: var(--aqua);
+  font:
+    1.55em/1 JoyRace,
+    sans-serif;
+  text-transform: uppercase;
+}
+.joy-target tbody tr:first-child > * {
+  padding-inline: 0.38em;
+  font-weight: 400;
+}
+.joy-screening {
+  text-decoration: none;
+  white-space: nowrap;
+}
+.joy-start .joy-screening {
+  min-height: 48px;
+  font:
+    20px/1 JoyRace,
+    sans-serif;
+  text-transform: uppercase;
+}
+@media (max-width: 440px), (max-height: 480px) {
+  .joy-start .joy-screening {
+    min-height: 40px;
+    padding-inline: 7px;
+    font-size: 16px;
+  }
+  .joy-target table {
+    margin-block: 0.35em;
+  }
+  .joy-target strong {
+    font-size: 1.45em;
+  }
+}
+@media (max-width: 365px) {
+  .joy-screening svg {
+    display: none;
+  }
+}
+.joy-briefing {
+  margin: clamp(12px, 2.4vh, 25px) 0;
+}
+.joy-briefing h2 {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: clamp(22px, 3.6vh, 30px);
+}
+.joy-briefing h2 span {
+  flex-shrink: 0;
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  color: var(--aqua);
+  font-size: 0.74em;
+}
+.joy-briefing h2 span:first-child {
+  margin-left: auto;
+}
+.joy-briefing p {
+  font-size: clamp(13px, 1.86vh, 15px);
+  margin: 6px 0 0;
+  min-height: 4.3em;
+  max-width: 100%;
+  line-height: 1.45;
+  color: #e4e4f0;
+}
+.joy-rules {
+  display: flex;
+  gap: 11px;
+  min-height: 40px;
+  font-size: 13px;
+  font-weight: 650;
+}
+.joy-overlay .joy-rules {
+  margin-top: 16px;
+}
+.joy-rules .joy-select {
+  flex: 1.18;
+  gap: 0;
+}
+.joy-rules .joy-select label:first-of-type span {
+  border-radius: 6px 0 0 6px;
+}
+.joy-rules .joy-select label:last-of-type span {
+  border-radius: 0 6px 6px 0;
+}
+.joy-rules input:checked + span {
+  border-color: var(--aqua);
+  color: var(--aqua);
+  background: #092536ec;
+  box-shadow: none;
+}
+.joy-air span {
+  gap: 10px;
+  border-radius: 6px;
+}
+.joy-rules:has(.joy-weather) .joy-select {
+  flex: 1.58;
+}
+.joy-air.joy-weather {
+  flex: 0.82;
+}
+.joy-weather span {
+  gap: 6px;
+}
+.joy-rules .joy-weather input:checked + span {
+  color: #ffdd75;
+  background: #3c250ee8;
+  border-color: #ffcf48;
+}
+.joy-air i {
+  flex-shrink: 0;
+  width: 29px;
+  height: 16px;
+  padding: 3px;
+  background: #a7abcada;
+  border-radius: 10px;
+}
+.joy-air i:after {
+  display: block;
+  content: "";
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #09091d;
+}
+.joy-air input:checked + span i {
+  background: var(--aqua);
+}
+.joy-air input:checked + span i:after {
+  transform: translateX(13px);
+}
+.joy-start .joy-cta {
+  gap: 17px;
+  flex-wrap: wrap;
+  margin: clamp(15px, 2.8vh, 28px) 0;
+}
+.joy-start .joy-cta button:first-child {
+  flex: 1;
+  justify-content: space-between;
+  margin-inline: 4px;
+  font-size: clamp(21px, 2.1vw, 28px);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .joy-loader {
+    animation: joy-rotate 1s linear infinite;
+  }
+  @keyframes joy-rotate {
+    to {
+      rotate: 1turn;
+    }
+  }
+}
+.joy-start button.joy-restart {
+  min-height: 50px;
+  min-width: 32%;
+  font-family: JoyRace, sans-serif;
+  font-size: 20px;
+  font-weight: 400;
+  text-transform: uppercase;
+}
+.joy-start button.joy-restart b {
+  font-weight: inherit;
+}
+.joy-start .joy-cta strong {
+  width: 100%;
+  font-size: 15px;
+}
+.joy-start .joy-keys {
+  line-height: 1.9;
+  font-size: 12px;
+}
+.joy-start .jr-film-links {
+  gap: 10px;
+  justify-content: space-between;
+  margin-top: 10px;
+}
+.joy-start .jr-film-links a {
+  flex: 0 1 auto;
+  display: flex;
+  min-height: 34px;
+  padding: 0;
+  background: transparent;
+  border: none;
+  color: #f8f6ff;
+  white-space: nowrap;
+}
+.joy-start .jr-film-links a:hover {
+  color: var(--aqua);
+}
+.joy-start .jr-film-links small {
+  color: #bcb7d6;
+  margin: 0;
+}
+.joy-course {
+  position: absolute;
+  display: flex;
+  align-items: flex-end;
+  gap: 16px;
+  bottom: max(4vh, env(safe-area-inset-bottom));
+  right: var(--gutter);
+  text-align: right;
+  margin: 0;
+  color: #f6f5fd;
+  text-shadow: 0 1px 5px #08081d;
+}
+.joy-course svg {
+  width: clamp(145px, 15vw, 260px);
+  filter: drop-shadow(0 1px 4px #08081dbb);
+}
+.joy-course figcaption {
+  font:
+    21px/1.1 JoyRace,
+    sans-serif;
+  text-transform: uppercase;
+}
+.joy-course b {
+  font-weight: 400;
+  color: var(--acid);
+}
+.joy-course small {
+  text-transform: none;
+  font:
+    500 12px/1.3 system-ui,
+    sans-serif;
+}
+.joy-course a {
+  color: white;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.joy-course a:hover {
+  color: var(--aqua);
+}
+@media (min-width: 801px) and (max-width: 1140px) and (orientation: landscape) {
+  .joy-start .joy-content {
+    width: 380px;
+    max-width: 48vw;
+  }
+  .joy-course {
+    flex-direction: column;
+    gap: 4px;
+  }
+  .joy-events span {
+    font-size: 18px;
+  }
+}
+@media (max-height: 750px) and (min-width: 801px) {
+  .joy-start {
+    padding-block: 14px;
+  }
+  .joy-start h1 {
+    font-size: min(12.6vh, 9.1vw);
+  }
+  .joy-start .joy-content {
+    padding: 10px 0 0;
+  }
+  .joy-start .joy-cta {
+    margin-block: 14px;
+  }
+  .joy-start .joy-cta button:first-child {
+    min-height: 48px;
+  }
+  .joy-start .joy-cta button.joy-restart {
+    min-height: 46px;
+  }
+  .joy-start .joy-briefing {
+    margin-block: 12px;
+  }
+  .joy-start .joy-keys {
+    line-height: 1.72;
+  }
+  .joy-start .jr-film-links {
+    margin-top: 0;
+  }
+}
+@media (orientation: portrait) {
+  .joy-start.joy-menu:not(.joy-overlay) {
+    --photo: max(228px, 39svh, 57vw);
+    padding: max(14px, env(safe-area-inset-top)) 5vw max(24px, env(safe-area-inset-bottom));
+    align-items: center;
+    background:
+      linear-gradient(180deg, #09071c85, transparent 22%, transparent 66%, #09071c) top/100%
+        var(--photo) no-repeat,
+      var(--event-picture) 89% top / auto var(--photo) no-repeat,
+      #09071c;
+  }
+  .joy-start .joy-content {
+    width: min(100%, 500px);
+    padding: 0;
+    margin: 0;
+  }
+  .joy-start h1 {
+    margin: 0;
+    font-size: clamp(44px, 12vw, 75px);
+    text-shadow: 2px 3px #090720;
+    height: calc(var(--photo) - 66px);
+  }
+  .joy-start h1 span {
+    transform: translate(0.36em, -0.03em) rotate(-3deg);
+  }
+  .joy-start .joy-kicker {
+    display: none;
+  }
+  .joy-start .joy-nav {
+    margin-bottom: 10px;
+  }
+  .joy-start .joy-briefing {
+    margin-block: 12px;
+  }
+  .joy-start .joy-cta {
+    margin-block: 18px;
+  }
+  .joy-start .joy-cta button:first-child {
+    min-height: 48px;
+    padding-inline: 14px;
+  }
+  .joy-start .joy-cta button.joy-restart {
+    padding-inline: 10px;
+    min-height: 46px;
+  }
+  .joy-course {
+    position: static;
+    flex-direction: row;
+    width: min(100%, 500px);
+    justify-content: space-between;
+    margin-top: 14px;
+    padding-top: 16px;
+    border-top: 1px solid #ffffff2e;
+    gap: 8px;
+  }
+  .joy-course svg {
+    width: 36%;
+  }
+  .joy-course figcaption {
+    font-size: 18px;
+  }
+}
+@media (max-width: 540px) {
+  .joy-start .joy-nav button,
+  .joy-start .joy-nav a {
+    padding-inline: 6px;
+    min-height: 38px;
+    min-width: 38px;
+  }
+  .joy-nav a span {
+    display: none;
+  }
+  .joy-events svg {
+    width: 16px;
+  }
+  .joy-events span {
+    min-height: 42px;
+    gap: 4px;
+  }
+  .joy-rules {
+    gap: 7px;
+    font-size: 12px;
+  }
+  .joy-air span {
+    gap: 6px;
+  }
+  .joy-briefing h2 {
+    font-size: 22px;
+    gap: 8px;
+  }
+  .joy-start .joy-cta {
+    gap: 12px;
+  }
+  .joy-start button.joy-restart {
+    font-size: 18px;
+  }
+  .joy-start .jr-film-links {
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .joy-start .jr-film-links a {
+    flex: 1;
+    font-size: 12px;
+    gap: 4px;
+  }
+  .joy-start .jr-film-links svg {
+    display: block;
+    width: 11px;
+  }
+}
+@media (max-width: 360px) {
+  .joy-rules:has(.joy-weather) {
+    gap: 5px;
+    font-size: 11px;
+  }
+  .joy-rules:has(.joy-weather) .joy-air span {
+    gap: 3px;
+  }
+  .joy-start .joy-nav {
+    gap: 3px;
+  }
+  .joy-start .joy-nav button,
+  .joy-start .joy-nav a {
+    min-width: 34px;
+    padding-inline: 4px;
+  }
+  .joy-air span {
+    font-size: 11px;
+  }
+  .joy-rules .joy-select {
+    flex: 1;
+  }
+  .joy-start .joy-cta button:first-child {
+    padding-inline: 8px;
+    font-size: 18px;
+  }
+  .joy-start .joy-cta button.joy-restart {
+    padding-inline: 7px;
+    font-size: 16px;
+  }
+  .joy-events svg {
+    display: none;
+  }
+}
+@media (orientation: landscape) and (max-height: 600px),
+  (orientation: landscape) and (max-width: 800px) {
+  .joy-start.joy-menu:not(.joy-overlay) {
+    padding: max(9px, env(safe-area-inset-top)) max(4vw, env(safe-area-inset-right)) 12px
+      max(4vw, env(safe-area-inset-left));
+    background:
+      linear-gradient(90deg, #09071cf9, #09071ccd 39%, transparent 78%),
+      linear-gradient(0deg, #09071ccf, transparent 21%),
+      var(--event-picture) 68% center/cover;
+  }
+  .joy-start .joy-content {
+    width: min(385px, 60vw);
+    margin: auto 0;
+    padding-block: 4px;
+  }
+  .joy-start .joy-kicker {
+    display: none;
+  }
+  .joy-start h1 {
+    font-size: clamp(34px, 11svh, 56px);
+    margin: 4px 0 17px;
+  }
+  .joy-start h1 span {
+    display: inline-block;
+    transform: translate(0.14em, 0) rotate(-5deg);
+  }
+  .joy-start .joy-nav button,
+  .joy-start .joy-nav a {
+    min-height: 34px;
+  }
+  .joy-events span {
+    font-size: 17px;
+    min-height: 36px;
+  }
+  .joy-events svg {
+    width: 16px;
+  }
+  .joy-start .joy-briefing {
+    margin-block: 10px;
+  }
+  .joy-start .joy-briefing h2 {
+    font-size: 20px;
+  }
+  .joy-start .joy-briefing p {
+    font-size: 12px;
+    line-height: 1.4;
+    margin-top: 4px;
+    min-height: 0;
+  }
+  .joy-rules {
+    min-height: 34px;
+    font-size: 12px;
+  }
+  .joy-start .joy-cta {
+    margin-block: 11px;
+  }
+  .joy-start .joy-cta button:first-child,
+  .joy-start button.joy-restart {
+    min-height: 40px;
+    padding-inline: 12px;
+  }
+  .joy-start .joy-keys {
+    font-size: 11px;
+    line-height: 1.5;
+  }
+  .joy-start .jr-film-links {
+    margin-top: 0;
+  }
+  .joy-course {
+    flex-direction: column;
+    gap: 3px;
+    background: #0a0b20a6;
+    padding: 6px 10px;
+    border-radius: 6px;
+    bottom: 11px;
+  }
+  .joy-course svg {
+    width: 100px;
+  }
+  .joy-course figcaption {
+    font-size: 16px;
+  }
+  .joy-course small {
+    font-size: 11px;
+  }
+}
+@media (orientation: landscape) and (max-width: 710px) {
+  .joy-course {
+    max-width: 27vw;
+  }
+  .joy-course svg {
+    max-width: 100%;
+  }
+  .joy-course figcaption {
+    font-size: 14px;
+  }
+}
+
+@media (max-width: 1140px) {
+  .joy-start .jr-film-links small {
+    display: none;
+  }
+}
+@media (orientation: landscape) and (max-height: 400px) {
+  .joy-start .joy-briefing {
+    margin-block: 7px;
+  }
+  .joy-start h1 {
+    margin-bottom: 13px;
+  }
+  .joy-course svg {
+    display: none;
+  }
+}

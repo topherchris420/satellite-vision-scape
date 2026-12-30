@@ -18,7 +18,8 @@ export const SIZE: Record<CivilianKind, { long: number; wide: number }> = {
   van: { long: 2.6, wide: 1 },
   truck: { long: 3.9, wide: 1.2 },
 };
-const LANES = { with: [2, 5.1], against: [-1.9, -5.1] };
+// Australian traffic keeps left. Positive road X is on the driver's right.
+const LANES = { with: [-2, -5.1], against: [1.9, 5.1] };
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(v, hi));
 
 /** The stretch before a ramp and behind its roadblock is closed to traffic. */
@@ -75,14 +76,21 @@ function clearAhead(state: JoyrideState, c: Civilian, look: number): number {
   return room;
 }
 
-export function traffic(state: JoyrideState, dt: number) {
+/** Also used to populate the road on the first frame of a rolling start. */
+export function wakeTraffic(state: JoyrideState) {
   const game = state.takedown!;
   const { car } = state;
-  while (game.met < game.road.length && game.road[game.met].s < car.s + WAKE)
+  const ahead = game.duel ? Math.max(car.s, state.police[0].s) : car.s;
+  const behind = game.duel ? Math.min(car.s, state.police[0].s) : car.s;
+  while (game.met < game.road.length && game.road[game.met].s < ahead + WAKE)
     game.civilians.push({ ...game.road[game.met++] });
-  if (game.civilians.some((c) => c.s < car.s - 70))
-    game.civilians = game.civilians.filter((c) => c.s >= car.s - 70);
+  if (game.civilians.some((c) => c.s < behind - 70))
+    game.civilians = game.civilians.filter((c) => c.s >= behind - 70);
+}
 
+export function traffic(state: JoyrideState, dt: number) {
+  wakeTraffic(state);
+  const game = state.takedown!;
   for (const c of game.civilians) {
     const way = c.yaw ? -1 : 1;
     const pace = Math.abs(c.speed);
@@ -112,17 +120,17 @@ export function nerve(state: JoyrideState, previousS: number, dt: number) {
   const flying = car.y > 1.2;
   for (const c of game.civilians) {
     if (c.passed || car.s < c.s) continue;
-    // Already behind when it woke, or level as you came back from a crash.
+    // Pay just once. Clipping a bumper is a collision, not a near miss.
     c.passed = true;
     const gap = Math.abs(c.x - car.x) - SIZE[c.kind].wide - 0.94;
-    if (flying || game.crash || gap > CLOSE || car.speed - c.speed < FAST) continue;
+    if (flying || game.crash || gap < 0 || gap > CLOSE || car.speed - c.speed < FAST) continue;
     if (state.elapsed < game.shield) continue;
     game.nearMisses++;
     game.lastNear = state.elapsed;
     state.score += 200;
     state.nitro = Math.min(100, state.nitro + 10);
   }
-  if (car.x < -0.8 && car.speed > 30 && !flying && !game.crash) {
+  if (car.x > 0.8 && car.x < HALF_WIDTH && car.speed > 30 && !flying && !game.crash) {
     const far = Math.max(0, car.s - previousS);
     game.oncoming += far;
     game.oncomingNow += far;

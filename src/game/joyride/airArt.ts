@@ -197,6 +197,7 @@ export function airArt(
     up = new T.Vector3(0, 1, 0);
 
   function explode(state: JoyrideState, b: Blast, reduced: boolean) {
+    if (state.elapsed - b.t > 0.55) return;
     const n = (full: number) => Math.round(full * (lite ? 0.34 : 1) * (reduced ? 0.55 : 1));
     const a = heading(b.s);
     path(b.s, b.x, b.y + 0.3, p);

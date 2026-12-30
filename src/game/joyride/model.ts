@@ -16,6 +16,8 @@ export interface Rider {
 }
 
 export interface Pursuer extends Rider {
+  /** In a duel the first car in the pack is racing you, with no power to arrest. */
+  rival?: true;
   lateral: number;
   recovery: number;
   /** 0 to 1 while the cruiser signals a move. At 1 it commits. */
@@ -129,6 +131,8 @@ export type Play = "none" | "ram" | "box" | "cut";
 
 /** How a cruiser was taken out. */
 export type How =
+  | "counter"
+  | "spin"
   | "rail"
   | "slam"
   | "shunt"
@@ -155,7 +159,11 @@ export interface Civilian extends Rider {
   passed: boolean;
 }
 
-export type WreckKind = "cruiser" | "mustang" | CivilianKind;
+export type WreckKind = "cruiser" | "mustang" | "coupe" | CivilianKind;
+/** Contact in metres relative to the rigid body's centre, before it rolls away. */
+export interface Dent extends Vec {
+  force: number;
+}
 /** A car that has stopped being one: a rigid box in world space until it lies still. */
 export interface Wreck {
   id: number;
@@ -171,6 +179,10 @@ export interface Wreck {
   /** Until then, whatever it hits is your doing. */
   credit: number;
   lastBang: number;
+  /** Up to two distinct areas of permanent deformation. */
+  dents: Dent[];
+  /** Preserve the strike that took the car off its wheels, even if later hits are deeper. */
+  initialHit?: Dent;
   burning: boolean;
 }
 
@@ -180,6 +192,12 @@ export interface Bang {
   p: Vec;
   v: Vec;
   force: number;
+  /** Contact pair and kinetic energy dissipated in joules for a secondary hit. */
+  pair?: [number, number];
+  joules?: number;
+  /** For a collision with the environment. */
+  owner?: number;
+  surface?: "road" | "rail" | "wood";
 }
 
 /** What Takedown knows about a cruiser beyond how it drives. Same order as `police`. */
@@ -202,9 +220,35 @@ export interface TakedownEvent {
   chain: number;
   points: number;
   wreck: number;
+  /** Seconds earned on this takedown, for the sprint HUD and timing. */
+  bonus?: number;
+  rival?: true;
+}
+
+export interface Flight {
+  airtime: number;
+  vertical: number;
+  ramp: number;
+}
+
+/** The gold coupé drives at police[0], sharing contact and warning rules with
+ * the rest of the pack. Its position belongs to it, even after a takedown. */
+export interface Duel extends Flight {
+  wreck: number | null;
+  shield: number;
+  boosting: boolean;
+  nitro: number;
+  jumps: number;
 }
 
 export interface Takedown {
+  /** Dry race conditions belong to the recorded run. */
+  dry: boolean;
+  /** The rolling-start sprint beside the radomes. */
+  rush: boolean;
+  duel: Duel | null;
+  /** Seconds spent pushing continuously against a rail. */
+  railTime: number;
   build: Build;
   tune: Tune;
   units: Unit[];
@@ -215,12 +259,18 @@ export interface Takedown {
   wrecks: Wreck[];
   made: number;
   bangs: Bang[];
+  collisions: number;
+  biggestHit: number;
+  /** A side ram is edge-triggered and has to meet another body to do damage. */
+  ram: { held: number; side: number; fired: number; hit: number; kicks: number };
   log: TakedownEvent[];
   chain: number;
   bestChain: number;
   cash: number;
   /** You, off your wheels: since when, and which wreck is yours. */
-  crash: { since: number; wreck: Wreck } | null;
+  crash: { since: number; wreck: Wreck; kicked: boolean; lean: number } | null;
+  /** Slow-motion hold belongs to the crash until the driver releases it. */
+  releaseNitro: boolean;
   crashes: number;
   lastRecovery: number;
   /** Nothing in the road can hurt you before this. */
@@ -246,9 +296,11 @@ export interface JoyrideInput {
   steer: number;
   boost: boolean;
   handbrake: boolean;
+  /** Tap left (-1) or right (1). Only Takedown listens. */
+  ram?: number;
 }
 
-export interface JoyrideState {
+export interface JoyrideState extends Flight {
   mode: Mode;
   /** Null in the classic chase, where the police cannot be fought. */
   takedown: Takedown | null;
@@ -275,7 +327,7 @@ export interface JoyrideState {
   roadblocks: Rider[];
   panels: { s: number; x: number; hitAt: number }[];
   elapsed: number;
-  status: "running" | "escaped" | "busted" | "timeout" | "wrecked";
+  status: "running" | "escaped" | "busted" | "timeout" | "wrecked" | "outrun";
   stars: number;
   heat: number;
   capture: number;
@@ -296,16 +348,13 @@ export interface JoyrideState {
   lastClear: number;
   lastAirTime: number;
   lastBoost: number;
-  airtime: number;
   jumps: number;
   bestJump: number;
-  vertical: number;
   lateral: number;
   driftAngle: number;
   lastCrash: number;
   lastSmash: number;
   lastTag: number;
-  ramp: number;
   cleared: boolean;
   jumpStart: number;
   gapTime: number;

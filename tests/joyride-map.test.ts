@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { path, HALF_WIDTH } from "../src/game/joyride/course";
 import { beside, bearing, FACILITY, onCourse, openRuns } from "../src/game/joyride/facility";
 import { plantings } from "../src/game/joyride/bush";
+import { shoulderGeometry } from "../src/game/joyride/shoulderGeometry";
 import { SUN } from "../src/game/joyride/sunset";
 import { buildings, dishes, domes } from "../src/lib/site-layout";
 
@@ -58,6 +59,40 @@ describe("Pine Gap beside the race", () => {
     for (const line of [...FACILITY.fences, ...FACILITY.roads])
       for (const run of openRuns(line, 4))
         for (const p of run) expect(beside(p).clear).toBeGreaterThan(4);
+  });
+
+  test("worn tracks and creek banks face up, with no folded joins or incursions onto the course", () => {
+    const geometry = shoulderGeometry();
+    const p = geometry.getAttribute("position"),
+      wear = geometry.getAttribute("wear");
+    const indices = geometry.index!.array;
+    const kinds = new Set<number>();
+    let area = Infinity,
+      clearance = Infinity,
+      clipped = 0;
+    for (let i = 0; i < indices.length; i += 3) {
+      const a = indices[i],
+        b = indices[i + 1],
+        c = indices[i + 2];
+      const kind = wear.getW(a);
+      if (!kind) continue;
+      kinds.add(kind);
+      const up =
+        (p.getZ(b) - p.getZ(a)) * (p.getX(c) - p.getX(a)) -
+        (p.getX(b) - p.getX(a)) * (p.getZ(c) - p.getZ(a));
+      area = Math.min(area, up);
+    }
+    for (let i = 0; i < p.count; i++) {
+      if (!wear.getW(i)) continue;
+      const { clear } = beside([p.getX(i), p.getZ(i)]);
+      clearance = Math.min(clearance, clear);
+      if (clear < 10 && Math.min(wear.getY(i), wear.getZ(i)) === 0) clipped++;
+    }
+    expect(kinds).toEqual(new Set([1, 2, 3]));
+    expect(area).toBeGreaterThan(0);
+    expect(clearance).toBeGreaterThan(2);
+    expect(clipped).toBeGreaterThan(0);
+    geometry.dispose();
   });
 
   test("the bush is the same every time, and off the road", () => {

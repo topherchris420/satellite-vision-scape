@@ -10,7 +10,7 @@ import { ghostPlayer, ghostRecorder, parseGhost } from "../src/game/joyride/ghos
 import type { Impact } from "../src/game/joyride/model";
 import { displayBudget, flash, strikeAt, strikeClock } from "../src/game/joyride/presentation";
 import { blank, improve, parseRecord } from "../src/game/joyride/records";
-import { cameraRig } from "../src/game/joyride/rig";
+import { cameraRig, glanceRig } from "../src/game/joyride/rig";
 import { defaults, restore } from "../src/game/joyride/settings";
 import { newRun, step } from "../src/game/joyride/simulation";
 import { driver, finish, idle, SKILLED } from "./joyride-helpers";
@@ -37,6 +37,34 @@ test("sticks and triggers are proportional, with a dead centre and full lock", (
   expect(input).toMatchObject({ throttle: 0.4, brake: 0, steer: -1 });
   const both = combine({ ...idle, throttle: true, steer: 1 }, { ...input, brake: 0.3 });
   expect(both).toMatchObject({ throttle: 1, brake: 0.3 });
+});
+
+test("looking toward a challenger never spends a ram on releasing the stick", () => {
+  const reader = padReader();
+  const axis = [0, 0, -1, 0];
+  const look = reader.read(pad([11], axis));
+  expect(look.glance).toBe(-1);
+  expect(look.input.ram).toBe(0);
+  expect(reader.read(pad([], axis)).input.ram).toBe(0);
+  reader.read(pad());
+  expect(reader.read(pad([], axis)).input.ram).toBe(-1);
+  expect(reader.read(pad([], axis)).glance).toBe(0);
+});
+
+test("glances follow display time, respect reduced motion and reset on a camera cut", () => {
+  const a = glanceRig(),
+    b = glanceRig();
+  a.aim(1);
+  b.aim(1);
+  for (let i = 0; i < 12; i++) a.update(1 / 120, true, false);
+  expect(a.update(0, true, false)).toBeCloseTo(b.update(0.1, true, false), 6);
+  expect(a.update(0.1, false, false)).toBe(0);
+  a.aim(-1.7);
+  expect(a.update(0.1, true, true)).toBe(-1);
+  a.aim(0);
+  expect(a.update(0.5, true, false)).toBe(0);
+  b.reset();
+  expect(b.update(0.1, true, false)).toBe(0);
 });
 
 test("a pad press is reported once and starting a run does not spend nitrous", () => {

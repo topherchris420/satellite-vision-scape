@@ -37,8 +37,9 @@ export interface Lump {
   v: Vector3;
   turn: Quaternion;
   spin: Vector3;
-  /** Half extents of the box it collides as. */
+  /** Half extents. On a tyre X is the axle, Y and Z are its radius. */
   half: Vector3;
+  tyre?: boolean;
   s: number;
   /** Seconds it has been still, and where it was when that began. */
   still: number;
@@ -70,9 +71,11 @@ const basis = new Matrix4(),
 /** World inverse inertia times a vector. The box's own axes diagonalise it. */
 function inverseInertia(l: Lump, v: Vector3, out: Vector3): Vector3 {
   const { x, y, z } = l.half;
-  const ix = 3 / (y * y + z * z),
-    iy = 3 / (x * x + z * z),
-    iz = 3 / (x * x + y * y);
+  // Tyre and rim as a thick-walled cylinder with a bore of 0.64 R.
+  const ring = l.tyre ? (1 + 0.64 ** 2) * y * y : 0;
+  const ix = ring ? 2 / ring : 3 / (y * y + z * z),
+    iy = ring ? 12 / (3 * ring + 4 * x * x) : 3 / (x * x + z * z),
+    iz = ring ? iy : 3 / (x * x + y * y);
   const a = v.dot(ex) * ix,
     b = v.dot(ey) * iy,
     c = v.dot(ez) * iz;
@@ -99,7 +102,24 @@ function ground(state: Pick<JoyrideState, "craters">, s: number, x: number, soli
   return solid ? Math.max(height, groundHeight(s, x)) : height;
 }
 
-export function tumble(l: Lump, state: Pick<JoyrideState, "craters">, dt: number, stuff = STONE) {
+/** Centre of pressure on a struck surface, before the body advances. Normal
+ * impulses are per unit mass here. The most heavily struck surface wins when a
+ * car touches a rail and the ground on the same step. */
+export interface GroundContact {
+  at: Vector3;
+  local: Vector3;
+  push: number;
+  rail: boolean;
+}
+
+export function tumble(
+  l: Lump,
+  state: Pick<JoyrideState, "craters">,
+  dt: number,
+  stuff = STONE,
+  contact?: GroundContact,
+) {
+  if (contact) contact.push = 0;
   if (l.rest) return;
   l.v.y -= G * dt;
   l.v.multiplyScalar(Math.max(0, 1 - stuff.air * dt));
@@ -130,16 +150,46 @@ export function tumble(l: Lump, state: Pick<JoyrideState, "craters">, dt: number
         out = n;
       }
     };
-    for (let i = 0; i < 8; i++) {
-      arm
-        .set(0, 0, 0)
-        .addScaledVector(ex, i & 1 ? l.half.x : -l.half.x)
-        .addScaledVector(ey, i & 2 ? l.half.y : -l.half.y)
-        .addScaledVector(ez, i & 4 ? l.half.z : -l.half.z);
+    // The bottom of a spinning tyre does not rise and fall with its spokes.
+    // Project the road normal into the wheel plane. When it falls onto its
+    // side, support the flat face at four points around the rim.
+    let roadAngle = 0,
+      wallAngle = 0,
+      count = 8,
+      groundPoints = 8;
+    if (l.tyre) {
+      const slope = roadSlope(state, s, x);
+      const rise = slope.ds + (stuff.solid ? groundSlope(s, x) : 0);
+      const down = tmp
+        .set(slope.dx * cos + rise * sin, -1, slope.dx * sin - rise * cos)
+        .normalize();
+      roadAngle = Math.atan2(down.dot(ez), down.dot(ey));
+      count = groundPoints = Math.abs(ex.dot(down)) > 0.94 ? 8 : 2;
+      if (stuff.solid && (x + size > rightEdge(s) || x - size < -HALF_WIDTH)) {
+        const outward = tmp.set(cos, 0, sin).multiplyScalar(Math.sign(x));
+        wallAngle = Math.atan2(outward.dot(ez), outward.dot(ey));
+        count += Math.abs(ex.dot(outward)) > 0.94 ? 8 : 2;
+      }
+    }
+    for (let i = 0; i < count; i++) {
+      const railOnly = i >= groundPoints;
+      arm.set(0, 0, 0).addScaledVector(ex, i & 1 ? l.half.x : -l.half.x);
+      if (l.tyre) {
+        const angle =
+          (railOnly ? wallAngle : roadAngle) +
+          ((railOnly ? i - groundPoints : i) >> 1) * (Math.PI / 2);
+        arm
+          .addScaledVector(ey, l.half.y * Math.cos(angle))
+          .addScaledVector(ez, l.half.z * Math.sin(angle));
+      } else {
+        arm
+          .addScaledVector(ey, i & 2 ? l.half.y : -l.half.y)
+          .addScaledVector(ez, i & 4 ? l.half.z : -l.half.z);
+      }
       at.copy(l.p).add(arm);
       const cs = s + arm.x * sin - arm.z * cos,
         cx = x + arm.x * cos + arm.z * sin;
-      if (stuff.solid) {
+      if (stuff.solid && (!l.tyre || railOnly)) {
         const right = rightEdge(cs);
         const over = cx > right ? cx - right : cx < -HALF_WIDTH ? -HALF_WIDTH - cx : 0;
         if (over > 0) {
@@ -147,6 +197,7 @@ export function tumble(l: Lump, state: Pick<JoyrideState, "craters">, dt: number
           touch(arm.clone(), new Vector3(inward * cos, 0, inward * sin), over);
         }
       }
+      if (railOnly) continue;
       const gap = at.y - ground(state, cs, cx, stuff.solid);
       if (gap > 0) continue;
       const slope = roadSlope(state, cs, cx);
@@ -176,6 +227,23 @@ export function tumble(l: Lump, state: Pick<JoyrideState, "craters">, dt: number
         was = c.push;
         c.push = Math.max(0, was + (c.bounce - along(l, c.r, c.n)) * massAt(l, c.r, c.n));
         apply(l, c.r, c.n, c.push - was);
+      }
+    }
+    if (contact && contacts.length) {
+      let rail = 0,
+        floor = 0;
+      for (const c of contacts) {
+        if (c.n.y === 0) rail += c.push;
+        else floor += c.push;
+      }
+      contact.rail = rail > floor;
+      contact.push = Math.max(rail, floor);
+      if (contact.push > 0) {
+        const r = contact.at.set(0, 0, 0);
+        for (const c of contacts)
+          if ((c.n.y === 0) === contact.rail) r.addScaledVector(c.r, c.push / contact.push);
+        contact.local.set(r.dot(ex), r.dot(ey), r.dot(ez));
+        contact.at.add(l.p);
       }
     }
   }

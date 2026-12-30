@@ -3,7 +3,7 @@ import { mulberry32 } from "@/lib/freeroam/rng";
 import { DustSystem } from "../effects/DustSystem";
 import { SkidMarks } from "../effects/SkidMarks";
 import { WHEEL } from "../vehicles/mustang/body";
-import { groundHeight, heading, path } from "./course";
+import { groundHeight, heading, path, railSide } from "./course";
 import { roadHeight } from "./craters";
 import type { JoyrideState } from "./model";
 import type { RaceArt } from "./vehicleLights";
@@ -197,7 +197,7 @@ function sparks(art: RaceArt, lite: boolean) {
       if (start !== hit) {
         start = hit;
         const fresh = impact?.t === hit;
-        side = fresh ? impact!.x : state.scraping ? Math.sign(car.x) : 0;
+        side = fresh ? impact!.x : state.scraping ? railSide(car) : 0;
         amount = fresh ? Math.min(1, 0.25 + impact!.force) : 0.3;
         const s =
           car.s +

@@ -3,24 +3,30 @@ import { cockpitEye, bonnetEye } from "./mounted";
 import { displayBudget, frameReport, nextView, VIEWS } from "./presentation";
 import { createActors } from "./actors";
 import { JoyrideAudio } from "./audio";
+import { prepareRain } from "./sound/rain";
 import { between } from "./between";
 import type { Look } from "./catalog";
-import { path } from "./course";
-import { director, type Cut } from "./director";
+import { corridor, groundHeight, path } from "./course";
+import { director, over, type Cut } from "./director";
 import { STOCK, type Build } from "./garage";
 import { ghostPlayer, ghostRecorder, type Ghost, type GhostPlayer } from "./ghost";
 import type { JoyrideInput, JoyrideState } from "./model";
-import { cameraRig } from "./rig";
+import { playback, type Playback } from "./playback";
+import { replayTape, type ReplayTape } from "./replay";
+import { cameraRig, glanceRig } from "./rig";
 import type { Mode } from "./rules";
 import { createScene } from "./scene";
 import type { Settings } from "./settings";
 import { DUSK, showroom, type Spot } from "./showroom";
-import { newRun, step, STEP } from "./simulation";
+import { newDuel, newRun, newRush, step, STEP } from "./simulation";
+import { compositor } from "./gpu/compositor";
 import { loadSky } from "./skylight";
 
 export type Runtime = Awaited<ReturnType<typeof createRuntime>>;
 
 export interface Hooks {
+  /** Yield before a costly stage so that the menu can paint the new status. */
+  loading?(stage: string): Promise<void>;
   input(): JoyrideInput;
   /** `gap` is seconds behind (positive) or ahead of the best run, when one is loaded. */
   present(state: JoyrideState, view: string, fps: number, gap?: number, cut?: Cut | null): void;
@@ -29,9 +35,21 @@ export interface Hooks {
   failed(): void;
 }
 
-export async function createRuntime(canvas: HTMLCanvasElement, hooks: Hooks, initial: Settings) {
+export async function createRuntime(
+  canvas: HTMLCanvasElement,
+  hooks: Hooks,
+  initial: Settings,
+  output?: HTMLCanvasElement,
+) {
   let settings = initial;
-  const renderer = new WebGLRenderer({ canvas, powerPreference: "high-performance" });
+  const gpu = !!(initial.webgpu && output && navigator.gpu);
+  const renderer = new WebGLRenderer({
+    canvas,
+    powerPreference: "high-performance",
+    alpha: gpu,
+    premultipliedAlpha: !gpu,
+  });
+  if (gpu) renderer.setClearAlpha(1);
   const gl = renderer.getContext();
   const ext = gl.getExtension("WEBGL_debug_renderer_info");
   const software =
@@ -42,19 +60,42 @@ export async function createRuntime(canvas: HTMLCanvasElement, hooks: Hooks, ini
       : settings.graphics === "light";
   const camera = new PerspectiveCamera(55, 1, 0.08, 1450);
   const target = new Vector3();
-  const audio = new JoyrideAudio();
-  const world = createScene(renderer, lite, await loadSky());
-  const actors = await createActors(world, lite).catch((e) => {
-    world.dispose();
-    renderer.dispose();
-    throw e;
-  });
-  await world.warm(camera);
+  // Start the two backends together. Asking for a device after the entire
+  // WebGL scene is queued can stall adapter selection behind shader linking.
+  const composite = gpu ? compositor(canvas, output!, lite) : null;
+  async function prepare() {
+    let sky: Awaited<ReturnType<typeof loadSky>> = null;
+    let world: ReturnType<typeof createScene> | undefined;
+    let actors: Awaited<ReturnType<typeof createActors>> | undefined;
+    try {
+      await hooks.loading?.("Loading sky");
+      if (settings.sound && (settings.event === "pursuit" || !settings.dry)) prepareRain();
+      sky = await loadSky();
+      await hooks.loading?.("Building track");
+      world = createScene(renderer, lite, sky);
+      await hooks.loading?.("Loading cars");
+      actors = await createActors(world, lite);
+      await hooks.loading?.("Lighting track");
+      await world.warm(camera);
+      await hooks.loading?.("First frame");
+      return { world, actors };
+    } catch (e) {
+      composite?.dispose();
+      actors?.dispose();
+      if (world) world.dispose();
+      else sky?.dispose();
+      renderer.dispose();
+      throw e;
+    }
+  }
+  const { world, actors } = await prepare();
+  const audio = new JoyrideAudio(actors.emitters);
   let state = newRun(),
     raf = 0,
     running = false,
     last = 0,
     accumulator = 0;
+  let pendingRam = 0;
   let view = 0,
     rear = false,
     boostFov = 0,
@@ -64,10 +105,13 @@ export async function createRuntime(canvas: HTMLCanvasElement, hooks: Hooks, ini
     disposed = false;
   const report = frameReport();
   const rig = cameraRig();
+  const glance = glanceRig();
   const frames = between();
   const shots = director();
+  let tape: ReplayTape | null = null;
+  let review: Playback | null = null;
   let stand: ReturnType<typeof showroom> | null = null;
-  let rival: GhostPlayer | null = null;
+  let ghostLine: GhostPlayer | null = null;
   let recorder = ghostRecorder(settings.mode);
   const ceiling = software ? 320000 : lite ? 790000 : 1600000;
   const budget = displayBudget(ceiling * settings.resolution ** 2);
@@ -75,10 +119,13 @@ export async function createRuntime(canvas: HTMLCanvasElement, hooks: Hooks, ini
     reducedMotion: settings.motion === "reduced",
     flashing: settings.flashing,
   });
-  function resize() {
+  function resize(still = false) {
     const width = canvas.clientWidth || 1,
       height = canvas.clientHeight || 1;
-    const scale = Math.min(devicePixelRatio, Math.sqrt(budget.pixels / (width * height)));
+    // A frozen replay can afford a clean frame without changing the race's
+    // adaptive resolution or permanently holding a large drawing buffer.
+    const pixels = still ? 2250000 * settings.resolution ** 2 : budget.pixels;
+    const scale = Math.min(devicePixelRatio, Math.sqrt(pixels / (width * height)));
     const w = Math.max(1, Math.round(width * scale)),
       h = Math.max(1, Math.round(height * scale));
     if (canvas.width !== w || canvas.height !== h) renderer.setSize(w, h, false);
@@ -97,8 +144,9 @@ export async function createRuntime(canvas: HTMLCanvasElement, hooks: Hooks, ini
       wide = !rear && VIEWS[view] === "Wide";
     const choice = comfort();
     const calm = choice.reducedMotion;
-    const ghost = settings.ghost && rival ? rival.pose(state.elapsed) : null;
-    const body = actors.update(state, lapse, choice, cockpit, hood, ghost);
+    const ghost = settings.ghost && ghostLine ? ghostLine.pose(state.elapsed) : null;
+    const look = glance.update(dt, seated, calm);
+    const body = actors.update(state, lapse, choice, cockpit, hood, ghost, look !== 0);
     const sway = rig.update(state, lapse, calm);
     const dir = rear && !cut ? -1 : 1;
     const distance = (wide ? 10.8 : 7.6) + sway.back * dir;
@@ -123,21 +171,43 @@ export async function createRuntime(canvas: HTMLCanvasElement, hooks: Hooks, ini
         .add(body.position);
       camera.quaternion.copy(body.quaternion);
       camera.rotateY(Math.PI);
+      if (look) {
+        // Eyes pivot a few centimetres in front of the neck. Camera pose
+        // also locates the two ears, including during a partial turn.
+        if (cockpit) camera.translateZ(0.077);
+        camera.rotateY(-look * (cockpit ? 1.27 : 1.12));
+        if (cockpit) camera.translateZ(-0.077);
+      }
       camera.rotateX(cockpit ? -0.131 : -0.105);
       camera.rotateX(shake * 0.16 * Math.sin(state.elapsed * 63));
       // A blow tips the head. Only pitch would move the near plane over the bodywork.
       if (!calm) camera.rotateZ((sway.roll - state.driftAngle * 0.035) * dir);
     } else {
-      path(
-        c.s - dir * (distance + portrait * 2.5),
+      const yaw = look * 0.84;
+      const reach = distance + portrait * 2.5;
+      const s = c.s - dir * reach * Math.cos(yaw);
+      let x =
         c.x * 0.95 +
-          (rear ? 0 : rig.lag) +
-          sway.side +
-          (wide ? 1.75 * Math.cos(state.elapsed * 0.3) * (calm ? 0 : 1) : 0),
-        c.y + elevation + sway.up + shake * Math.sin(state.elapsed * 63),
-        camera.position,
+        (rear ? 0 : rig.lag) +
+        sway.side +
+        (wide ? 1.75 * Math.cos(state.elapsed * 0.3) * (calm ? 0 : 1) : 0);
+      const y = c.y + elevation + sway.up + shake * Math.sin(state.elapsed * 63);
+      if (look) {
+        const [left, right] = corridor(s, c.x);
+        x = Math.max(left, Math.min(right, x - reach * Math.sin(yaw)));
+      }
+      path(s, x, y, camera.position);
+      if (look) {
+        const roof = state.takedown ? over(state, camera.position) : y;
+        camera.position.y = Math.max(roof, groundHeight(s, x) + 1.1);
+      }
+      const ahead = wide ? 11 : 6;
+      path(
+        c.s + dir * ahead * Math.cos(yaw),
+        c.x * 0.85 + ahead * Math.sin(yaw),
+        0.52 + c.y * 0.66,
+        target,
       );
-      path(c.s + dir * (wide ? 11 : 6), c.x * 0.85, 0.52 + c.y * 0.66, target);
       camera.lookAt(target);
       if (!calm) camera.rotateZ(sway.roll);
     }
@@ -149,7 +219,10 @@ export async function createRuntime(canvas: HTMLCanvasElement, hooks: Hooks, ini
     const focus = cut === "takedown" ? far : 0;
     camera.updateProjectionMatrix();
     world.strain(budget.pixels / (ceiling * settings.resolution ** 2));
-    world.render(camera, state, { ...choice, focus }, actors.submit, actors.movers);
+    const shot = { ...choice, focus, packDepth: composite?.enabled, rear: actors.rear(camera, dt) };
+    world.render(camera, state, shot, actors.submit, actors.movers);
+    composite?.draw(camera, state, body, shot);
+    if (running) audio.update(state, lapse, dt, camera, body, cut ?? (rear ? "Rear" : VIEWS[view]));
   }
 
   /** The garage: the parked car, and whatever is on it. */
@@ -159,15 +232,11 @@ export async function createRuntime(canvas: HTMLCanvasElement, hooks: Hooks, ini
     const choice = comfort();
     const focus = stand.frame(dt, camera, choice.reducedMotion);
     camera.updateProjectionMatrix();
-    actors.update(stand.state, dt, choice, false, false, null);
+    const body = actors.update(stand.state, dt, choice, false, false, null);
     world.strain(budget.pixels / (ceiling * settings.resolution ** 2));
-    world.render(
-      camera,
-      stand.state,
-      { ...choice, focus, hour: DUSK },
-      actors.submit,
-      actors.movers,
-    );
+    const shot = { ...choice, focus, hour: DUSK, packDepth: composite?.enabled };
+    world.render(camera, stand.state, shot, actors.submit, actors.movers);
+    composite?.draw(camera, stand.state, body, shot);
   }
   function browse(now: number) {
     if (!stand) return;
@@ -187,8 +256,10 @@ export async function createRuntime(canvas: HTMLCanvasElement, hooks: Hooks, ini
 
   function pause() {
     running = false;
+    pendingRam = 0;
     cancelAnimationFrame(raf);
     audio.pause();
+    glance.reset();
     rear = false;
   }
 
@@ -222,17 +293,22 @@ export async function createRuntime(canvas: HTMLCanvasElement, hooks: Hooks, ini
       hold: controls.boost,
     });
     accumulator += dt * pace;
+    // Preserve a short press on high refresh displays and during slow motion.
+    pendingRam = controls.ram || pendingRam;
     while (accumulator >= STEP) {
       if (state.takedown && accumulator < STEP * 2) frames.keep(state);
-      step(state, controls);
+      const input = pendingRam ? { ...controls, ram: pendingRam } : controls;
+      step(state, input);
+      tape?.record(state, input);
+      pendingRam = 0;
       recorder.record(state);
       accumulator -= STEP;
+      if (state.status !== "running") break;
     }
     try {
       render(frames.at(state, accumulator / STEP), dt * pace, dt);
-      audio.update(state, dt * pace, pace);
       jolt();
-      const gap = settings.ghost ? rival?.gap(state.car.s, state.elapsed) : undefined;
+      const gap = settings.ghost ? ghostLine?.gap(state.car.s, state.elapsed) : undefined;
       hooks.present(state, rear ? "Rear" : VIEWS[view], budget.fps, gap, shots.cut);
     } catch (e) {
       console.error(e);
@@ -247,9 +323,11 @@ export async function createRuntime(canvas: HTMLCanvasElement, hooks: Hooks, ini
   function dispose() {
     if (disposed) return;
     disposed = true;
+    review?.close();
     stand = null;
     pause();
     audio.dispose();
+    composite?.dispose();
     actors.dispose();
     world.dispose();
     renderer.dispose();
@@ -257,6 +335,7 @@ export async function createRuntime(canvas: HTMLCanvasElement, hooks: Hooks, ini
 
   audio.setSound(settings.sound);
   audio.setMusic(settings.music);
+  audio.configure(settings);
   // Compile the shaders behind the starting screen, before starting the clock.
   try {
     render(state, 0, 0);
@@ -268,6 +347,73 @@ export async function createRuntime(canvas: HTMLCanvasElement, hooks: Hooks, ini
     pause,
     dispose,
     audio,
+    /** Release the old run's replay history on the way back to event selection. */
+    abandon() {
+      if (running || review) return;
+      tape = null;
+      ghostLine = null;
+      frames.clear();
+    },
+    get hasReplay() {
+      return !!tape?.clips.length;
+    },
+    replay() {
+      if (!tape?.clips.length || disposed || running || review || stand) return null;
+      const track = audio.replay();
+      const choice = comfort();
+      review = playback(
+        tape,
+        {
+          draw(frame, lens, id, offset, lapse, dt, seek, still, film) {
+            if (seek) composite?.reset();
+            if (film) {
+              if (canvas.width !== film.width || canvas.height !== film.height)
+                renderer.setSize(film.width, film.height, false);
+              camera.aspect = film.width / film.height;
+            } else resize(still);
+            camera.clearViewOffset();
+            const body = actors.update(frame, lapse, choice, false, false, null);
+            const focus = lens.frame(camera, frame, id, offset, seek ? 0 : dt);
+            const shot = { ...choice, focus, packDepth: composite?.enabled };
+            world.render(camera, frame, shot, actors.submit, actors.movers);
+            composite?.draw(camera, frame, body, shot);
+            const effects = film ? film.mix : track;
+            effects?.frame(frame, lapse, dt, camera, body, lens.name, seek);
+            return output && !output.hidden ? output : canvas;
+          },
+          film() {
+            return {
+              width: (canvas.clientWidth || 1) * devicePixelRatio,
+              height: (canvas.clientHeight || 1) * devicePixelRatio,
+              mix: settings.sound ? (ctx) => audio.filmMix(ctx) : undefined,
+            };
+          },
+          sound: (on) => track?.play(on),
+          // Capture before the compositor presents and discards the buffer.
+          // No HUD, DOM or extra WebGL preserveDrawingBuffer cost while racing.
+          photo() {
+            const image = output && !output.hidden ? output : canvas;
+            return new Promise<Blob>((resolve, reject) =>
+              image.toBlob(
+                (file) => (file ? resolve(file) : reject(new Error("No frame"))),
+                "image/png",
+              ),
+            );
+          },
+          end() {
+            review = null;
+            track?.dispose();
+            if (!disposed && !gl.isContextLost()) {
+              composite?.reset();
+              render(state, 0, 0);
+            }
+          },
+          fail: hooks.failed,
+        },
+        choice.reducedMotion,
+      );
+      return review;
+    },
     performanceSummary() {
       const summary = report.summary();
       return (
@@ -275,16 +421,24 @@ export async function createRuntime(canvas: HTMLCanvasElement, hooks: Hooks, ini
           ...summary,
           width: canvas.width,
           height: canvas.height,
-          graphics: (lite ? "Light" : "Full") + (software ? " (software)" : ""),
+          graphics:
+            (lite ? "Light" : "Full") +
+            (software ? " (software)" : "") +
+            (composite?.enabled
+              ? " · WebGPU + WebGL 2 · " + composite.emitted.toLocaleString() + " particles"
+              : " · WebGL 2"),
+          audio: audio.report(),
         }
       );
     },
     /** Everything but the graphics path can change between frames. */
     configure(next: Settings) {
       settings = next;
+      if (next.sound && (next.event === "pursuit" || !next.dry)) prepareRain();
       budget.limit(ceiling * next.resolution ** 2);
       audio.setSound(next.sound);
       audio.setMusic(next.music);
+      audio.configure(next);
     },
     /** What the car wears. The ram bar is the only upgrade that shows. */
     dress(look: Look, build: Build = STOCK) {
@@ -298,6 +452,7 @@ export async function createRuntime(canvas: HTMLCanvasElement, hooks: Hooks, ini
       cancelAnimationFrame(raf);
       last = 0;
       budget.reset();
+      composite?.reset();
       stand = open ? showroom() : null;
       if (open) raf = requestAnimationFrame(browse);
       else render(state, 0, 0);
@@ -318,8 +473,9 @@ export async function createRuntime(canvas: HTMLCanvasElement, hooks: Hooks, ini
     cycle() {
       view = nextView(view);
     },
-    lookBack(on: boolean) {
+    lookBack(on: boolean, side = 0) {
       rear = on;
+      glance.aim(side);
     },
     /** With a build it is a Takedown run, without one the classic chase. */
     play(
@@ -328,6 +484,7 @@ export async function createRuntime(canvas: HTMLCanvasElement, hooks: Hooks, ini
       best: Ghost | null = null,
       build?: Build | null,
     ) {
+      review?.close();
       if (running) pause();
       if (stand) {
         cancelAnimationFrame(raf);
@@ -335,11 +492,16 @@ export async function createRuntime(canvas: HTMLCanvasElement, hooks: Hooks, ini
       }
       if (restart) {
         report.clear();
-        state = newRun(mode, settings.helicopter, build ?? undefined);
+        composite?.reset();
+        const start =
+          settings.event === "rush" ? newRush : settings.event === "duel" ? newDuel : newRun;
+        state = start(mode, settings.helicopter, build ?? undefined, settings.dry);
         frames.clear();
         shots.reset();
         recorder = ghostRecorder(mode);
-        rival = best ? ghostPlayer(best) : null;
+        recorder.record(state);
+        tape = state.takedown && typeof structuredClone === "function" ? replayTape(state) : null;
+        ghostLine = best ? ghostPlayer(best) : null;
         accumulator = boostFov = lift = felt = buzz = 0;
       }
       audio.resume();

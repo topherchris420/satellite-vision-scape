@@ -17,22 +17,24 @@ import {
 } from "./course";
 import { airstrike, newHelicopter } from "./airstrike";
 import { combat } from "./combat";
-import { crash, hit } from "./contacts";
-import type { Build } from "./garage";
+import { breakBoards, crash, GRIND_GRACE, GRIND_SPEED, grindWear, hit } from "./contacts";
+import { flight, land } from "./flight";
+import { STOCK, type Build } from "./garage";
 import type { JoyrideInput, JoyrideState, Rider } from "./model";
 import { crashOut, tumbleOn } from "./pileup";
 import { conditions } from "./presentation";
 import { pursuer, pursuit } from "./pursuit";
+import { ramSpeed, tapRam } from "./ram";
 import { RULES, type Mode } from "./rules";
 import { restingRide, suspend } from "./ride";
 import { burst, newTakedown } from "./takedown";
+import { wakeTraffic } from "./traffic";
 
 export const STEP = 1 / 120;
 export const LIMIT = RULES.arcade.limit;
 const BODY = 0.92;
 /** Sideways speed into a rail that takes the car off its wheels, m/s. */
 const STEEP = 9.6;
-const GRAVITY = 9.81;
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(v, hi));
 const approach = (v: number, to: number, max: number) => v + clamp(to - v, -max, max);
 
@@ -53,7 +55,12 @@ function rider(s: number, x: number, speed: number): Rider {
 }
 
 /** With a build the run is a Takedown. Without one it is the classic chase. */
-export function newRun(mode: Mode = "arcade", helicopter = false, build?: Build): JoyrideState {
+export function newRun(
+  mode: Mode = "arcade",
+  helicopter = false,
+  build?: Build,
+  dry = false,
+): JoyrideState {
   const police = [-6, -13, -25, -33].map((s, i) => ({
     ...pursuer(rider(s, (i % 2 ? 1 : -1) * 3.2, 14)),
     active: i < 2,
@@ -73,7 +80,7 @@ export function newRun(mode: Mode = "arcade", helicopter = false, build?: Build)
   ];
   return {
     mode,
-    takedown: build ? newTakedown(build) : null,
+    takedown: build ? newTakedown(build, dry) : null,
     heli: helicopter ? newHelicopter() : null,
     missiles: [],
     blasts: [],
@@ -154,9 +161,71 @@ export function newRun(mode: Mode = "arcade", helicopter = false, build?: Build)
   };
 }
 
+/** A rolling start with the gold coupé. Both drivers get the entire course. */
+export function newDuel(
+  mode: Mode = "arcade",
+  helicopter = false,
+  build: Build = STOCK,
+  dry = false,
+) {
+  const run = newRun(mode, helicopter, build, dry);
+  const game = run.takedown!;
+  game.duel = {
+    wreck: null,
+    shield: 0,
+    boosting: false,
+    nitro: 100,
+    vertical: 0,
+    airtime: 0,
+    ramp: -1,
+    jumps: 0,
+  };
+  Object.assign(run.car, { speed: 24, x: -1.7 });
+  Object.assign(run.police[0], { rival: true, s: 0, x: 1.7, speed: run.car.speed });
+  game.units[0].rest = 0.36;
+  wakeTraffic(run);
+  return run;
+}
+
+/** Start at 144 km/h as the gantries open onto the historical skyline.
+ * All positions remain on the original course, including the ghost, yards,
+ * route markers and air patrol. Only the race clock starts here. */
+export function newRush(
+  mode: Mode = "arcade",
+  helicopter = false,
+  build: Build = STOCK,
+  dry = false,
+) {
+  const run = newRun(mode, helicopter, build, dry);
+  const game = run.takedown!;
+  game.rush = true;
+  run.limit = RULES[mode].rush;
+  run.car.s = YARD.start;
+  run.car.speed = 40;
+  run.heat = 3.65;
+  run.stars = 3;
+  if (run.heli) run.heli.s += run.car.s;
+  // Leave the yard lane open. The two flankers wind up at different times.
+  const pack = [
+    { s: 0.8, x: -3.25, rest: 0.58 },
+    { s: 3.5, x: 3.45, rest: 1.64 },
+    { s: -8, x: -1.4, rest: 1.1 },
+  ];
+  for (const [i, { s, x, rest }] of pack.entries()) {
+    Object.assign(run.police[i], { active: true, s: run.car.s + s, x, speed: run.car.speed });
+    game.units[i].rest = rest;
+  }
+  // No teleporting cars on a bumper, no virtual time step of length zero.
+  while (game.met < game.road.length && game.road[game.met].s < run.car.s + 55) game.met++;
+  wakeTraffic(run);
+  return run;
+}
+
 /** The rails give at a shallow angle and bite at a steep one. */
 function walls(state: JoyrideState, previousS: number, previousX: number) {
   const c = state.car;
+  const game = state.takedown;
+  if (game) game.railTime = state.scraping ? game.railTime + STEP : 0;
   state.scraping = false;
   const [left, right] = corridor(c.s, previousX);
   if (c.x >= left && c.x <= right) return;
@@ -173,7 +242,6 @@ function walls(state: JoyrideState, previousS: number, previousX: number) {
     state.lateral = 0;
     return;
   }
-  const game = state.takedown;
   if (game && closing > STEEP && c.speed > 24 && state.elapsed > game.shield) {
     crashOut(state, "wall", { across: -side * closing * 0.45, roll: side * 6 }, side, 0.7);
     return;
@@ -187,8 +255,25 @@ function walls(state: JoyrideState, previousS: number, previousX: number) {
   } else {
     state.scraping = c.speed > 6;
     state.lateral = drift;
-    // Rubbing along a rail drags you down to a crawl, but never pins you there.
-    c.speed = Math.max(0, c.speed - STEP * (3 + c.speed * 0.36) * (game ? 0.6 : 1));
+    // Let a glance slide. Hold against the wall and friction also removes
+    // forward momentum in proportion to the normal impulse. Cap that term
+    // at the tyre force limit, leaving a single heavy contact to crash().
+    const rub = game ? clamp((game.railTime - 0.12) / 0.25, 0, 1) : 0;
+    const friction = 0.52 * clamp(closing, 0, 48 * STEP) * rub;
+    const initial = c.speed;
+    c.speed = Math.max(0, c.speed - STEP * (3 + c.speed * 0.36) * (game ? 0.6 : 1) - friction);
+    if (
+      game &&
+      game.railTime > GRIND_GRACE &&
+      c.speed > GRIND_SPEED &&
+      state.elapsed > game.shield
+    ) {
+      state.damage = Math.min(1, state.damage + grindWear(initial, c.speed) * game.tune.armour);
+      if (state.damage >= 1) {
+        crashOut(state, "wall", { across: -side * 6, roll: side * 6, yaw: -side * 3 }, side, 0.85);
+        return;
+      }
+    }
     state.damage = Math.min(1, state.damage + STEP * 0.05 * (game?.tune.armour ?? 1));
   }
 }
@@ -204,10 +289,10 @@ function drive(state: JoyrideState, input: JoyrideInput) {
   const turn = clamp(input.steer, -1, 1);
 
   // What the tyres have to work with. Rain follows the race clock, water and gravel the road.
-  state.water = airborne ? 0 : waterAt(c.s, c.x);
+  state.water = airborne || state.takedown?.dry ? 0 : waterAt(c.s, c.x);
   const gravel = !airborne && inYard(c.s, c.x);
   state.shaken = Math.max(0, state.shaken - dt);
-  const { rain } = conditions(state.elapsed, c.s);
+  const { rain } = conditions(state.elapsed, c.s, state.takedown?.dry);
   // Broken road is loose, and a tyre with no weight on it holds nothing at all.
   const surface =
     (1 - rules.rain * rain - rules.water * state.water - (gravel ? rules.gravel : 0)) *
@@ -245,6 +330,7 @@ function drive(state: JoyrideState, input: JoyrideInput) {
   const drift = locked || slide;
   const nitro =
     input.boost &&
+    !state.takedown?.releaseNitro &&
     !pedal &&
     !input.handbrake &&
     !airborne &&
@@ -294,6 +380,7 @@ function drive(state: JoyrideState, input: JoyrideInput) {
       -lateralSpeed,
       lateralSpeed,
     );
+    if (state.takedown?.ram.side) ramSpeed(state, dt);
     const most = rules.stability ? 0.43 : 0.62;
     const slip = locked ? 0.55 : slide ? clamp(0.23 + (c.speed - 29) * 0.008, 0, most) : 0;
     state.driftAngle = approach(
@@ -352,58 +439,31 @@ function drive(state: JoyrideState, input: JoyrideInput) {
 
 function jump(state: JoyrideState, previousS: number) {
   const c = state.car;
-  if (state.airtime > 0) {
-    state.airtime += STEP;
-    c.y += state.vertical * STEP - 0.5 * GRAVITY * STEP * STEP;
-    state.vertical -= GRAVITY * STEP;
-    c.pitch = Math.atan2(state.vertical, Math.max(c.speed, 10));
-    if (c.y <= 0) {
-      state.lastLanding = state.elapsed;
-      state.lastAirTime = state.airtime;
-      // The springs swallow a small hop. A long drop costs speed and a moment of grip.
-      const drop = clamp((-state.vertical - 7) / 12, 0, 1);
-      c.speed *= 1 - 0.07 * drop;
-      state.shaken = Math.max(state.shaken, 0.32 * drop);
-      state.impacts.push({
-        t: state.elapsed,
-        kind: "landing",
-        force: clamp(-state.vertical / 15, 0.1, 1),
-        x: 0,
-        z: 0,
-      });
-      if (state.cleared) {
-        state.lastClear = state.elapsed;
-        state.jumps++;
-        state.score += 2500;
-        state.nitro = Math.min(100, state.nitro + 35);
-        state.bestJump = Math.max(state.bestJump, c.s - state.jumpStart);
-        state.heat -= 0.85;
-      }
-      c.pitch = 0;
-      c.y = 0;
-      state.vertical = state.airtime = 0;
-      state.ramp = -1;
-    }
-    return;
-  }
-  for (const [index, r] of RAMPS.entries()) {
-    const start = r.s - r.length;
-    if (previousS < start && c.s >= start && Math.abs(c.x - r.x) <= r.width / 2) {
-      state.ramp = index;
-    }
-  }
-  if (state.ramp < 0) return;
-  const r = RAMPS[state.ramp];
-  const slope = r.height / r.length;
-  const run = c.s - (r.s - r.length);
-  c.y = Math.min(r.height, run * slope);
-  c.pitch = Math.atan(slope) * clamp(run / 1.8, 0, 1);
-  const offEdge = Math.abs(c.x - r.x) > r.width / 2;
-  if (c.s >= r.s || offEdge) {
-    state.vertical = offEdge ? 0 : (slope * (c.s - previousS)) / STEP;
-    state.airtime = STEP;
+  const grounded = !state.airtime;
+  const speed = flight(c, state, previousS, STEP);
+  if (grounded && state.airtime) {
     state.jumpStart = c.s;
     state.cleared = false;
+  }
+  if (!speed) return;
+  state.lastLanding = state.elapsed;
+  state.lastAirTime = state.airtime;
+  const drop = land(c, state, speed);
+  state.shaken = Math.max(state.shaken, 0.32 * drop);
+  state.impacts.push({
+    t: state.elapsed,
+    kind: "landing",
+    force: clamp(speed / 15, 0.1, 1),
+    x: 0,
+    z: 0,
+  });
+  if (state.cleared) {
+    state.lastClear = state.elapsed;
+    state.jumps++;
+    state.score += 2500;
+    state.nitro = Math.min(100, state.nitro + 35);
+    state.bestJump = Math.max(state.bestJump, c.s - state.jumpStart);
+    state.heat -= 0.85;
   }
 }
 
@@ -429,22 +489,12 @@ function breach(state: JoyrideState, unit: number) {
 
 function obstacles(state: JoyrideState, previousS: number) {
   const c = state.car;
-  for (const panel of state.panels) {
-    if (
-      panel.hitAt >= 0 ||
-      previousS + 2.15 > panel.s ||
-      c.s + 2.15 < panel.s ||
-      Math.abs(panel.x - c.x) > BODY + 0.93
-    )
-      continue;
-    panel.hitAt = state.elapsed;
-    if (state.lastSmash !== state.elapsed) {
-      state.score += 500;
-      state.heat += 0.96;
-      c.speed *= 0.96;
-      state.lastSmash = state.elapsed;
-      hit(state, "barricade", 0.3, clamp((panel.x - c.x) / BODY, -1, 1), 1);
-    }
+  const panel = breakBoards(state, c, previousS);
+  if (panel) {
+    state.score += 500;
+    state.heat += 0.96;
+    state.lastSmash = state.elapsed;
+    hit(state, "barricade", 0.3, clamp((panel.x - c.x) / BODY, -1, 1), 1);
   }
   for (const box of CONTAINERS) {
     const face = box.s - box.length - 2.2;
@@ -527,7 +577,14 @@ export function step(state: JoyrideState, input: JoyrideInput) {
   if (state.status !== "running") return;
   const prev = state.car.s;
   const { takedown: game, heat } = state;
+  const opponent = game?.duel ? state.police[0] : null;
+  const rivalStart = opponent?.s ?? 0;
   state.elapsed += STEP;
+  if (game) {
+    tapRam(state, input.ram);
+    // A held slow-motion control must not empty the tank on recovery.
+    game.releaseNitro = input.boost && (!!game.crash || game.releaseNitro);
+  }
   // Off your wheels there is nothing to drive. The wreck goes where it goes.
   if (game?.crash) tumbleOn(state, input, STEP);
   else {
@@ -548,6 +605,17 @@ export function step(state: JoyrideState, input: JoyrideInput) {
   if (game) combat(state, prev, heat, STEP);
   else pursuit(state, STEP, hit);
   if (state.status !== "running") return;
+  // Sub-step finish order, including two cars crossing in the same tick.
+  if (opponent && opponent.s >= LENGTH) {
+    const them = (LENGTH - rivalStart) / (opponent.s - rivalStart);
+    const us = state.car.s < LENGTH ? Infinity : (LENGTH - prev) / (state.car.s - prev);
+    opponent.s = LENGTH;
+    if (them < us) {
+      state.car.s = Math.min(state.car.s, LENGTH);
+      state.status = "outrun";
+      return;
+    }
+  }
   if (state.car.s >= LENGTH) {
     state.car.s = LENGTH;
     state.status = "escaped";

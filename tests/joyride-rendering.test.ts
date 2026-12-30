@@ -3,7 +3,7 @@ import * as T from "three";
 import { frameReport } from "../src/game/joyride/presentation";
 import { bonnetEye, cockpitEye, mountedGeometry } from "../src/game/joyride/mounted";
 import { batchPatrol, patrolInstances } from "../src/game/joyride/compactRig";
-import { trackVisibility } from "../src/game/joyride/visibility";
+import { plantBand, plantView, trackVisibility } from "../src/game/joyride/visibility";
 import { RaceArt } from "../src/game/joyride/vehicleLights";
 import { glassMaterial, paintMaterial } from "../src/game/vehicles/mustang/materials";
 import { MUSTANGS } from "../src/game/vehicles/mustang/spec";
@@ -20,6 +20,40 @@ const frustumAt = (x: number, y = 0) => {
 };
 
 describe("Joyride rendering", () => {
+  test("a stationary camera can look back across the scrub without losing or doubling a distance band", () => {
+    const plants = [-161, -133, -50, -27, 27, 50, 133, 161].map((z) => ({ x: 0, z }));
+    const near = plantBand(plants, 0, 50, 2);
+    const far = plantBand(plants, 50, 160, 2);
+    const eye = new T.Vector3(0, 2, 0);
+    const changed = plantView();
+    const camera = new T.PerspectiveCamera(60, 1, 0.08, 300);
+    camera.position.copy(eye);
+    for (const direction of [-1, 1, -1]) {
+      camera.lookAt(0, 2, direction);
+      camera.updateMatrixWorld();
+      const view = new T.Frustum().setFromProjectionMatrix(
+        new T.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse),
+      );
+      expect(changed(eye, view)).toBe(true);
+      expect(changed(eye, view)).toBe(false);
+      const seen = [near, far].flatMap((band) => {
+        const count = band.select(eye, view);
+        return [...band.indices.slice(0, count)].map((i) => plants[i].z * direction);
+      });
+      expect(seen.sort((a, b) => a - b)).toEqual([27, 50, 133]);
+    }
+  });
+
+  test("an offscreen tree can still throw its shadow across the drive", () => {
+    const trees = [{ x: 55, z: -30 }];
+    const sun = new T.Vector3(1, 0.2, 0).normalize();
+    const eye = new T.Vector3(0, 2, 0);
+    const view = frustumAt(0, 2);
+    expect(plantBand(trees, 0, 120, 12).select(eye, view)).toBe(0);
+    expect(plantBand(trees, 0, 120, 12, sun).select(eye, view)).toBe(1);
+    expect(plantBand(trees, 0, 120, 12, sun.setX(-sun.x)).select(eye, view)).toBe(0);
+  });
+
   test("timing counts actual frame intervals including stalls, without pause gaps or restart carryover", () => {
     const report = frameReport();
     for (const d of [0, -1, Infinity, NaN]) report.record(d);

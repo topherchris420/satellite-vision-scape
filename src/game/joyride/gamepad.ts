@@ -26,6 +26,7 @@ const A = 0,
   RT = 7,
   VIEW = 8,
   MENU = 9,
+  RS = 11,
   UP = 12,
   DOWN = 13,
   LEFT = 14,
@@ -44,6 +45,7 @@ const presses: [number, PadAction][] = [
 export interface PadFrame {
   input: JoyrideInput;
   rear: boolean;
+  glance: number;
   /** The driver has touched something, so prompts can name the right buttons. */
   used: boolean;
   /** Buttons that went down since the last read. */
@@ -53,7 +55,8 @@ export interface PadFrame {
 /** Held state is per device read, so a press is reported once however often it is polled. */
 export function padReader() {
   const held = new Set<number>();
-  let first = true,
+  let looking = false,
+    first = true,
     swallowed = false;
   return {
     /** The press that started the run is not also a request for nitrous. */
@@ -62,6 +65,7 @@ export function padReader() {
     },
     reset() {
       held.clear();
+      looking = false;
       first = true;
     },
     read(pad: PadLike): PadFrame {
@@ -81,18 +85,26 @@ export function padReader() {
       if (!down(A)) swallowed = false;
       const pad4 = Number(down(RIGHT)) - Number(down(LEFT));
       const steer = pad4 || stick(pad.axes[0] ?? 0);
+      const right = pad.axes[2] ?? 0;
+      // Release the stick before its click and it may still be off centre.
+      // Consume the entire gesture, so looking right can't fire a side ram.
+      if (down(RS)) looking = true;
+      else if (Math.abs(right) < DEADZONE) looking = false;
       const input = {
         throttle: pedal(RT),
         brake: pedal(LT),
         steer,
         boost: (down(A) && !swallowed) || down(RB),
         handbrake: down(B),
+        ram: !looking && Math.abs(right) >= 0.63 ? Math.sign(right) : 0,
       };
       return {
         input,
         rear: down(LB),
+        glance: down(RS) ? stick(right) : 0,
         used:
           steer !== 0 ||
+          input.ram !== 0 ||
           input.throttle > 0 ||
           input.brake > 0 ||
           pad.buttons.some((b) => b.pressed),
@@ -110,6 +122,7 @@ export function combine(a: JoyrideInput, b: JoyrideInput): JoyrideInput {
     steer: Math.abs(b.steer) > Math.abs(a.steer) ? b.steer : a.steer,
     boost: a.boost || b.boost,
     handbrake: a.handbrake || b.handbrake,
+    ram: a.ram || b.ram || 0,
   };
 }
 

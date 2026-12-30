@@ -1,19 +1,49 @@
 import { CHALLENGES, earned, FIGHTS, type ChallengeId } from "./challenges";
 import { tuned } from "./garage";
 import type { JoyrideState } from "./model";
+import type { Settings } from "./settings";
 import type { Mode } from "./rules";
 
 /**
  * Runs that cannot be compared do not share a board: with and without the
  * helicopter, with and without the fighting, and in a stock or a changed car.
  */
-type Event = "" | "takedown." | "takedown.tuned.";
-export type Board = `${Event}${Mode}${"" | ".air"}`;
-export const boardFor = (mode: Mode, air: boolean, takedown: boolean, changed: boolean): Board =>
-  `${takedown ? (changed ? "takedown.tuned." : "takedown.") : ""}${mode}${air ? ".air" : ""}`;
-export const boardOf = (run: JoyrideState): Board =>
-  boardFor(run.mode, !!run.heli, !!run.takedown, !!run.takedown && tuned(run.takedown.build));
-export const BOARDS: Board[] = (["", "takedown.", "takedown.tuned."] as const).flatMap((event) =>
+const PREFIXES = [
+  "",
+  "takedown.",
+  "takedown.tuned.",
+  "rush.",
+  "rush.tuned.",
+  "duel.",
+  "duel.tuned.",
+] as const;
+type Course = (typeof PREFIXES)[number];
+type Surface = Course | `dry.${Exclude<Course, "">}`;
+export type Board = `${Surface}${Mode}${"" | ".air"}`;
+export function boardFor(
+  mode: Mode,
+  air: boolean,
+  event: Settings["event"],
+  changed: boolean,
+  dry = false,
+): Board {
+  const prefix = event === "pursuit" ? "" : (`${event}.${changed ? "tuned." : ""}` as const);
+  const surface: Surface = prefix && dry ? `dry.${prefix}` : prefix;
+  return `${surface}${mode}${air ? ".air" : ""}`;
+}
+export function boardOf(run: JoyrideState): Board {
+  const game = run.takedown;
+  return boardFor(
+    run.mode,
+    !!run.heli,
+    !game ? "pursuit" : game.rush ? "rush" : game.duel ? "duel" : "takedown",
+    !!game && tuned(game.build),
+    game?.dry,
+  );
+}
+const SURFACES: Surface[] = [...PREFIXES];
+for (const prefix of PREFIXES) if (prefix) SURFACES.push(`dry.${prefix}`);
+export const BOARDS: Board[] = SURFACES.flatMap((event) =>
   (["", ".air"] as const).flatMap((air) =>
     (["arcade", "expert"] as const).map((mode): Board => `${event}${mode}${air}`),
   ),
@@ -28,6 +58,23 @@ export interface Best {
   medals: ChallengeId[];
 }
 export const blank = (): Best => ({ score: 0, time: 0, medals: [] });
+
+// The new traffic, scoring and time limits change the line to beat in
+// Takedown. Leave the old data intact. The Pursuit simulation is unchanged.
+const revised = (on: Board) => on.startsWith("takedown.");
+const oldRecordKey = (on: Board) => "pine-gap.joyride.record.v2." + on;
+export const recordKey = (on: Board) =>
+  revised(on) ? "pine-gap.joyride.record.v3." + on : oldRecordKey(on);
+export const ghostKey = (on: Board) =>
+  (revised(on) ? "pine-gap.joyride.ghost.v2." : "pine-gap.joyride.ghost.v1.") + on;
+
+/** Keep earned badges even when the fastest time and point total start afresh. */
+export function readBest(on: Board, read: (key: string) => string | null): Best {
+  const saved = read(recordKey(on));
+  if (saved === null && revised(on))
+    return { ...blank(), medals: parseRecord(read(oldRecordKey(on))).medals };
+  return parseRecord(saved);
+}
 
 export function parseRecord(raw: string | null): Best {
   try {

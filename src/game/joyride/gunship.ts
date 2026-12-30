@@ -1,5 +1,6 @@
 import * as T from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { MAIN_ROTOR, TAIL_ROTOR } from "./rotors";
 
 /**
  * Air One, built from lofted sections: a light police helicopter with a glass
@@ -306,16 +307,16 @@ export function gunship(lite: boolean) {
 
   // The rotors: real blades for the silhouette, discs for the speed.
   const rotor = new T.Group();
-  rotor.position.set(0, 2.05, -0.25);
+  rotor.position.set(...MAIN_ROTOR.hub);
   root.add(rotor);
   const blades: T.BufferGeometry[] = [];
-  for (let i = 0; i < 3; i++)
+  for (let i = 0; i < MAIN_ROTOR.blades; i++)
     blades.push(
       tinted(
         new T.BoxGeometry(0.27, 0.035, 5.1)
           .rotateZ(0.09)
           .translate(0, 0, 2.75)
-          .rotateY((i * 2 * Math.PI) / 3),
+          .rotateY((i * 2 * Math.PI) / MAIN_ROTOR.blades),
         0x24262b,
       ),
     );
@@ -328,7 +329,7 @@ export function gunship(lite: boolean) {
   disc.renderOrder = 107;
   root.add(disc);
   const tail = new T.Group();
-  tail.position.set(-0.27, 1.02, -6.05);
+  tail.position.set(...TAIL_ROTOR.hub);
   root.add(tail);
   mesh(
     merged([
@@ -342,7 +343,7 @@ export function gunship(lite: boolean) {
     keep(new T.PlaneGeometry(1.86, 1.86).rotateY(Math.PI / 2)),
     keep(discMaterial()),
   );
-  fan.material.uniforms.arms.value = 2;
+  fan.material.uniforms.arms.value = TAIL_ROTOR.blades;
   fan.position.copy(tail.position);
   fan.renderOrder = 107;
   root.add(fan);
@@ -368,9 +369,9 @@ export function gunship(lite: boolean) {
     chin: new T.Vector3(0.34, -1.2, 2.1),
     update(time: number, flashing: boolean, reduced: boolean) {
       const speed = reduced ? 0 : time;
-      rotor.rotation.y = speed * 41;
+      rotor.rotation.y = speed * MAIN_ROTOR.speed;
       whirl.visible = true;
-      tail.rotation.x = speed * 57;
+      tail.rotation.x = speed * TAIL_ROTOR.speed;
       disc.material.uniforms.turn.value = -speed * 7;
       fan.material.uniforms.turn.value = speed * 9;
       const red = !flashing || time % 1.1 < 0.16;

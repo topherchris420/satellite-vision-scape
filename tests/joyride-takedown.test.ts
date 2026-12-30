@@ -241,6 +241,15 @@ describe("your own crash", () => {
     expect(game.cash).toBe(300);
   });
 
+  test("a cruiser driving into an unsteered wreck only earns a pile-up", () => {
+    const { state, game } = scene({ speed: 50 });
+    put(state, 0, { s: 525, x: 0, speed: 6 });
+    crashOut(state, "traffic", {}, 0, 1);
+    run(state, 1, gas, () => game.log.length > 0);
+    expect(hows(state)[0]).toBe("pileup");
+    expect(game.cash).toBe(75);
+  });
+
   test("a roadblock stops you unless you are on nitrous", () => {
     for (const boost of [false, true]) {
       const { state, game } = scene({ s: 430, x: 5.1, speed: 45 });

@@ -4,6 +4,9 @@ import type { JoyrideState } from "./model";
 export const VIEWS = ["Chase", "Hood", "Cockpit", "Wide"] as const;
 export const nextView = (index: number) => (index + 1) % VIEWS.length;
 
+/** Drop drift and range of downward speeds, m/s. Shared by sight and sound. */
+export const RAIN = { x: 2.8, z: 1.6, low: 14, span: 7 } as const;
+
 export function weatherAt(t: number) {
   const shower = 0.5 - 0.5 * Math.cos((t * Math.PI) / 10);
   const dusk = Math.min(1, t / 62);
@@ -12,7 +15,8 @@ export function weatherAt(t: number) {
 }
 
 /** The storm breaks over the last act, whatever the race clock says. */
-export function conditions(t: number, s: number) {
+export function conditions(t: number, s: number, dry = false) {
+  if (dry) return { rain: 0, night: 0, dusk: 0, mist: 0.0017, storm: 0 };
   const weather = weatherAt(t);
   const storm = Math.max(0, Math.min(1, (s - 1660) / 160));
   return { ...weather, storm, rain: weather.rain + (1 - weather.rain) * 0.75 * storm };
@@ -42,7 +46,7 @@ export function strikeClock() {
   return (state: JoyrideState) => {
     if (state.elapsed < last) index = -1;
     last = state.elapsed;
-    const next = strikeAt(state.car.s);
+    const next = state.takedown?.dry ? -1 : strikeAt(state.car.s);
     if (next !== index) {
       index = next;
       at = next < 0 ? -9 : state.elapsed;

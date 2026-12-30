@@ -8,6 +8,9 @@ import { VehicleMaterialLibrary } from "../vehicles/VehicleMaterials";
 import { VehicleVisual } from "../vehicles/VehicleVisual";
 import { MustangVisual } from "../vehicles/mustang/MustangVisual";
 import { MUSTANG_SPEC, MUSTANGS } from "../vehicles/mustang/spec";
+import { rearMirrors } from "./mirrors";
+import { windscreen } from "./windscreen";
+import { conditions } from "./presentation";
 import { mountedBody } from "./mounted";
 import { batchPatrol, compactRig, patrolInstances } from "./compactRig";
 import { airArt } from "./airArt";
@@ -23,9 +26,11 @@ import type { Mover } from "./film";
 import { STOCK, type Build } from "./garage";
 import { gloss } from "./gloss";
 import { rival } from "./rival";
+import type { GhostPose } from "./ghost";
 import { MIRROR_LAYER, type Scene } from "./scene";
 import { brokenAsphalt } from "./sunset";
 import { createFlares } from "./flares";
+import { COUPE_TIPS } from "./exhaust";
 import { crushable, fleetArt, fleetMaterial } from "./fleetArt";
 import { createTrails } from "./trails";
 import { lightBar, nitro, RaceArt, underCar } from "./vehicleLights";
@@ -33,9 +38,18 @@ import { CARS } from "./wreck";
 import { wreckArt } from "./wreckArt";
 
 /** Vehicle meshes face +Z. Road yaw and steering increase to the driver's right. */
-function place(root: THREE.Group, rider: Rider) {
+function place(root: THREE.Group, rider: GhostPose) {
+  if (rider.tumble) {
+    placeTumble(root, rider.tumble);
+    return;
+  }
   path(rider.s, rider.x, rider.y, root.position);
   root.rotation.set(-rider.pitch, Math.PI - heading(rider.s) - rider.yaw, rider.roll, "YXZ");
+}
+
+function placeTumble(root: THREE.Group, body: NonNullable<GhostPose["tumble"]>) {
+  root.position.set(0, -CARS.mustang.lift, 0).applyQuaternion(body.turn).add(body.p);
+  root.quaternion.copy(body.turn);
 }
 
 type PaintedBody = THREE.Mesh<THREE.BufferGeometry, THREE.MeshPhysicalMaterial[]>;
@@ -84,6 +98,9 @@ async function driver(
   const mount = mountedBody(car.root, art);
   const wear = bodywork(car.root, wardrobe.kit);
   const best = rival(art, car.root, lite);
+  const rear = rearMirrors(car.root, art, lite);
+  const screen = windscreen(car.root);
+  let wiping = false;
   const springs = chassis();
   const wheels = struts();
   const floor = underCar(art, car.root, true, lite);
@@ -149,21 +166,27 @@ async function driver(
     for (const pool of floor.beams) pool.material.color.copy(beam);
   }
   dress(newLook(), STOCK);
-  const lift = new THREE.Vector3();
   const update = (
     state: JoyrideState,
     dt: number,
     reducedMotion: boolean,
     cockpit: boolean,
     hood: boolean,
-    ghost: Rider | null,
+    ghost: GhostPose | null,
+    sideways: boolean,
   ) => {
-    mount(cockpit, hood);
+    // Looking through either side window needs the complete door mesh.
+    mount(cockpit && !sideways, hood && !sideways);
+    rear.mount(cockpit);
     const r = state.car;
     wear.update(state);
     // The bonnet camera looks over the kit, not through it.
     wardrobe.kit.visible = !hood;
     wardrobe.rain(ground.storm.x);
+    const rain =
+      cockpit && !reducedMotion ? conditions(state.elapsed, r.s, state.takedown?.dry).rain : 0;
+    wiping = rain > 0;
+    screen(state.elapsed, wiping ? rain * (0.72 + Math.min(1, r.speed / 70)) : 0);
     best(state, ghost, place);
     place(car.root, r);
     // The body moves on its springs over the pose the simulation gives it.
@@ -171,9 +194,7 @@ async function driver(
     const thrown = state.takedown?.crash?.wreck.body;
     if (thrown) {
       // Off its wheels it is a box, and goes where the box goes.
-      lift.set(0, CARS.mustang.lift, 0).applyQuaternion(thrown.turn);
-      car.root.position.copy(thrown.p).sub(lift);
-      car.root.quaternion.copy(thrown.turn);
+      placeTumble(car.root, thrown);
     } else {
       car.root.rotation.x += sprung.pitch - state.ride.pitch;
       car.root.rotation.z += sprung.roll + state.ride.roll;
@@ -201,12 +222,24 @@ async function driver(
     floor.place(r);
     // There is no road to lie on over a hole.
     floor.floor.visible =
-      roadHeight(state, r.s, r.x) > -0.12 && (!thrown || (lift.y > 0.6 && thrown.p.y < 1.1));
+      roadHeight(state, r.s, r.x) > -0.12 &&
+      (!thrown || (thrown.p.y - car.root.position.y > 0.6 && thrown.p.y < 1.1));
     boost.update(state.boosting, state.elapsed, reducedMotion);
     return car.root;
   };
   const paint = () => (car.root.getObjectByName("body") as PaintedBody).material[0].color;
-  return { update, dress, paint, teach: street?.teach, root: car.root };
+  return {
+    update,
+    dress,
+    paint,
+    teach: street?.teach,
+    root: car.root,
+    boost,
+    rear: rear.draw,
+    get wiping() {
+      return wiping;
+    },
+  };
 }
 
 /** Build the game's response unit once. The pool shares all its meshes and lamp materials. */
@@ -248,6 +281,7 @@ function police(art: RaceArt, lib: VehicleMaterialLibrary, lite: boolean) {
   }
   // Four chasers plus the pair stationed on the next landing strip.
   const bodies = Array.from({ length: 6 }, () => source.root.clone());
+  const audible: (THREE.Object3D | null)[] = [];
   const submit = lite ? undefined : patrolInstances(art, bodies);
   const pool = bodies.map((body, i) => {
     const hubs = source.wheels.map(({ spin }) => body.getObjectByName(spin.name)!);
@@ -278,17 +312,21 @@ function police(art: RaceArt, lib: VehicleMaterialLibrary, lite: boolean) {
     // Even when a blockade is visible, never hide a cruiser close enough to hit.
     for (let i = 0; i < state.police.length; i++) {
       const r = state.police[i];
+      audible[i] = null;
+      if (r.rival) continue;
       // The unit making a move is always drawn, however far off it signals.
       const range = i === state.playUnit ? 120 : lite ? (i < 2 ? 56 : 30) : 105;
-      if (r.active && used < pool.length && Math.abs(r.s - state.car.s) < range)
+      if (r.active && used < pool.length && Math.abs(r.s - state.car.s) < range) {
+        audible[i] = pool[used].body;
         show(r, state.elapsed, flashing, r.tell, state.play === "box" && r.tell >= 1);
+      }
     }
     for (let i = used; i < pool.length; i++)
       pool[i].body.visible = pool[i].floor.floor.visible = false;
   }
   /** Everything drawn for them, but not the light and shade they lay on the road. */
   const shown = [...bodies, ...art.root.children.filter((o) => o instanceof THREE.InstancedMesh)];
-  return { update, submit, bodies, shown, shell };
+  return { update, submit, bodies, shown, shell, audible };
 }
 
 /** Each striped barricade is one rigid prop, not a set of individually simulated boards. */
@@ -366,6 +404,16 @@ export async function createActors(
     const flares = art.keep(createFlares(lite ? 40 : 96));
     art.root.add(flares.mesh);
     const fleet = fleetArt(art, skin, chase.shell, flares, lite);
+    // A mount on the instanced coupé for the camera shutter, the exhaust
+    // jets and their sound. Its tyre shadow stays on the ground in flight.
+    const coupe = new THREE.Group();
+    coupe.visible = false;
+    fleet.root.add(coupe);
+    const footprint = underCar(art, coupe, true, lite);
+    const flame = nitro(art, coupe, footprint.contact, lite);
+    flame.fit(COUPE_TIPS, 0xff7c19);
+    footprint.neon.material.color.setHex(0xff860d);
+    footprint.floor.visible = false;
     const damage = wreckArt(art, fleet, air.plumes, ground.light, player.paint, lite);
     // The wet road shows what is overhead, and who is behind.
     for (const o of [air.ship, air.smoke, flares.mesh, fleet.root, damage.solid, ...chase.shown])
@@ -373,16 +421,38 @@ export async function createActors(
     scene.add(art.root);
     return {
       dress: player.dress,
+      rear: player.rear,
+      emitters: {
+        get wiping() {
+          return player.wiping;
+        },
+        patrol: chase.audible,
+        aircraft: air.ship,
+        landings: damage.landings,
+        get exhaust() {
+          return player.boost.nozzles;
+        },
+      },
       update(
         state: JoyrideState,
         dt: number,
         { reducedMotion, flashing }: Comfort,
         cockpit = false,
         hood = false,
-        ghost: Rider | null = null,
+        ghost: GhostPose | null = null,
+        sideways = false,
       ) {
-        const body = player.update(state, dt, reducedMotion, cockpit, hood, ghost);
+        const body = player.update(state, dt, reducedMotion, cockpit, hood, ghost, sideways);
         chase.update(state, flashing);
+        const other = state.police[0];
+        coupe.visible = !!other.rival && other.active && Math.abs(other.s - state.car.s) < 140;
+        footprint.floor.visible = coupe.visible && roadHeight(state, other.s, other.x) > -0.12;
+        if (coupe.visible) {
+          place(coupe, other);
+          chase.audible[0] = coupe;
+          footprint.place(other);
+          flame.update(state.takedown!.duel!.boosting, state.elapsed, reducedMotion);
+        }
         props(state, reducedMotion);
         wreckage.update(state, dt, reducedMotion);
         trails(state, dt, reducedMotion);
@@ -399,6 +469,7 @@ export async function createActors(
       movers: [
         mover(player.root, 0, 0.78, 0, 1.08, 0.75, 2.5),
         mover(air.ship, 0, 0.2, -1.6, 6, 2.6, 7),
+        mover(coupe, 0, 0.68, 0, 1, 0.69, 2.35),
         ...chase.bodies.map((body) => mover(body, 0, 1.22, 0, 1.15, 1.19, 2.6)),
       ],
       dispose: () => art.dispose(),

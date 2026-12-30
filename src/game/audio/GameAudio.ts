@@ -13,6 +13,7 @@ export interface AudioFrame {
   surface: SurfaceKind;
 }
 
+const INITIAL_VOLUME = 0.55;
 const FOOTSTEP_BAND: Record<SurfaceKind, [number, number, number]> = {
   // [centre Hz, Q, decay s]
   dirt: [850, 0.9, 0.09],
@@ -58,7 +59,7 @@ export class GameAudio {
   private skid: { filter: BiquadFilterNode; gain: GainNode } | null = null;
   private wind: { filter: BiquadFilterNode; gain: GainNode } | null = null;
   private muted = false;
-  private volume = 0.55;
+  private volume = INITIAL_VOLUME;
 
   setVolume(value: number): void {
     this.volume = Math.min(1, Math.max(0, value));
@@ -155,7 +156,10 @@ export class GameAudio {
   }
 
   /** Create (or resume) the audio graph. Must run inside a user gesture. */
-  unlock(): void {
+  unlock({
+    busesOnly = false,
+    sampleRate,
+  }: { busesOnly?: boolean; sampleRate?: number } = {}): void {
     if (this.ctx) {
       if (this.ctx.state === "suspended") void this.ctx.resume();
       return;
@@ -166,20 +170,20 @@ export class GameAudio {
           (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext)
         : undefined;
     if (!Ctor) return;
-    const ctx = new Ctor();
+    let ctx: AudioContext;
+    try {
+      ctx = sampleRate ? new Ctor({ sampleRate, latencyHint: "interactive" }) : new Ctor();
+    } catch (e) {
+      // Some devices only accept their hardware rate. Other errors, such
+      // as the browser denying a new context, belong to the caller.
+      if (!sampleRate || (!(e instanceof TypeError) && (e as Error).name !== "NotSupportedError"))
+        throw e;
+      ctx = new Ctor();
+    }
     this.ctx = ctx;
-    // A fast, high-ratio compressor just under full scale acts as a limiter.
-    const limiter = ctx.createDynamicsCompressor();
-    limiter.threshold.value = -6;
-    limiter.knee.value = 4;
-    limiter.ratio.value = 12;
-    limiter.attack.value = 0.003;
-    limiter.release.value = 0.25;
-    limiter.connect(ctx.destination);
+    const { master, limiter } = gameOutput(ctx, this.muted ? 0 : this.volume);
+    this.master = master;
     this.limiter = limiter;
-    this.master = ctx.createGain();
-    this.master.gain.value = this.muted ? 0 : this.volume;
-    this.master.connect(limiter);
     this.sfx = ctx.createGain();
     this.music = ctx.createGain();
     this.score = ctx.createGain();
@@ -187,16 +191,15 @@ export class GameAudio {
     this.music.connect(this.master);
     this.score.connect(this.master);
 
-    // Two seconds of white noise feed every noise-based sound.
-    const length = ctx.sampleRate * 2;
-    this.noise = ctx.createBuffer(1, length, ctx.sampleRate);
-    const data = this.noise.getChannelData(0);
-    let seed = 12345;
-    for (let i = 0; i < length; i++) {
-      seed = (seed * 16807) % 2147483647;
-      data[i] = (seed / 2147483647) * 2 - 1;
-    }
+    this.noise = noiseBuffer(ctx);
 
+    // Joyride attaches its own independently positioned engine, tyres and
+    // wind. Don't also play a second, centred set of vehicle loops.
+    if (busesOnly) {
+      for (const fn of this.unlockListeners) fn();
+      this.unlockListeners.clear();
+      return;
+    }
     // Engine: sawtooth + sub square through a lowpass, plus diesel clatter.
     const low = ctx.createOscillator();
     low.type = "sawtooth";
@@ -434,4 +437,32 @@ export class GameAudio {
     this.unlockListeners.clear();
     if (ctx) void ctx.close();
   }
+}
+
+export function noiseBuffer(ctx: BaseAudioContext) {
+  // Two seconds of white noise feed every noise-based sound.
+  const length = ctx.sampleRate * 2;
+  const noise = ctx.createBuffer(1, length, ctx.sampleRate);
+  const data = noise.getChannelData(0);
+  let seed = 12345;
+  for (let i = 0; i < length; i++) {
+    seed = (seed * 16807) % 2147483647;
+    data[i] = (seed / 2147483647) * 2 - 1;
+  }
+  return noise;
+}
+
+/** Shared output for a game session or an offline mix of the same effects. */
+export function gameOutput(ctx: BaseAudioContext, volume = INITIAL_VOLUME) {
+  const limiter = ctx.createDynamicsCompressor();
+  limiter.threshold.value = -6;
+  limiter.knee.value = 4;
+  limiter.ratio.value = 12;
+  limiter.attack.value = 0.003;
+  limiter.release.value = 0.25;
+  limiter.connect(ctx.destination);
+  const master = ctx.createGain();
+  master.gain.value = volume;
+  master.connect(limiter);
+  return { master, limiter };
 }

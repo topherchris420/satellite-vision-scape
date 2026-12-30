@@ -28,7 +28,7 @@ const shut = (s: number) => RAMPS.some((r) => s > r.s - r.length - 3 && s < r.bl
 
 const other = new Vector3();
 /** How high a camera at `eye` has to be to clear the nearest car, on its wheels or not. */
-function over(state: JoyrideState, eye: Vector3, subject: Wreck): number {
+export function over(state: JoyrideState, eye: Vector3, subject?: Wreck): number {
   let top = eye.y;
   const clear = (x: number, y: number, z: number, half: number) => {
     if (Math.hypot(x - eye.x, z - eye.z) < 3.9 && y + half + 1 > eye.y && y - half - 1 < eye.y)
@@ -41,7 +41,7 @@ function over(state: JoyrideState, eye: Vector3, subject: Wreck): number {
     clear(x, y, z, 1.1);
   }
   for (const { id, body, reach } of game.wrecks)
-    if (id !== subject.id) clear(body.p.x, body.p.y, body.p.z, reach.y);
+    if (id !== subject?.id) clear(body.p.x, body.p.y, body.p.z, reach.y);
   return top;
 }
 

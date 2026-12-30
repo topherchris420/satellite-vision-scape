@@ -3,6 +3,7 @@ import { underBody, underTyres } from "../vehicles/mustang/ContactShade";
 import { SUN } from "./sunset";
 import { groundHeight } from "./course";
 import type { Look } from "./catalog";
+import { NOZZLES, type Outlet } from "./exhaust";
 import type { Rider } from "./model";
 
 /** The patch of road the contact shade covers, metres, under a car the size of the Mustang. */
@@ -197,17 +198,6 @@ export function underCar(art: RaceArt, body: THREE.Group, isPlayer: boolean, lit
 
 /** What nitrous burns like from the factory. */
 const FLAME = 0x28bbff;
-/** Where each exhaust lets go of its flame: across, up and along, then how far it turns out. */
-const NOZZLES: Record<Look["exhaust"], [x: number, y: number, z: number, out: number][]> = {
-  stock: [[0.627, 0.29, -2.19, 0]],
-  cannon: [[0.627, 0.292, -2.3, 0]],
-  quad: [
-    [0.565, 0.292, -2.27, 0],
-    [0.675, 0.292, -2.27, 0],
-  ],
-  side: [[0.99, 0.205, -0.775, 0.62]],
-};
-
 /** One burning nozzle, blowing back along -Z from its mouth: a metre long, before it is stretched. */
 function jet(art: RaceArt) {
   const outline = [
@@ -282,9 +272,10 @@ export function nitro(art: RaceArt, body: THREE.Group, contact: THREE.Group, lit
     glow: art.halo(flames, FLAME, 0.627 * side, 0.47, -2.63, 2.96, 0.94),
     pool: lite ? null : art.patch(spill, 0x0aaeff, 0.64 * side, -3.68, 1.3, 4),
   }));
-  function fit(exhaust: Look["exhaust"], hex: number) {
+  let nozzles = NOZZLES.stock;
+  function fit(exhaust: Look["exhaust"] | readonly Outlet[], hex: number) {
     material.uniforms.tint.value.set(hex);
-    const nozzles = NOZZLES[exhaust];
+    nozzles = typeof exhaust === "string" ? NOZZLES[exhaust] : exhaust;
     for (const { side, tips, glow, pool } of sides) {
       tips.forEach((tip, i) => {
         tip.visible = i < nozzles.length;
@@ -304,6 +295,9 @@ export function nitro(art: RaceArt, body: THREE.Group, contact: THREE.Group, lit
   fit("stock", FLAME);
   return {
     fit,
+    get nozzles() {
+      return nozzles;
+    },
     update(on: boolean, time: number, reducedMotion: boolean) {
       flames.visible = spill.visible = on;
       material.uniforms.clock.value = reducedMotion ? 0 : time;

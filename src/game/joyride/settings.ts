@@ -3,18 +3,21 @@ import type { Mode } from "./rules";
 export const GRAPHICS = ["auto", "light", "full"] as const;
 export const MOTION = ["full", "reduced"] as const;
 
-export const EVENTS = ["takedown", "pursuit"] as const;
+export const EVENTS = ["takedown", "rush", "duel", "pursuit"] as const;
 
 export interface Settings {
-  /** Fight the patrol, or only outrun it. */
+  /** Full chase, rolling sprint, head-to-head race or classic escape. */
   event: (typeof EVENTS)[number];
   mode: Mode;
+  /** Dry asphalt with clear visibility in combat events. */
+  dry: boolean;
   /** Leave the upgrades in the garage, and race on the stock car's board. */
   stock: boolean;
   /** Air One and its missiles, on their own record board. Off is the classic course. */
   helicopter: boolean;
   /** Auto picks from the device. Light drops the mirror pass and thins the rain. */
   graphics: (typeof GRAPHICS)[number];
+  webgpu: boolean;
   /** Ceiling on the 3D resolution, as a share of the usual one. */
   resolution: 1 | 0.75 | 0.5;
   /** Camera shake, lean, field-of-view kicks, speed blur and moving cloud. */
@@ -32,6 +35,9 @@ export interface Settings {
   ghost: boolean;
   sound: boolean;
   music: boolean;
+  audioMode: "measured" | "native" | "speakers";
+  /** Interaural delay relative to the measuring head. */
+  headSize: 0.92 | 1 | 1.08;
 }
 
 /** A first visit follows the system's own preferences. */
@@ -39,9 +45,11 @@ export function defaults(reducedMotion = false): Settings {
   return {
     event: "takedown",
     mode: "arcade",
+    dry: false,
     stock: false,
     helicopter: true,
     graphics: "auto",
+    webgpu: true,
     resolution: 1,
     motion: reducedMotion ? "reduced" : "full",
     cuts: true,
@@ -54,15 +62,19 @@ export function defaults(reducedMotion = false): Settings {
     ghost: true,
     sound: true,
     music: true,
+    audioMode: "measured",
+    headSize: 1,
   };
 }
 
 const allowed: { [K in keyof Settings]: readonly Settings[K][] } = {
   event: EVENTS,
   mode: ["arcade", "expert"],
+  dry: [true, false],
   stock: [true, false],
   helicopter: [true, false],
   graphics: GRAPHICS,
+  webgpu: [true, false],
   resolution: [1, 0.75, 0.5],
   motion: MOTION,
   cuts: [true, false],
@@ -75,6 +87,8 @@ const allowed: { [K in keyof Settings]: readonly Settings[K][] } = {
   ghost: [true, false],
   sound: [true, false],
   music: [true, false],
+  audioMode: ["measured", "native", "speakers"],
+  headSize: [0.92, 1, 1.08],
 };
 
 /** Keep each saved choice that still exists. Ignore the rest, one by one. */

@@ -31,7 +31,26 @@
   width: 100%;
   height: 100%;
 }
+.joy-menu[data-event="duel"] {
+  --event-picture: url("/assets/joyride/duel.webp");
+}
+.joy-menu[data-event="rush"] {
+  --event-picture: url("/assets/joyride/flight.webp");
+}
+.joy-menu[data-event="pursuit"] {
+  --event-picture: url("/assets/joyride/pursuit.webp");
+}
+.joy-menu[data-event="takedown"][data-dry] {
+  --event-picture: url("/assets/joyride/takedown-dry.webp");
+}
+.joy-menu[data-event="duel"][data-dry] {
+  --event-picture: url("/assets/joyride/duel-dry.webp");
+}
+.joy-menu[data-event="rush"][data-dry] {
+  --event-picture: url("/assets/joyride/flight-dry.webp");
+}
 .joy-menu {
+  --event-picture: url("/assets/joyride/rush.webp");
   overflow: auto;
   display: flex;
   flex-direction: column;
@@ -40,7 +59,7 @@
   background:
     linear-gradient(90deg, #09071cf2, #0a061cbe 32%, #0e042011 68%),
     linear-gradient(0deg, #08071cd6, transparent 48%),
-    url("/joyride.jpg") center 44% / cover;
+    var(--event-picture) center 44% / cover;
 }
 .joy-overlay {
   background: linear-gradient(90deg, #09071cfa, #08071ccf 36%, #08071c66);
@@ -54,6 +73,7 @@
   gap: 8px;
 }
 .joy button,
+.joy-screening,
 .joy-nav a {
   display: flex;
   justify-content: center;
@@ -272,10 +292,10 @@
   gap: 1px;
   background: #080922ce;
 }
-.joy-pedals button:nth-child(3) {
+.joy-pedals button:nth-last-child(3) {
   margin-left: auto;
 }
-.joy-pedals button:nth-child(4) {
+.joy-pedals button:nth-last-child(2) {
   color: var(--acid);
   border-color: var(--acid);
 }
@@ -283,6 +303,24 @@
   color: var(--aqua);
   border-color: var(--aqua);
   width: clamp(61px, 17vw, 96px);
+}
+.joy-pedals .joy-jab {
+  gap: 0;
+  border-color: var(--pink);
+  background: #390d28e0;
+}
+.joy-brawl button:nth-child(2) {
+  margin-right: auto;
+}
+@media (max-width: 540px) {
+  .joy-brawl button,
+  .joy-brawl button:last-child {
+    min-width: 0;
+    width: 14%;
+  }
+  .joy-brawl .joy-jab {
+    flex-direction: column;
+  }
 }
 .joy-pedals button:active,
 .joy-tools button:active {
@@ -296,7 +334,7 @@
   .joy-menu:not(.joy-overlay) {
     background:
       linear-gradient(0deg, #09071c 25%, #09071cd9 42%, #09071c11 69%, #09071c88),
-      url("/joyride.jpg") 79% top/auto 61% no-repeat,
+      var(--event-picture) 79% top/auto 61% no-repeat,
       #09071c;
   }
   .joy-content {
@@ -356,7 +394,7 @@
   .joy-menu:not(.joy-overlay) {
     background:
       linear-gradient(90deg, #09071cf5, #09071cbf 42%, #0e042011 82%),
-      url("/joyride.jpg") center/cover;
+      var(--event-picture) center/cover;
   }
   .joy-content,
   .joy-overlay .joy-content {
@@ -404,11 +442,20 @@
   }
 }
 
-.joy:not(.joy-live) .joy-surface[aria-hidden] {
+.joy-output {
+  pointer-events: none;
+}
+.joy-output[hidden] {
+  display: none;
+}
+.joy:not(.joy-live) .joy-hud {
   visibility: hidden;
 }
 
 @media (max-width: 400px) {
+  .joy-brawl button:last-child svg {
+    display: none;
+  }
   .joy-nav a,
   .joy-nav button {
     min-width: 34px;
@@ -429,19 +476,12 @@
 .joy-fps b {
   color: var(--aqua);
 }
-.joy-modes,
 .joy-options fieldset {
   border: 0;
   padding: 0;
   margin: 18px 0 0;
   min-width: 0;
 }
-.joy-modes {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
-}
-.joy-modes legend,
 .joy-options legend {
   font:
     700 11px/1.1 system-ui,
@@ -450,35 +490,16 @@
   text-transform: uppercase;
   margin-bottom: 8px;
 }
-.joy-modes label {
-  display: flex;
-  cursor: pointer;
-}
-.joy-modes input,
 .joy-choice input {
   position: absolute;
   opacity: 0;
   pointer-events: none;
 }
-.joy-modes label > span,
 .joy-choice label > span {
   border: 1px solid #fff5;
   border-radius: 8px;
   background: #08061cd9;
   text-shadow: none;
-}
-.joy-modes label > span {
-  width: 100%;
-  padding: 10px 12px;
-  font-size: 13px;
-  font-weight: 600;
-}
-.joy-modes b {
-  font:
-    22px/1 JoyRace,
-    sans-serif;
-  text-transform: uppercase;
-  margin-right: 4px;
 }
 .joy small {
   display: block;
@@ -489,12 +510,10 @@
   margin-top: 5px;
 }
 /* The mark is a thicker edge and a tick, not only a colour. */
-.joy-modes input:checked + span,
 .joy-choice input:checked + span {
   border-color: var(--acid);
   box-shadow: inset 0 0 0 1px var(--acid);
 }
-.joy-modes input:checked + span b:after,
 .joy-choice input:checked + span:after {
   content: " ✓";
   color: var(--acid);
@@ -508,6 +527,7 @@
 }
 .joy-choice {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
 }
 .joy-choice label {
@@ -557,6 +577,68 @@
 .joy-content.joy-options {
   width: min(100%, 560px);
 }
+.joy-menu:has(.joy-options) {
+  background-color: #09071c;
+  background-image:
+    linear-gradient(90deg, #09071c 0%, #09071ced 41%, #09071c66 100%), var(--event-picture);
+}
+.joy-ears {
+  margin-top: 12px;
+  padding: 2px 0;
+}
+.joy-ears summary {
+  font-size: 14px;
+  color: var(--aqua);
+  padding: 6px 0;
+  cursor: pointer;
+}
+.joy-ears code {
+  display: block;
+  margin: 8px 0;
+  padding: 8px;
+  border-radius: 6px;
+  background: #07071a;
+  overflow-wrap: anywhere;
+  user-select: text;
+  font-size: 12px;
+}
+.joy-ears > div {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 8px 0;
+}
+.joy-ears [role="alert"] {
+  color: #ffb5bf;
+}
+.joy-listen {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 15px;
+  margin: 18px 0 24px;
+  padding: 10px;
+  background: #171934f2;
+  border-radius: 8px;
+  overflow: hidden;
+  font-size: 14px;
+}
+.joy-listen button {
+  flex: none;
+  color: var(--aqua);
+  border-color: #38edff77;
+}
+.joy-listen small {
+  margin-top: 2px;
+  min-height: 1.4em;
+}
+.joy-listen progress {
+  position: absolute;
+  inset: auto 0 0;
+  width: 100%;
+  height: 3px;
+  accent-color: var(--aqua);
+}
 .joy-medals {
   list-style: none;
   display: grid;
@@ -587,6 +669,7 @@
 }
 .joy-overlay .joy-cta {
   margin-block: 20px 14px;
+  flex-wrap: wrap;
 }
 @media (max-width: 800px) {
   .joy-content.joy-options {
@@ -598,11 +681,25 @@
   }
 }
 @media (max-width: 480px) {
+  .joy-choice label {
+    flex: auto;
+  }
+  .joy-choice label > span {
+    font-size: 12px;
+    min-width: 0;
+    padding: 0 5px;
+    height: 100%;
+  }
+  .joy-listen {
+    gap: 10px;
+    font-size: 13px;
+  }
+  .joy-listen button {
+    min-width: 108px;
+    padding: 0 6px;
+  }
   .joy-switches {
     grid-template-columns: 1fr;
-  }
-  .joy-modes label > span {
-    padding: 8px 9px;
   }
 }
 @media (max-width: 560px) {

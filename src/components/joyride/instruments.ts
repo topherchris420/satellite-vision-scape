@@ -4,6 +4,7 @@ import {
   heading,
   LENGTH,
   path,
+  railSide,
   RAMPS,
   rightEdge,
   SECTORS,
@@ -12,13 +13,16 @@ import {
   YARD,
 } from "@/game/joyride/course";
 import { groundZero, wayOut } from "@/game/joyride/airstrike";
+import { GRIND_GRACE, GRIND_SPEED } from "@/game/joyride/contacts";
 import { holeAhead } from "@/game/joyride/craters";
 import type { Cut } from "@/game/joyride/director";
 import { drivetrain } from "@/game/joyride/drivetrain";
-import type { How, JoyrideState } from "@/game/joyride/model";
+import { FACILITY } from "@/game/joyride/facility";
+import { RAM_COST, RAM_MIN, RAM_WAIT, ramReady } from "@/game/joyride/ram";
+import type { How, JoyrideState, TakedownEvent } from "@/game/joyride/model";
 import { strikeClock } from "@/game/joyride/presentation";
 import type { Settings } from "@/game/joyride/settings";
-import { pay } from "@/game/joyride/takedown";
+import { chain, CHAIN_WINDOW, pay } from "@/game/joyride/takedown";
 
 const ink = "#0a0e20",
   pink = "#ff2180",
@@ -53,6 +57,35 @@ function radar(g: CanvasRenderingContext2D, state: JoyrideState) {
   path(c.s, 0, 0, centre);
   g.translate(-c.x * 0.7, 16);
   g.rotate(-heading(c.s));
+  // The same rigid map transform as the world. Only exterior silhouettes,
+  // never invented navigation lines through the reconstruction.
+  g.save();
+  g.scale(0.7, 0.7);
+  g.translate(-centre.x, -centre.z);
+  const nearby = ([x, z]: readonly number[]) =>
+    Math.abs(x - centre.x) < 180 && Math.abs(z - centre.z) < 180;
+  for (const { at, yaw, size } of FACILITY.buildings) {
+    if (!nearby(at)) continue;
+    g.save();
+    g.translate(at[0], at[1]);
+    g.rotate(-yaw);
+    g.fillStyle = "#a3add044";
+    g.fillRect(-size[0] / 2, -size[1] / 2, size[0], size[1]);
+    g.restore();
+  }
+  for (const { at, radius } of FACILITY.domes) {
+    if (!nearby(at)) continue;
+    circle(at[0], at[1], radius, "#b7dfff41");
+    g.strokeStyle = "#c8f0ff9c";
+    g.lineWidth = 1.3;
+    g.stroke();
+  }
+  for (const { at, radius } of FACILITY.dishes) {
+    if (!nearby(at)) continue;
+    circle(at[0], at[1], radius, "#9ed8ff85");
+    circle(at[0], at[1], radius * 0.48, "#0c132c");
+  }
+  g.restore();
   function locate(s: number, x: number) {
     path(s, x, 0, point).sub(centre).multiplyScalar(0.7);
   }
@@ -91,7 +124,8 @@ function radar(g: CanvasRenderingContext2D, state: JoyrideState) {
     const ramp = "blockade" in p;
     if (!ramp && !p.active) continue;
     locate(p.s, p.x);
-    circle(point.x, point.z, ramp ? 4 : 3, ramp ? cyan : pink);
+    const rival = "rival" in p && p.rival;
+    circle(point.x, point.z, ramp || rival ? 4 : 3, ramp ? cyan : rival ? amber : pink);
   }
   // Traffic is a dash along its lane, amber when it is coming at you. Wrecks are crosses.
   for (const c of state.takedown?.civilians ?? []) {
@@ -112,7 +146,7 @@ function radar(g: CanvasRenderingContext2D, state: JoyrideState) {
       g.moveTo(point.x - 3, point.z - 3 * way);
       g.lineTo(point.x + 3, point.z + 3 * way);
     }
-    g.strokeStyle = "#8f93ad";
+    g.strokeStyle = w.kind === "coupe" ? amber : "#8f93ad";
     g.lineWidth = 1.8;
     g.stroke();
   }
@@ -172,6 +206,12 @@ type Message = [text: string, color: string, detail?: string];
 const amber = "#ffcf42";
 const word = (side: number) => (side < 0 ? "LEFT" : "RIGHT");
 
+export function duelGap(r: JoyrideState) {
+  const delta = r.car.s - r.police[0].s;
+  if (Math.abs(delta) < 0.5) return "Level";
+  return Math.round(Math.abs(delta)) + (delta > 0 ? " m ahead" : " m behind");
+}
+
 /** The move being signalled now, and which way it comes from or leaves open. */
 export function threat(r: JoyrideState) {
   const unit = r.police[r.playUnit];
@@ -193,6 +233,8 @@ export function strike(r: JoyrideState) {
 }
 
 export const HOWS: Record<How, string> = {
+  counter: "Counter ram",
+  spin: "Quarter panel spin",
   rail: "Into the rail",
   slam: "Slammed",
   shunt: "From behind",
@@ -206,16 +248,27 @@ export const HOWS: Record<How, string> = {
 };
 const CHAINS = ["TAKEDOWN", "DOUBLE TAKEDOWN", "TRIPLE TAKEDOWN"];
 const chained = (links: number) => CHAINS[links - 1] ?? "TAKEDOWN   ×" + links;
-const earned = (how: How, links: number) => "+$" + pay(how, links);
+const earned = ({ how, chain, bonus }: TakedownEvent) =>
+  HOWS[how] + "   +$" + pay(how, chain) + (bonus ? "   +" + bonus + " s" : "");
 
 /** `slow` is whether nitrous slows time in a crash. */
 export function prompt(r: JoyrideState, slow = false): Message {
   const recent = (t: number, d: number) => t >= 0 && r.elapsed - t < d;
   const { s, x, speed } = r.car;
   const game = r.takedown;
+  if (
+    game &&
+    r.scraping &&
+    game.railTime > 0.18 &&
+    speed > GRIND_SPEED &&
+    r.elapsed > game.shield
+  ) {
+    const leaving = word(-railSide(r.car));
+    return ["STEER " + leaving, game.railTime > GRIND_GRACE ? pink : amber, "Rail damage"];
+  }
   const won = game?.log.at(-1);
   if (won && recent(won.t, game!.crash ? 0.6 : 1.25))
-    return [chained(won.chain), acid, HOWS[won.how] + "   " + earned(won.how, won.chain)];
+    return [won.rival ? "RIVAL DOWN" : chained(won.chain), won.rival ? amber : acid, earned(won)];
   if (game?.crash)
     return ["CRASHED", pink, "Steer into a cruiser" + (slow ? ". Hold nitro to slow time" : "")];
   if (r.capture > 0.05) {
@@ -230,6 +283,8 @@ export function prompt(r: JoyrideState, slow = false): Message {
       : ["INCOMING", pink, "Swerve " + word(lock.open)];
   if (recent(r.lastCrash, 0.78)) return ["IMPACT", pink];
   if (lock) return ["MISSILE LOCK", pink, "Air One is " + lock.from];
+  if (game?.releaseNitro && recent(game.lastRecovery, 1.5))
+    return ["RELEASE NITRO", cyan, "Press again to boost"];
   if (r.airtime > 0) return ["AIR TIME   " + r.airtime.toFixed(2) + " s", acid];
   const danger = threat(r);
   if (danger?.play === "ram")
@@ -271,13 +326,19 @@ export function prompt(r: JoyrideState, slow = false): Message {
         : "MOVE " + word(line);
     return [hint + "    " + Math.ceil(ramp.s - s) + " M", cyan];
   }
+  if (game?.rush && r.elapsed < 1.5) return ["DOME RUSH", acid, "Ram a cruiser to buy time"];
+  if (game?.duel && r.elapsed < 3) return ["DUEL", amber, "Beat the gold coupé to the line"];
   if (s > YARD.start - 45 && s < YARD.nose - 6)
     return ["YARD CUT   " + Math.ceil(YARD.nose - s) + " M", amber, "Keep right for the short way"];
   if (LENGTH - s < 240) return ["FINISH   " + Math.ceil(LENGTH - s) + " M", acid];
   if (recent(r.lastTag, 0.65)) return ["SIDESWIPE", pink];
   const sector = sectorAt(s);
   if (sector && s - SECTORS[sector].from < 105)
-    return [SECTORS[sector].name.toUpperCase(), white, "Act " + (sector + 1) + " of 3"];
+    return [
+      game?.dry && sector === 2 ? "LAST STRETCH" : SECTORS[sector].name.toUpperCase(),
+      white,
+      "Act " + (sector + 1) + " of 3",
+    ];
   if (r.boosting) return ["NITRO", cyan];
   if (r.stars === 0) return ["LOST THE TAIL", acid];
   if (r.elapsed < 3) return [game ? "WRECK THE PATROL" : "LOSE THE TAIL", acid];
@@ -305,10 +366,12 @@ function surface(r: JoyrideState): [string, string] | null {
 export interface Readout {
   /** On-screen pedals are showing, so the instruments sit above them. */
   touch: boolean;
+  pad?: boolean;
   view: string;
   fps?: number;
   /** Seconds behind (positive) or ahead of the best run here. */
   gap?: number;
+  filmRace?: boolean;
   /** The camera has left the car. */
   cut?: Cut | null;
   settings: Pick<Settings, "hud" | "contrast" | "captions" | "motion">;
@@ -330,7 +393,7 @@ function revs(r: JoyrideState) {
 export function instruments(
   canvas: HTMLCanvasElement,
   r: JoyrideState,
-  { touch, view, fps, gap, cut, settings }: Readout,
+  { touch, pad, view, fps, gap, filmRace, cut, settings }: Readout,
 ) {
   const g = canvas.getContext("2d");
   if (!g) return;
@@ -375,18 +438,30 @@ export function instruments(
     g.fillStyle = "#05060f";
     g.fillRect(0, 0, w, bar);
     g.fillRect(0, h - bar, w, bar);
-    const { how, chain } = r.takedown!.log.at(-1)!;
-    const title = chained(chain);
-    const px = Math.min(w * 0.115, h * 0.2);
+    const won = r.takedown!.log.at(-1)!;
+    const title = won.rival ? "RIVAL DOWN" : chained(won.chain);
+    // Leave the impact in view and keep both lines clear of the pedals.
+    const reserved = touch ? (short ? 94 : w <= 560 ? 166 : 126) : bar + 14;
+    const px = Math.min(96, w * 0.09, h * (touch ? 0.12 : 0.145));
+    const sub = Math.max(16, px * 0.39);
+    const reward = earned(won);
     g.save();
-    g.translate(w * 0.06, h - bar - px * 0.62);
+    g.translate(w * 0.055, h - reserved - sub * 1.3);
     g.transform(1, -0.05, -0.16, 1, 0, 0);
     g.font = px + "px JoyRace, sans-serif";
-    const fit = Math.min(1, (w * 0.84) / g.measureText(title).width);
+    const wide = g.measureText(title).width;
+    g.font = sub + "px JoyRace, sans-serif";
+    const band = g.measureText(reward).width + sub * 0.95;
+    const fit = Math.min(1, (w * 0.85) / Math.max(wide, band));
     g.scale(fit, fit);
+    g.fillStyle = solid;
+    g.fillRect(0, sub * 0.22, band, sub * 1.32);
+    g.shadowColor = "#080618cd";
+    g.shadowBlur = px * 0.12;
     text(title, px * 0.045, px * 0.06, px, pink, "left");
+    g.shadowBlur = 0;
     text(title, 0, 0, px, acid, "left");
-    text(HOWS[how] + "   " + earned(how, chain), px * 0.05, px * 0.42, px * 0.34, white, "left");
+    text(reward, sub * 0.45, sub * 1.24, sub, white, "left");
     g.restore();
     return;
   }
@@ -404,22 +479,39 @@ export function instruments(
     g.fillStyle = solid;
     g.fillRect(-10, -10, 184, gap !== undefined || fps !== undefined ? 132 : 110);
   }
+  const start = r.takedown?.rush ? YARD.start : 0;
+  const progress = Math.max(0, (r.car.s - start) / (LENGTH - start));
   const t = Math.ceil(Math.max(0, r.limit - r.elapsed) * 10);
   const clock =
     Math.floor(t / 600) + ":" + String(Math.floor(t / 10) % 60).padStart(2, "0") + "." + (t % 10);
-  text(clock, 0, 30, 39, t <= 120 ? pink : white, "left");
-  text(Math.round((r.car.s / LENGTH) * 100) + "%", 164, 28, 24, acid, "right");
+  const prize = r.takedown?.log.at(-1);
+  const added = prize?.bonus && r.elapsed - prize.t < 0.85;
+  text(clock, 0, 30, 39, added ? acid : t <= (r.takedown?.rush ? 65 : 120) ? pink : white, "left");
+  const duel = r.takedown?.duel;
+  const place = r.car.s >= r.police[0].s ? "1 / 2" : "2 / 2";
+  text(duel ? place : Math.round(progress * 100) + "%", 164, 28, 24, acid, "right");
   g.fillStyle = "#fff5";
   g.fillRect(0, 38, 164, 5);
   g.fillStyle = acid;
-  g.fillRect(0, 38, (164 * r.car.s) / LENGTH, 5);
+  g.fillRect(0, 38, 164 * progress, 5);
+  if (duel) {
+    const x = Math.max(0, Math.min(1, r.police[0].s / LENGTH)) * 164;
+    g.fillStyle = ink;
+    g.fillRect(x - 3.5, 33, 7, 14);
+    g.fillStyle = amber;
+    g.fillRect(x - 2, 34, 4, 12);
+  }
   const downs = r.takedown?.log.length;
   text(
-    downs === undefined ? "JUMPS   " + r.jumps + " / 3" : "TAKEDOWNS   " + downs,
+    duel
+      ? duelGap(r).toUpperCase()
+      : downs === undefined
+        ? "JUMPS   " + r.jumps + " / 3"
+        : "TAKEDOWNS   " + downs,
     0,
     65,
     18,
-    white,
+    duel ? amber : white,
     "left",
   );
   text(view.toUpperCase(), 164, 65, 18, cyan, "right");
@@ -432,7 +524,10 @@ export function instruments(
   text("BODY", 0, 86, 18, white, "left");
   if (gap !== undefined)
     text(
-      "BEST RUN  " + (gap < 0 ? "−" : "+") + Math.abs(gap).toFixed(2) + " s",
+      (filmRace ? "FILM  " : "BEST RUN  ") +
+        (gap < 0 ? "−" : "+") +
+        Math.abs(gap).toFixed(2) +
+        " s",
       0,
       108,
       18,
@@ -454,7 +549,7 @@ export function instruments(
   g.scale(size, size);
   if (settings.contrast) {
     g.fillStyle = solid;
-    g.fillRect(-166, -10, 176, 96);
+    g.fillRect(-166, -10, 176, r.takedown ? 130 : 96);
   }
   for (let j = 0; j < 5; j++) {
     g.beginPath();
@@ -481,6 +576,42 @@ export function instruments(
     acid,
     "right",
   );
+  const game = r.takedown;
+  const ramKey = (side: number) =>
+    touch ? "RAM " + word(side) : pad ? "RS " + word(side) : side < 0 ? "Q" : "E";
+  const buttons = touch ? "READY" : pad ? "RS" : "Q / E";
+  const ready = ramReady(r);
+  if (game) {
+    const links = chain(r);
+    const last = game.log.at(-1);
+    if (last && links) {
+      const remaining = 1 - (r.elapsed - last.t) / CHAIN_WINDOW;
+      text("CHAIN  ×" + links, -158, 78, 18, remaining < 0.2 ? amber : white, "left");
+      g.fillStyle = "#ffffff36";
+      g.fillRect(-158, 85, 158, 3);
+      g.fillStyle = remaining < 0.2 ? amber : acid;
+      g.fillRect(-158, 85, 158 * remaining, 3);
+    }
+    const status = ready
+      ? (game.crash ? "WRECK KICK" : "SIDE RAM") + "   " + buttons
+      : game.crash?.kicked
+        ? "KICK SPENT"
+        : r.nitro < RAM_COST
+          ? "RAM   LOW NITRO"
+          : r.car.speed < RAM_MIN
+            ? "RAM   58 KM/H"
+            : r.airtime || r.ramp >= 0
+              ? "RAM   IN AIR"
+              : "RAM   CHARGING";
+    text(status, 0, 108, 17, ready ? cyan : "#dee3ea", "right");
+    g.fillStyle = ready ? cyan : "#ffffff78";
+    g.fillRect(
+      -110,
+      113,
+      ready ? 110 : 110 * Math.min(1, r.nitro / RAM_COST, (r.elapsed - game.ram.fired) / RAM_WAIT),
+      2,
+    );
+  }
   g.restore();
 
   const patrol = threat(r);
@@ -523,11 +654,23 @@ export function instruments(
       g.restore();
     };
     if (danger.play === "ram" || danger.play === "cut")
-      wedge(danger.from, -danger.from, pink, true);
+      wedge(danger.from, -danger.from, r.police[r.playUnit]?.rival ? amber : pink, true);
     wedge(danger.open, danger.open, acid, false);
   }
 
-  const [msg, col, detail] = prompt(r, settings.motion === "full");
+  let [msg, col, detail] = prompt(r, settings.motion === "full");
+  if (game && ready && msg === "CRASHED") {
+    detail = "Kick the wreck   " + buttons + "   ·   Steer for revenge";
+  } else if (game && ready && patrol?.play === "ram" && msg.startsWith("RAM FROM")) {
+    detail = "Counter   " + ramKey(patrol.from) + "    or dodge " + word(patrol.open);
+    if (patrol.tell >= 0.58) {
+      msg = "COUNTER NOW   " + ramKey(patrol.from);
+      detail = "Or dodge " + word(patrol.open);
+      col = acid;
+    }
+  } else if (game && msg === "WRECK THE PATROL") {
+    detail = buttons + "   ·   Ram left or right";
+  }
   if (msg) {
     g.save();
     g.translate(
@@ -541,6 +684,8 @@ export function instruments(
       g.font = "19px JoyRace, sans-serif";
       half = Math.max(half, g.measureText(detail).width / 2 + 22);
     }
+    const fit = Math.min(1, (w - 20) / ((2 * half + 20) * size));
+    g.scale(fit, fit);
     const tall = detail ? 70 : 47;
     g.transform(1, 0, -0.2, 1, 0, 0);
     g.fillStyle = settings.contrast ? "#07091e" : "#08091ee8";
@@ -605,7 +750,8 @@ export function instruments(
   text(String(speed), 0, 17, 62);
   text("KM/H", -9, 37, 16, white, "center");
   text(String(engine.gear), 21, 38, 21, acid, "center");
-  text("NITRO", 0, 64, 16, cyan);
+  const held = game?.releaseNitro && !game.crash;
+  text(held ? "RELEASE" : "NITRO", 0, 64, 16, held ? amber : cyan);
   g.restore();
   const { age } = storm(r);
   const caption = !settings.captions

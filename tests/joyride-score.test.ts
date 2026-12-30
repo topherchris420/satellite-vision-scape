@@ -65,7 +65,7 @@ describe("Takedown medals", () => {
 describe("boards", () => {
   test("keep the four keys players already have", () => {
     expect(BOARDS.slice(0, 4)).toEqual(["arcade", "expert", "arcade.air", "expert.air"]);
-    expect(new Set(BOARDS).size).toBe(12);
+    expect(new Set(BOARDS).size).toBe(52);
   });
 
   test("a run lands on the board it was entered for", () => {
@@ -75,7 +75,7 @@ describe("boards", () => {
     ];
     for (const mode of ["arcade", "expert"] as const)
       for (const air of [true, false]) {
-        const classic = boardFor(mode, air, false, false);
+        const classic = boardFor(mode, air, "pursuit", false);
         expect(boardOf(newRun(mode, air))).toBe(classic);
         expect(boardOf(newRun(mode, air, STOCK)) as string).toBe("takedown." + classic);
         for (const build of changed) {

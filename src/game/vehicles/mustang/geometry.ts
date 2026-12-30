@@ -63,7 +63,7 @@ const LINER_EDGE = 0.3;
 type Box = [x0: number, x1: number, y0: number, y1: number, z0: number, z1: number];
 
 /** For each corner of a part, the box around the connected shell it belongs to. Car space. */
-function shells({ position, index }: Pick<ModelPart, "position" | "index">): Box[] {
+export function shells({ position, index }: Pick<ModelPart, "position" | "index">): Box[] {
   const corners = position.length / 3;
   const parent = Uint32Array.from({ length: corners }, (_, i) => i);
   const find = (i: number): number => {

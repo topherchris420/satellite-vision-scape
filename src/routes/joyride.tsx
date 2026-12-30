@@ -9,10 +9,10 @@ export const Route = createFileRoute("/joyride")({
       {
         name: "description",
         content:
-          "Wreck the patrol on a fictional desert road beside the domes of Pine Gap. Chain takedowns, build your Mustang in the garage and beat the lockdown.",
+          "Race the gold coupé, take down the patrol or beat the clock in Dome Rush. Drive a tuned Mustang on a fictional course beside Pine Gap’s historical skyline.",
       },
       { property: "og:title", content: "Joyride · Pine Gap" },
-      { property: "og:image", content: "/joyride.jpg" },
+      { property: "og:image", content: "/assets/joyride/rush.webp" },
     ],
   }),
   component: JoyridePage,
@@ -21,6 +21,12 @@ export const Route = createFileRoute("/joyride")({
 function JoyridePage() {
   // Watching should also work without WebGL, keyboard capture or a running game.
   const search = useLocation({ select: (location) => location.searchStr });
-  const watch = new URLSearchParams(search).get("watch");
-  return watch ? <JoyrideFilms watch={watch} /> : <Joyride />;
+  const params = new URLSearchParams(search);
+  const watch = params.get("watch");
+  const filmRace = params.get("challenge") === "rush";
+  return watch ? (
+    <JoyrideFilms watch={watch} />
+  ) : (
+    <Joyride key={filmRace ? "film" : "menu"} filmRace={filmRace} />
+  );
 }

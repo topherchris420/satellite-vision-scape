@@ -172,6 +172,13 @@ export function corridor(s: number, x: number): [number, number] {
   return x < YARD.divider ? [-EDGE, YARD.divider - wedge] : [YARD.divider + wedge, right];
 }
 
+/** Side of the closest barrier in the current lane. A driver taking the
+ * right-hand bypass can rub the divider with the left side of the car. */
+export function railSide({ s, x }: { s: number; x: number }) {
+  const [left, right] = corridor(s, x);
+  return x - left < right - x ? -1 : 1;
+}
+
 /** The road's right-hand edge, which bulges round the yard. */
 export function rightEdge(s: number): number {
   return corridor(s, 100)[1] + HALF_WIDTH - EDGE;

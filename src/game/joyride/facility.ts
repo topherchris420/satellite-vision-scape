@@ -124,6 +124,22 @@ const worn = [...FACILITY.tracks, ...FACILITY.roads].flatMap((line) =>
   }),
 );
 
+/** Test an oriented footprint in the same frame used to draw it. */
+export function within(
+  [x, z]: Spot,
+  b: { at: Spot; yaw: number; size: readonly number[] },
+  margin = 0,
+): boolean {
+  const c = Math.cos(b.yaw),
+    s = Math.sin(b.yaw);
+  const dx = x - b.at[0],
+    dz = z - b.at[1];
+  return (
+    Math.abs(dx * c - dz * s) < b.size[0] / 2 + margin &&
+    Math.abs(dx * s + dz * c) < b.size[1] / 2 + margin
+  );
+}
+
 /** Ground that nothing grows on: buildings, domes, dishes, car parks and the works yard. */
 export function built([x, z]: Spot, margin = 2): boolean {
   const near = (p: Spot, r: number) => Math.hypot(p[0] - x, p[1] - z) < r + margin;
@@ -131,18 +147,10 @@ export function built([x, z]: Spot, margin = 2): boolean {
   if (FACILITY.dishes.some((d) => near(d.at, d.radius + 1))) return true;
   if (FACILITY.tanks.some((t) => near(t.at, t.radius))) return true;
   if (worn.some((p) => near(p, 1.5))) return true;
-  for (const b of [...FACILITY.buildings, ...FACILITY.parking]) {
-    const c = Math.cos(b.yaw),
-      s = Math.sin(b.yaw);
-    const dx = x - b.at[0],
-      dz = z - b.at[1];
-    if (
-      Math.abs(dx * c - dz * s) < b.size[0] / 2 + margin &&
-      Math.abs(dx * s + dz * c) < b.size[1] / 2 + margin
-    )
-      return true;
-  }
-  return false;
+  return (
+    FACILITY.buildings.some((b) => within([x, z], b, margin)) ||
+    FACILITY.parking.some((b) => within([x, z], b, margin))
+  );
 }
 
 export const inWorks = (s: number, x: number) => x > 0 && s > YARD.start - 10 && s < YARD.end + 10;

@@ -1,11 +1,22 @@
 import { BLOCK_SHIFT, HALF_WIDTH, RAMPS, REACH } from "./course";
 import { hit } from "./contacts";
 import { brawl } from "./brawl";
+import { recoverRival } from "./duel";
 import { crashOut, follow } from "./pileup";
 import type { Civilian, JoyrideState, Wreck } from "./model";
-import { burst, fell, isYours, scatter } from "./takedown";
+import { burst, fell, scatter, YOURS } from "./takedown";
 import { nerve, SIZE, traffic } from "./traffic";
-import { bang, CARS, roll, shove, touching } from "./wreck";
+import {
+  bang,
+  CARS,
+  pile,
+  roll,
+  shove,
+  touching,
+  strikeVehicle,
+  recordImpact,
+  type Throw,
+} from "./wreck";
 
 /** Everything in Takedown that is not your own steering, in the order it happens. */
 const CAPTURE_TIME = 2.6;
@@ -171,95 +182,74 @@ function plough(state: JoyrideState, w: Wreck) {
   state.lateral = clamp(state.lateral - way * 0.6, -12, 12);
 }
 
-/** What a moving wreck takes with it. */
+/** What a wreck takes with it. Contact speed includes wheel and roof
+ * rotation. An approaching car can hit a resting wreck just as hard. */
 function carnage(state: JoyrideState, w: Wreck) {
   const game = state.takedown!;
   const { elapsed } = state;
-  const yours = w.credit > elapsed;
   const mine = game.crash?.wreck === w;
-  const mass = CARS[w.kind].mass;
+  const credit = mine ? elapsed + YOURS : w.credit;
+  let knock = 0;
   for (const [i, u] of state.police.entries()) {
-    if (!u.active || !touching(w, u)) continue;
-    const dv = Math.hypot(w.along - u.speed, w.across - u.lateral);
-    const way = Math.sign(u.x - w.x) || 1;
-    if (dv < (mine ? 4 : 8)) {
-      u.lateral += way * 1.2;
-      u.speed += (w.along - u.speed) * 0.05;
+    if (!u.active) continue;
+    if (u.rival && elapsed < game.duel!.shield) continue;
+    const kind = u.rival ? "coupe" : "cruiser";
+    const tap = strikeVehicle(w, u, kind);
+    if (!tap) continue;
+    const { hit, change, motion } = tap;
+    if (hit.speed < (mine ? 4 : 7) || change < (mine ? 0.7 : 1.7) || hit.energy < 1400) {
+      u.speed = clamp(motion.along, 0, 90);
+      u.lateral = clamp(motion.across, -16, 16);
       continue;
     }
-    const along = u.speed * 0.5 + w.along * 0.5;
-    const how = mine ? "revenge" : yours || isYours(state, i) ? "pileup" : null;
-    fell(
-      state,
-      i,
-      how,
-      {
-        along,
-        across: way * (3 + dv * 0.16) + w.across * 0.4,
-        up: 4 + dv * 0.07,
-        pitch: u.speed > w.along ? -3 : 2,
-        yaw: way * 3,
-        roll: way * (3 + dv * 0.1),
-      },
-      mine ? undefined : w.credit,
-    );
-    const share = CARS.cruiser.mass / (CARS.cruiser.mass + mass);
-    shove(w, (u.speed - w.along) * share * 0.8, -way * 2, 1);
-    bang(game, elapsed, (u.s + w.body.s) / 2, (u.x + w.x) / 2, 0.9, dv / 18);
+    const until = Math.max(credit, game.units[i].shoved + YOURS);
+    // Half a metre per second of aftertouch or a deliberate kick. A patrol
+    // that simply hits the tumbling car still counts toward the pile-up.
+    const aimed = mine && (game.crash!.kicked || game.crash!.lean >= 0.5);
+    const how = aimed ? "revenge" : until > elapsed ? "pileup" : null;
+    const other = fell(state, i, how, launchOver(motion, hit.energy, CARS[kind].mass), until);
+    if (other) recordImpact(state, w, other, hit);
+    knock = Math.max(knock, hit.impulse);
   }
   for (const c of game.civilians) {
-    if (!touching(w, c, SIZE[c.kind].long, SIZE[c.kind].wide)) continue;
-    const dv = Math.hypot(w.along - c.speed, w.across - c.lateral);
-    if (dv < 5) continue;
-    const way = Math.sign(c.x - w.x) || 1;
-    bang(game, elapsed, (c.s + w.body.s) / 2, (c.x + w.x) / 2, 0.9, dv / 18);
-    if (c.kind === "truck") {
-      c.speed *= 0.7;
-      c.cruise = 0;
-      shove(w, (c.speed - w.along) * 0.9, -way * 3, 1.5);
+    const tap = strikeVehicle(w, c, c.kind);
+    if (!tap) continue;
+    const { hit, change, motion } = tap;
+    const mass = CARS[c.kind].mass;
+    if (hit.speed < 5 || change < (c.kind === "truck" ? 4.5 : 1.6) || hit.energy < 4000) {
+      const way = c.yaw ? -1 : 1;
+      c.speed = way * clamp(motion.along * way, 0, 80);
+      c.lateral = clamp(motion.across, -12, 12);
+      if (change > 1) c.cruise = 0;
+      if (hit.energy > 18000 && elapsed - w.lastBang > 0.12) {
+        w.lastBang = elapsed;
+        bang(game, elapsed, w.body.s, w.x, w.body.p.y, Math.sqrt(hit.energy / 145000));
+      }
       continue;
     }
-    scatter(
-      state,
-      c,
-      {
-        along: c.speed * 0.5 + w.along * 0.5,
-        across: way * (3 + dv * 0.12),
-        up: 2.5 + dv * 0.06,
-        pitch: -2,
-        yaw: way * 3,
-        roll: way * 3,
-      },
-      yours,
-    );
-    shove(w, (c.speed - w.along) * 0.3, -way * 1.5, 0.6);
+    const other = scatter(state, c, launchOver(motion, hit.energy, mass), credit > elapsed, credit);
+    recordImpact(state, w, other, hit);
+    knock = Math.max(knock, hit.impulse);
   }
   for (const [k, r] of RAMPS.entries()) {
     if (Math.abs(w.body.s - r.blockade) > REACH + w.reach.s) continue;
     if (Math.abs(w.x - r.x * BLOCK_SHIFT) > 4.6 + w.reach.x || w.body.p.y - w.reach.y > 2) continue;
     if (!state.roadblocks[k * 2].active && !state.roadblocks[k * 2 + 1].active) continue;
-    burst(state, k, w.along * 0.8, yours);
+    burst(state, k, w.along * 0.8, credit > elapsed, credit);
     shove(w, -w.along * 0.45, 0, 1.5);
   }
+  return mine ? knock / CARS[w.kind].mass : 0;
 }
 
-/** Two wrecks share a push along the line between them. */
-function crush(a: Wreck, b: Wreck) {
-  if (a.body.rest && b.body.rest) return;
-  const ds = b.body.s - a.body.s,
-    dx = b.x - a.x;
-  if (Math.abs(ds) >= a.reach.s + b.reach.s || Math.abs(dx) >= a.reach.x + b.reach.x) return;
-  if (Math.abs(a.body.p.y - b.body.p.y) >= a.reach.y + b.reach.y) return;
-  const d = Math.hypot(ds, dx) || 1;
-  const ns = ds / d,
-    nx = dx / d;
-  const closing = (a.along - b.along) * ns + (a.across - b.across) * nx;
-  if (closing <= 0.5) return;
-  const ma = CARS[a.kind].mass,
-    mb = CARS[b.kind].mass;
-  const j = (1.2 * closing) / (1 / ma + 1 / mb);
-  shove(a, (-j / ma) * ns, (-j / ma) * nx, 0.2);
-  shove(b, (j / mb) * ns, (j / mb) * nx, 0.2);
+/** A bumper rides up over the wreck. Redirect at most 12% of the kinetic
+ * energy lost at the contact into lift. A heavy vehicle gets less air. */
+function launchOver(motion: Throw, energy: number, mass: number) {
+  const up = Math.max(0, motion.up);
+  // After the bumper folds there is nothing left to lift with. This also
+  // keeps an eight-tonne truck lower than a saloon at the same speed.
+  const lift = (0.24 * Math.min(energy, 560000)) / mass;
+  motion.up = Math.max(up, Math.min(8, Math.sqrt(up * up + lift)));
+  return motion;
 }
 
 /** A missile does not care whose car it is. If it was meant for you, the credit is yours. */
@@ -315,7 +305,7 @@ function arrest(state: JoyrideState, dt: number) {
   state.stars = state.heat <= 0 ? 0 : Math.max(1, Math.floor(state.heat));
   let nearest = Infinity;
   for (const u of state.police)
-    if (u.active) nearest = Math.min(nearest, Math.hypot(u.s - car.s, u.x - car.x));
+    if (u.active && !u.rival) nearest = Math.min(nearest, Math.hypot(u.s - car.s, u.x - car.x));
   if (nearest > 62 && state.stars > 0) {
     state.gapTime += dt;
     if (state.gapTime > 3.4) state.heat = Math.max(1, state.heat - 0.2 * dt);
@@ -342,12 +332,11 @@ export function combat(state: JoyrideState, previousS: number, heat: number, dt:
   brawl(state, dt);
   if (!game.crash) for (const c of game.civilians) if (!game.crash) meet(state, c);
   if (!game.crash) for (const w of game.wrecks) if (!game.crash) plough(state, w);
-  const knock = roll(state, dt);
-  for (const w of game.wrecks)
-    if (!w.body.rest && Math.hypot(w.along, w.across) > 2.5) carnage(state, w);
-  for (let i = 0; i < game.wrecks.length; i++)
-    for (let j = i + 1; j < game.wrecks.length; j++) crush(game.wrecks[i], game.wrecks[j]);
-  if (game.crash) follow(state, knock);
+  let knock = roll(state, dt);
+  for (const w of game.wrecks) knock = Math.max(knock, carnage(state, w));
+  const impact = pile(state);
+  if (game.crash) follow(state, Math.max(knock, impact));
+  if (game.duel && !state.police[0].active) recoverRival(state);
   if (state.heat > heat) state.heat = heat + (state.heat - heat) * SIMMER;
   // No bodywork left. It lets go of the road one last time.
   if (state.damage >= 1 && !game.crash) {

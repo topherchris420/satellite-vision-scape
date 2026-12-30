@@ -1,5 +1,5 @@
 import * as T from "three";
-import { SUN } from "./sunset";
+import { GROUND_HAZE, SUN } from "./sunset";
 import { heading, path } from "./course";
 import { subsurface } from "../effects/Subsurface";
 
@@ -16,13 +16,25 @@ const clearAir = (mat: T.Material) => {
     key = mat.customProgramCacheKey.bind(mat);
   mat.onBeforeCompile = (shader, gl) => {
     before.call(mat, shader, gl);
-    shader.fragmentShader = shader.fragmentShader.replace(
-      "#include <fog_fragment>",
-      `#ifdef USE_FOG
+    shader.vertexShader =
+      "varying float siteHeight;\n" +
+      shader.vertexShader.replace(
+        "#include <fog_vertex>",
+        "#include <fog_vertex>\nsiteHeight=position.y;",
+      );
+    shader.fragmentShader =
+      "varying float siteHeight;\n" +
+      GROUND_HAZE +
+      "\n" +
+      shader.fragmentShader.replace(
+        "#include <fog_fragment>",
+        `#ifdef USE_FOG
         float thin=fogDensity*.5*vFogDepth;
-        gl_FragColor.rgb=mix(gl_FragColor.rgb,fogColor,min(.8,1.-exp(-thin*thin)));
+        float upper=min(.8,1.-exp(-thin*thin));
+        float veil=mix(groundHaze(vFogDepth),upper,smoothstep(.10,.65,siteHeight));
+        gl_FragColor.rgb=mix(gl_FragColor.rgb,fogColor,veil);
       #endif`,
-    );
+      );
   };
   mat.customProgramCacheKey = () => key() + "|clear";
   return mat;

@@ -1,4 +1,33 @@
-import type { Impact, JoyrideState } from "./model";
+import type { Impact, JoyrideState, Rider } from "./model";
+import { CARS } from "./wreck";
+
+/** Leave enough time to countersteer after a shunt. A sustained high-speed
+ * grind costs bodywork in proportion to the energy dissipated at the rail. */
+export const GRIND_GRACE = 0.45;
+export const GRIND_SPEED = 19;
+export function grindWear(before: number, after: number) {
+  const joules = 0.5 * CARS.mustang.mass * Math.max(0, before ** 2 - after ** 2);
+  return (joules * 1.2) / 1e6;
+}
+
+/** The leading bumper owns the boards it touches. Adjacent boards can go
+ * together but count as a single strike. The other driver sees the hole. */
+export function breakBoards(state: JoyrideState, car: Rider, previousS: number) {
+  let first: JoyrideState["panels"][number] | undefined;
+  for (const panel of state.panels) {
+    if (
+      panel.hitAt >= 0 ||
+      previousS + 2.15 > panel.s ||
+      car.s + 2.15 < panel.s ||
+      Math.abs(panel.x - car.x) > 0.92 + 0.93
+    )
+      continue;
+    panel.hitAt = state.elapsed;
+    first ??= panel;
+  }
+  if (first) car.speed *= 0.96;
+  return first;
+}
 
 /** Scuffs mark the score more than the car. A crumpled panel costs four times as much. */
 const WEAR: Partial<Record<Impact["kind"], number>> = {

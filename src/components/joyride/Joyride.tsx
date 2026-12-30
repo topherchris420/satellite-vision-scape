@@ -5,7 +5,10 @@ import {
   Camera,
   ChevronLeft,
   ChevronRight,
+  Clapperboard,
   Eye,
+  Flag,
+  LoaderCircle,
   Music,
   Pause,
   RotateCcw,
@@ -17,6 +20,7 @@ import {
 } from "lucide-react";
 import type { JoyrideState } from "@/game/joyride/model";
 import type { Runtime } from "@/game/joyride/runtime";
+import type { Playback } from "@/game/joyride/playback";
 import { medalsFor, type ChallengeId } from "@/game/joyride/challenges";
 import type { Cut } from "@/game/joyride/director";
 import {
@@ -29,28 +33,31 @@ import {
 } from "@/game/joyride/garage";
 import { activePad, combine, padReader, rumble, type PadAction } from "@/game/joyride/gamepad";
 import { parseGhost } from "@/game/joyride/ghost";
+import { FILM_GHOST, filmGrid } from "@/game/joyride/filmRace";
 import {
   blank,
   boardFor,
   boardOf,
   BOARDS,
+  ghostKey,
   improve,
-  parseRecord,
+  readBest,
+  recordKey,
   type Best,
   type Board,
 } from "@/game/joyride/records";
-import { RULES, type Mode } from "@/game/joyride/rules";
+import { RULES } from "@/game/joyride/rules";
 import { defaults, restore, type Settings } from "@/game/joyride/settings";
 import { Garage } from "./Garage";
-import { instruments } from "./instruments";
+import { Replay } from "./Replay";
+import { duelGap, instruments } from "./instruments";
 import { JoyrideOptions } from "./JoyrideOptions";
 import "./joyride.css";
+import "./menu.css";
+import { Events, Difficulty, Briefing, CourseProfile, FilmTarget } from "./RaceMenu";
 
-// The course and the scoring changed together, so these start fresh beside the old best score.
 const settingsKey = "pine-gap.joyride.settings.v1";
 const garageKey = "pine-gap.joyride.garage.v1";
-const recordKey = (on: Board) => "pine-gap.joyride.record.v2." + on;
-const ghostKey = (on: Board) => "pine-gap.joyride.ghost.v1." + on;
 const eachBoard = (best: (on: Board) => Best) =>
   Object.fromEntries(BOARDS.map((on) => [on, best(on)])) as Record<Board, Best>;
 /** Storage is optional: private browsing, a full quota or a blocked frame. */
@@ -71,36 +78,18 @@ function write(key: string, value: string) {
 
 const count = (n: number, one: string, many: string) => n + " " + (n === 1 ? one : many);
 
-const MODES: { mode: Mode; name: string; text: string }[] = [
-  {
-    mode: "arcade",
-    name: "Arcade",
-    text: "Anti-lock brakes and stability control. Longer police warnings.",
-  },
-  {
-    mode: "expert",
-    name: "Expert",
-    text: "No assists: wheels lock, the tail steps out, wet roads bite.",
-  },
-];
-const EVENTS: { event: Settings["event"]; name: string; text: string }[] = [
-  {
-    event: "takedown",
-    name: "Takedown",
-    text: "Wreck the patrol for money and nitrous. Traffic is on the road.",
-  },
-  {
-    event: "pursuit",
-    name: "Pursuit",
-    text: "The classic chase. Outrun them and jump the roadblocks.",
-  },
-];
 /** What the car is built to in this event. Null is the classic chase, which has no upgrades. */
 const buildFor = ({ event, stock }: Settings, garage: Owned) =>
   event === "pursuit" ? null : stock ? STOCK : garage.build;
 const boardIn = (settings: Settings, garage: Owned) => {
   const build = buildFor(settings, garage);
-  return boardFor(settings.mode, settings.helicopter, !!build, !!build && tuned(build));
+  return boardFor(
+    settings.mode,
+    settings.helicopter,
+    settings.event,
+    !!build && tuned(build),
+    settings.dry,
+  );
 };
 interface Outcome {
   run: JoyrideState;
@@ -117,7 +106,18 @@ type Screen =
   | "paused"
   | "error"
   | Exclude<JoyrideState["status"], "running">;
-type Action = "left" | "right" | "gas" | "brake" | "nitro" | "drift" | "rear";
+type Action =
+  | "left"
+  | "right"
+  | "gas"
+  | "brake"
+  | "nitro"
+  | "drift"
+  | "rear"
+  | "lookLeft"
+  | "lookRight"
+  | "ramLeft"
+  | "ramRight";
 const actions: Record<string, Action> = {
   ArrowLeft: "left",
   KeyA: "left",
@@ -131,15 +131,23 @@ const actions: Record<string, Action> = {
   ShiftLeft: "nitro",
   ShiftRight: "nitro",
   KeyV: "rear",
+  KeyZ: "lookLeft",
+  KeyX: "lookRight",
+  KeyQ: "ramLeft",
+  KeyE: "ramRight",
 };
 
-export function Joyride() {
+export function Joyride({ filmRace = false }: { filmRace?: boolean }) {
   const canvas = useRef<HTMLCanvasElement>(null),
+    output = useRef<HTMLCanvasElement>(null),
     hud = useRef<HTMLCanvasElement>(null);
   const stats = useRef<HTMLOutputElement>(null);
   const runtime = useRef<Runtime | null>(null);
   const buttons = useRef(new Map<string, Action>());
+  const tapped = useRef(0);
+  const glance = useRef({ id: -1, start: 0, value: 0 });
   const [screen, setScreen] = useState<Screen>("loading");
+  const [loading, setLoading] = useState("Loading game");
   const current = useRef<Screen>("loading");
   const [touch, setTouch] = useState(false);
   const auto = useRef(false);
@@ -149,13 +157,29 @@ export function Joyride() {
     showFps.current = !showFps.current;
     setFpsVisible(showFps.current);
   }, []);
-  const [settings, setSettings] = useState<Settings>(() => defaults());
+  const [settings, setSettings] = useState<Settings>(() =>
+    filmRace ? filmGrid(defaults()) : defaults(),
+  );
+  const preferences = useRef(settings);
   const chosen = useRef(settings);
   const [restored, setRestored] = useState(false);
   const [options, setOptions] = useState(false);
   const [garage, setGarage] = useState(newGarage);
   const owned = useRef(garage);
   const [inGarage, setInGarage] = useState(false);
+  const [watching, setWatching] = useState<Playback | null>(null);
+  const replay = useRef<Playback | null>(null);
+  const closeReplay = useCallback(() => {
+    replay.current?.close();
+    replay.current = null;
+    setWatching(null);
+  }, []);
+  const watch = () => {
+    const player = runtime.current?.replay();
+    if (!player) return;
+    replay.current = player;
+    setWatching(player);
+  };
   /** The options or the garage are open. */
   const panel = useRef(false);
   const [pad, setPad] = useState(false);
@@ -164,41 +188,55 @@ export function Joyride() {
   const kept = useRef(records);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const result = outcome?.run ?? null;
-  const { sound, music, mode, helicopter, event } = settings;
-  const fighting = event === "takedown";
-  const limit = RULES[mode][fighting ? "takedown" : "limit"];
-  const { graphics } = settings;
+  const { sound, music, mode, event } = settings;
+  const fighting = event !== "pursuit";
+  const graphics = settings.graphics + (settings.webgpu ? "-gpu" : "-gl");
   const best = records[boardIn(settings, garage)];
 
   function show(next: Screen) {
     current.current = next;
     setScreen(next);
   }
-  const play = useCallback((restart: boolean) => {
-    if (!runtime.current || current.current === "error") return;
-    buttons.current.clear();
-    if (restart) setOutcome(null);
-    panel.current = false;
-    setOptions(false);
-    setInGarage(false);
-    show("playing");
-    if (restart) {
-      const { mode } = chosen.current;
-      const build = buildFor(chosen.current, owned.current);
-      const rival = parseGhost(read(ghostKey(boardIn(chosen.current, owned.current))), mode);
-      // The clock starts at once, so put the car back in its own clothes first.
-      runtime.current.dress(owned.current.look, build ?? STOCK);
-      runtime.current.play(true, mode, rival, build);
-    } else runtime.current.play(false);
-  }, []);
-  const change = useCallback(<K extends keyof Settings>(key: K, value: Settings[K]) => {
-    const next = { ...chosen.current, [key]: value };
-    chosen.current = next;
-    setSettings(next);
-    write(settingsKey, JSON.stringify(next));
-    // A different graphics path is a new renderer, built by the effect below.
-    if (key !== "graphics") runtime.current?.configure(next);
-  }, []);
+  const play = useCallback(
+    (restart: boolean) => {
+      if (!runtime.current || current.current === "error") return;
+      buttons.current.clear();
+      tapped.current = 0;
+      glance.current = { id: -1, start: 0, value: 0 };
+      if (restart) setOutcome(null);
+      panel.current = false;
+      setOptions(false);
+      setInGarage(false);
+      show("playing");
+      if (restart) {
+        const { mode } = chosen.current;
+        const build = buildFor(chosen.current, owned.current);
+        const rival = filmRace
+          ? FILM_GHOST
+          : parseGhost(read(ghostKey(boardIn(chosen.current, owned.current))), mode);
+        // The clock starts at once, so put the car back in its own clothes first.
+        runtime.current.dress(owned.current.look, build ?? STOCK);
+        runtime.current.play(true, mode, rival, build);
+      } else runtime.current.play(false);
+    },
+    [filmRace],
+  );
+  const change = useCallback(
+    <K extends keyof Settings>(key: K, value: Settings[K]) => {
+      // The film's fixed race settings and temporary ghost never replace the player's setup.
+      const changed = { ...chosen.current, [key]: value };
+      const next = filmRace ? filmGrid(changed) : changed;
+      chosen.current = next;
+      setSettings(next);
+      if (!filmRace || key !== "ghost") {
+        preferences.current = { ...preferences.current, [key]: value };
+        write(settingsKey, JSON.stringify(preferences.current));
+      }
+      // A different graphics path is a new renderer, built by the effect below.
+      if (key !== "graphics" && key !== "webgpu") runtime.current?.configure(next);
+    },
+    [filmRace],
+  );
   const toggleOptions = useCallback((on: boolean) => {
     panel.current = on;
     setOptions(on);
@@ -218,9 +256,17 @@ export function Joyride() {
   const pause = useCallback(() => {
     if (current.current !== "playing") return;
     runtime.current?.pause();
+    glance.current.id = -1;
+    glance.current.value = 0;
     buttons.current.clear();
     show("paused");
   }, []);
+  function leaveRun() {
+    if (current.current !== "paused") return;
+    runtime.current?.abandon();
+    show("ready");
+    menu.current?.scrollTo(0, 0);
+  }
   function enableTouch(on: boolean) {
     auto.current = on;
     setTouch(on);
@@ -229,28 +275,42 @@ export function Joyride() {
   useEffect(() => {
     // Read storage once, before the renderer is built from it.
     const base = defaults(matchMedia("(prefers-reduced-motion: reduce)").matches);
-    chosen.current = restore(read(settingsKey), base);
-    kept.current = eachBoard((on) => parseRecord(read(recordKey(on))));
+    preferences.current = restore(read(settingsKey), base);
+    chosen.current = filmRace ? filmGrid(preferences.current) : preferences.current;
+    kept.current = eachBoard((on) => readBest(on, read));
     owned.current = parseGarage(read(garageKey));
     setGarage(owned.current);
     setSettings(chosen.current);
     setRecords(kept.current);
     enableTouch(matchMedia("(any-pointer:coarse)").matches);
     setRestored(true);
-  }, []);
+  }, [filmRace]);
 
   useEffect(() => {
     if (!restored) return;
     let alive = true;
     show("loading");
+    setLoading("Loading game");
     setOutcome(null);
     setInGarage(false);
     const surface = canvas.current!;
+    const composite = output.current!;
     const held = buttons.current;
     const reader = padReader();
     let padInUse = false;
     /** Buttons do the same thing whether they are read by the race loop or by the menu. */
     function press(action: PadAction) {
+      const player = replay.current;
+      if (player) {
+        if (action === "confirm") player.toggle();
+        if (action === "pause" || action === "restart") {
+          if (player.read().exporting !== null) player.cancelMovie();
+          else closeReplay();
+        }
+        if (action === "camera") player.cycle();
+        if (action === "previous" || action === "next") player.next(action === "previous" ? -1 : 1);
+        return;
+      }
       const now = current.current;
       if (now === "playing") {
         if (action === "pause") pause();
@@ -302,14 +362,20 @@ export function Joyride() {
     function input() {
       const down = new Set(held.values());
       const frame = poll();
-      runtime.current?.lookBack(down.has("rear") || !!frame?.rear);
+      const look = Number(down.has("lookRight")) - Number(down.has("lookLeft"));
+      runtime.current?.lookBack(
+        down.has("rear") || !!frame?.rear,
+        look || glance.current.value || frame?.glance || 0,
+      );
       const keys = {
         throttle: down.has("gas"),
         brake: down.has("brake"),
         steer: Number(down.has("right")) - Number(down.has("left")),
         boost: down.has("nitro"),
         handbrake: down.has("drift"),
+        ram: tapped.current || Number(down.has("ramRight")) - Number(down.has("ramLeft")),
       };
+      tapped.current = 0;
       const both = frame ? combine(keys, frame.input) : keys;
       if ((auto.current || chosen.current.autoGas) && !both.brake) both.throttle = true;
       return both;
@@ -324,9 +390,11 @@ export function Joyride() {
       if (!alive) return;
       instruments(hud.current!, state, {
         touch: auto.current,
+        pad: padInUse,
         view,
         fps: showFps.current ? fps : undefined,
         gap,
+        filmRace,
         cut,
         settings: chosen.current,
       });
@@ -347,7 +415,15 @@ export function Joyride() {
             count(state.takedown.crashes, "crash", "crashes") +
             " · "
           : "") +
-        view;
+        (state.takedown?.rush
+          ? "Dome Rush · " + Math.ceil(Math.max(0, state.limit - state.elapsed)) + " s left · "
+          : state.takedown?.duel
+            ? "Duel · " + duelGap(state) + " · "
+            : "") +
+        view +
+        (filmRace && gap !== undefined
+          ? " · Film gap " + (gap < 0 ? "−" : "+") + Math.abs(gap).toFixed(2) + " s"
+          : "");
       if (stats.current && stats.current.value !== value) stats.current.value = value;
       if (state.status === "running") return;
       const on = boardOf(state);
@@ -366,6 +442,7 @@ export function Joyride() {
     }
     function fail() {
       if (!alive) return;
+      closeReplay();
       runtime.current?.pause();
       // The message is on the menu, so nothing may stand in front of it.
       panel.current = false;
@@ -380,6 +457,13 @@ export function Joyride() {
         const game = await createRuntime(
           surface,
           {
+            async loading(stage) {
+              if (alive) setLoading(stage);
+              // Yield a paint before synchronous scene construction and shader
+              // linking. Cancel obsolete builds when the player switches presets.
+              await new Promise<void>((done) => requestAnimationFrame(() => setTimeout(done, 0)));
+              if (!alive) throw new DOMException("Course replaced", "AbortError");
+            },
             input,
             present,
             feel(strong, weak, ms) {
@@ -388,6 +472,7 @@ export function Joyride() {
             failed: fail,
           },
           chosen.current,
+          composite,
         );
         if (!alive || current.current === "error") {
           game.dispose();
@@ -405,6 +490,7 @@ export function Joyride() {
         held.delete(e.code);
         return;
       }
+      if (replay.current) return;
       if (e.altKey || e.ctrlKey || e.metaKey) return;
       // Letters typed on a number plate are not commands.
       const typing = e.target instanceof HTMLInputElement && e.target.type === "text";
@@ -438,6 +524,8 @@ export function Joyride() {
       if (e.code === "KeyC" && !e.repeat) runtime.current?.cycle();
       if (actions[e.code]) {
         e.preventDefault();
+        if (!e.repeat && e.code === "KeyQ") tapped.current = -1;
+        if (!e.repeat && e.code === "KeyE") tapped.current = 1;
         held.set(e.code, actions[e.code]);
       }
     }
@@ -460,7 +548,18 @@ export function Joyride() {
       runtime.current?.dispose();
       runtime.current = null;
     };
-  }, [pause, play, toggleFps, toggleOptions, toggleGarage, keepGarage, restored, graphics]);
+  }, [
+    pause,
+    play,
+    toggleFps,
+    toggleOptions,
+    toggleGarage,
+    keepGarage,
+    closeReplay,
+    restored,
+    graphics,
+    filmRace,
+  ]);
 
   function hold(action: Action) {
     function release(e: PointerEvent<HTMLButtonElement>) {
@@ -470,6 +569,8 @@ export function Joyride() {
       onPointerDown(e: PointerEvent<HTMLButtonElement>) {
         e.preventDefault();
         e.currentTarget.setPointerCapture(e.pointerId);
+        if (action === "ramLeft") tapped.current = -1;
+        if (action === "ramRight") tapped.current = 1;
         buttons.current.set("touch" + e.pointerId, action);
       },
       onLostPointerCapture: release,
@@ -484,52 +585,19 @@ export function Joyride() {
   const title = paused
     ? "Paused"
     : screen === "escaped"
-      ? "Pursuit evaded"
-      : screen === "busted"
-        ? "Busted"
-        : screen === "timeout"
-          ? "Lockdown"
-          : screen === "wrecked"
-            ? "Wrecked"
-            : "Pine Gap";
-  const events = (
-    <fieldset className="joy-modes">
-      <legend>Event</legend>
-      {EVENTS.map((e) => (
-        <label key={e.event}>
-          <input
-            type="radio"
-            name="joy-event"
-            checked={event === e.event}
-            onChange={() => change("event", e.event)}
-          />
-          <span>
-            <b>{e.name}</b>
-            <small>{e.text}</small>
-          </span>
-        </label>
-      ))}
-    </fieldset>
-  );
-  const drivingModes = (
-    <fieldset className="joy-modes">
-      <legend>Driving</legend>
-      {MODES.map((m) => (
-        <label key={m.mode}>
-          <input
-            type="radio"
-            name="joy-mode"
-            checked={mode === m.mode}
-            onChange={() => change("mode", m.mode)}
-          />
-          <span>
-            <b>{m.name}</b> {RULES[m.mode][fighting ? "takedown" : "limit"]} s
-            <small>{m.text}</small>
-          </span>
-        </label>
-      ))}
-    </fieldset>
-  );
+      ? result?.takedown?.duel
+        ? "Duel won"
+        : "Pursuit evaded"
+      : screen === "outrun"
+        ? "Outrun"
+        : screen === "busted"
+          ? "Busted"
+          : screen === "timeout"
+            ? "Lockdown"
+            : screen === "wrecked"
+              ? "Wrecked"
+              : "Pine Gap";
+  const startMenu = !paused && !result && !options;
   return (
     <main className={"joy " + (playing ? "joy-live" : "")}>
       <canvas
@@ -538,10 +606,36 @@ export function Joyride() {
         className="joy-surface"
         aria-label="Your Mustang on a fictional stunt road beside the domes of Pine Gap"
       />
-      <canvas ref={hud} className="joy-surface" aria-hidden="true" />
+      <canvas
+        key={graphics + "-output"}
+        ref={output}
+        className="joy-surface joy-output"
+        aria-hidden="true"
+        hidden
+      />
+      <canvas ref={hud} className="joy-surface joy-hud" aria-hidden="true" />
       <output ref={stats} className="sr-only" aria-live="off" />
-      {playing ? (
-        <div className="joy-controls" onContextMenu={(e) => e.preventDefault()}>
+      {watching ? (
+        <Replay player={watching} close={closeReplay} />
+      ) : playing ? (
+        <div
+          className="joy-controls"
+          onContextMenu={(e) => e.preventDefault()}
+          onPointerDown={(e) => {
+            if (e.target !== e.currentTarget || e.button !== 0 || glance.current.id !== -1) return;
+            glance.current = { id: e.pointerId, start: e.clientX, value: 0 };
+            e.currentTarget.setPointerCapture(e.pointerId);
+          }}
+          onPointerMove={(e) => {
+            const look = glance.current;
+            if (e.pointerId !== look.id) return;
+            const width = Math.min(225, e.currentTarget.clientWidth * 0.28);
+            look.value = Math.max(-1, Math.min(1, (e.clientX - look.start) / width));
+          }}
+          onLostPointerCapture={(e) => {
+            if (glance.current.id === e.pointerId) glance.current = { id: -1, start: 0, value: 0 };
+          }}
+        >
           <div className="joy-tools">
             <button aria-label="Pause" title="Pause (Esc)" onClick={pause}>
               <Pause />
@@ -558,13 +652,23 @@ export function Joyride() {
             </button>
           </div>
           {touch && (
-            <div className="joy-pedals">
+            <div className={"joy-pedals" + (fighting ? " joy-brawl" : "")}>
               <button aria-label="Steer left" {...hold("left")}>
                 <ChevronLeft />
               </button>
               <button aria-label="Steer right" {...hold("right")}>
                 <ChevronRight />
               </button>
+              {fighting && (
+                <>
+                  <button aria-label="Ram left" className="joy-jab" {...hold("ramLeft")}>
+                    <ChevronLeft size={17} /> Ram
+                  </button>
+                  <button aria-label="Ram right" className="joy-jab" {...hold("ramRight")}>
+                    Ram <ChevronRight size={17} />
+                  </button>
+                </>
+              )}
               <button {...hold("brake")}>Brake</button>
               <button {...hold("drift")}>Drift</button>
               <button {...hold("nitro")}>
@@ -585,10 +689,20 @@ export function Joyride() {
           close={() => toggleGarage(false)}
         />
       ) : (
-        <section ref={menu} className={"joy-menu " + (paused || result ? "joy-overlay" : "")}>
+        <section
+          ref={menu}
+          data-event={event}
+          data-dry={fighting && settings.dry ? "" : undefined}
+          className={
+            "joy-menu " + (paused || result ? "joy-overlay" : startMenu ? "joy-start" : "")
+          }
+        >
           <div className="joy-nav">
-            <a href="/">
-              <ArrowLeft size={17} /> Pine Gap
+            <a
+              href={filmRace ? "/joyride" : "/"}
+              aria-label={filmRace ? "All events" : "Back to Pine Gap"}
+            >
+              <ArrowLeft size={17} /> <span>{filmRace ? "All events" : "Pine Gap"}</span>
             </a>
             <button aria-pressed={fpsVisible} title="Frame rate (F)" onClick={toggleFps}>
               FPS
@@ -604,7 +718,6 @@ export function Joyride() {
               title="Music"
               aria-pressed={music}
               onClick={() => change("music", !music)}
-              disabled={!runtime.current}
             >
               <Music size={17} />
             </button>
@@ -613,7 +726,6 @@ export function Joyride() {
               title="Sound"
               aria-pressed={sound}
               onClick={() => change("sound", !sound)}
-              disabled={!runtime.current}
             >
               {sound ? <Volume2 size={18} /> : <VolumeX size={18} />}
             </button>
@@ -623,32 +735,26 @@ export function Joyride() {
               settings={settings}
               change={change}
               running={paused}
+              filmRace={filmRace}
               close={() => toggleOptions(false)}
             />
           ) : (
             <div className="joy-content">
               <div className="joy-kicker">
-                <i /> {result || paused ? "Pine Gap  /  Joyride" : "Fictional stunt course"}
+                <i /> {result || paused ? "Pine Gap  /  Joyride" : "Northern Territory / Australia"}
               </div>
               <h1 className={result || paused ? "joy-outcome" : ""}>
                 {title}
                 {!result && !paused && <span>Joyride</span>}
               </h1>
+              {startMenu && !filmRace && <Events settings={settings} change={change} />}
+              {filmRace && <FilmTarget run={result} />}
               {outcome ? (
-                <Summary outcome={outcome} />
+                <Summary outcome={outcome} filmRace={filmRace} />
               ) : (
-                <>
-                  <h2>
-                    {fighting ? "Wreck the patrol" : "Three roadblocks"}. {limit} seconds.
-                  </h2>
-                  <p>
-                    {fighting
-                      ? "Slam cruisers into rails, traffic and each other. Every takedown fills your nitrous. If you crash, steer the wreck into one of them."
-                      : "Slide hard turns to refill nitrous, then boost over the cruisers. When one lines up beside you, brake or swerve."}
-                  </p>
-                </>
+                <Briefing settings={settings} touch={touch} pad={pad} filmRace={filmRace} />
               )}
-              {!paused && !outcome && events}
+              {startMenu && !filmRace && <Difficulty settings={settings} change={change} />}
               {performance && (
                 <div className="joy-fps" aria-label="Frame timing">
                   <b>{performance.fps.toFixed(1)} FPS average</b> · {performance.seconds.toFixed(1)}{" "}
@@ -658,6 +764,8 @@ export function Joyride() {
                   {performance.p95 > 1000 ? ">1000" : performance.p95} ms
                   <br />
                   {performance.graphics} · Last frame {performance.width} × {performance.height}
+                  <br />
+                  {performance.audio}
                 </div>
               )}
               <div className="joy-cta">
@@ -670,19 +778,38 @@ export function Joyride() {
                   </>
                 ) : (
                   <>
-                    <button disabled={screen === "loading"} onClick={() => play(!paused)}>
+                    <button
+                      aria-live="polite"
+                      disabled={screen === "loading"}
+                      onClick={() => play(!paused)}
+                    >
                       {screen === "loading"
-                        ? "Loading Mustang…"
+                        ? loading + "…"
                         : paused
                           ? "Resume"
-                          : result
+                          : outcome && boardOf(outcome.run) === boardIn(settings, garage)
                             ? "Run it back"
-                            : fighting
-                              ? "Start takedown"
-                              : "Start pursuit"}
-                      <ChevronRight />
+                            : filmRace
+                              ? "Race the film"
+                              : event === "rush"
+                                ? "Start Dome Rush"
+                                : event === "duel"
+                                  ? "Start duel"
+                                  : fighting
+                                    ? "Start takedown"
+                                    : "Start pursuit"}
+                      {screen === "loading" ? (
+                        <LoaderCircle className="joy-loader" size={18} />
+                      ) : (
+                        <ChevronRight />
+                      )}
                     </button>
-                    {!paused && (
+                    {(paused || result) && runtime.current?.hasReplay && (
+                      <button className="joy-restart" onClick={watch}>
+                        <Clapperboard size={16} /> Crash replay
+                      </button>
+                    )}
+                    {!paused && !filmRace && (
                       <button
                         className="joy-restart"
                         disabled={screen === "loading"}
@@ -692,18 +819,30 @@ export function Joyride() {
                         <b>${garage.cash.toLocaleString("en-US")}</b>
                       </button>
                     )}
+                    {filmRace && !paused && (
+                      <a className="joy-screening" href="/joyride?watch=rush">
+                        <Clapperboard size={16} /> Watch film
+                      </a>
+                    )}
                     {paused ? (
-                      <button className="joy-restart" onClick={() => play(true)}>
-                        <RotateCcw size={16} /> Restart
-                      </button>
+                      <>
+                        <button className="joy-restart" onClick={() => play(true)}>
+                          <RotateCcw size={16} /> Restart
+                        </button>
+                        <button
+                          className="joy-restart"
+                          onClick={leaveRun}
+                          title="Leave this run without banking its earnings"
+                        >
+                          <Flag size={16} /> {filmRace ? "Exit run" : "Exit to events"}
+                        </button>
+                      </>
                     ) : (
                       best.time > 0 && (
                         <strong>
-                          Best {mode}
-                          <br />
-                          {best.time.toFixed(2)} s · {best.score.toLocaleString("en-US")} pts
-                          <br />
-                          {best.medals.length} / {medalsFor(fighting).length} medals
+                          Best {mode} · {best.time.toFixed(2)} s ·{" "}
+                          {best.score.toLocaleString("en-US")} pts · {best.medals.length}/
+                          {medalsFor(fighting).length} medals
                         </strong>
                       )
                     )}
@@ -713,30 +852,10 @@ export function Joyride() {
               {outcome && (
                 <>
                   <Medals outcome={outcome} medals={records[boardOf(outcome.run)].medals} />
-                  {events}
+                  {!filmRace && <Events settings={settings} change={change} />}
+                  {!filmRace && <Difficulty settings={settings} change={change} />}
                 </>
               )}
-              {!paused && drivingModes}
-              {!paused && (
-                <fieldset className="joy-modes">
-                  <legend>Air support</legend>
-                  <label>
-                    <input
-                      type="checkbox"
-                      checked={helicopter}
-                      onChange={(e) => change("helicopter", e.target.checked)}
-                    />
-                    <span>
-                      <b>Police helicopter</b>
-                      <small>
-                        It fires at the red marker on the road. Get off it, and steer round the
-                        hole. Each choice keeps its own records.
-                      </small>
-                    </span>
-                  </label>
-                </fieldset>
-              )}
-              {!paused && !result && <JoyrideFilmLinks />}
               {pad ? (
                 <p className="joy-keys">
                   <kbd>RT</kbd> gas · <kbd>LT</kbd> brake · <kbd>A</kbd> or <kbd>RB</kbd> nitro ·{" "}
@@ -745,25 +864,26 @@ export function Joyride() {
                   <kbd>Y</kbd> camera · Hold <kbd>LB</kbd> to look back · <kbd>Menu</kbd> pause ·{" "}
                   <kbd>View</kbd> retry
                   <br />
-                  D-pad up / down and <kbd>A</kbd> work this menu
+                  Hold <kbd>RS</kbd> and tilt to look · D-pad and <kbd>A</kbd> for menus
                 </p>
               ) : touch ? (
                 <p className="joy-keys">
-                  Auto gas is on. Hold Drift in a turn to slide. Tap the camera for chase, hood,
-                  cockpit or wide.
+                  Auto gas is on. Hold Drift in a turn. Drag the view to look sideways.
                 </p>
               ) : (
                 <p className="joy-keys">
-                  <kbd>WASD</kbd> / arrows to drive · <kbd>Shift</kbd> nitro · <kbd>Space</kbd> +
-                  turn to drift
+                  <kbd>WASD</kbd> / arrows · <kbd>Shift</kbd> nitro · <kbd>Space</kbd> drift
                   <br />
-                  <kbd>C</kbd> chase / hood / cockpit / wide · Hold <kbd>V</kbd> to look back
+                  <kbd>C</kbd> camera · <kbd>V</kbd> rear · <kbd>Z</kbd> / <kbd>X</kbd> or drag to
+                  look
                   <br />
                   <kbd>F</kbd> FPS · <kbd>Esc</kbd> pause · <kbd>R</kbd> retry
                 </p>
               )}
+              {startMenu && !filmRace && <JoyrideFilmLinks />}
             </div>
           )}
+          {startMenu && <CourseProfile event={event} />}
         </section>
       )}
     </main>
@@ -771,22 +891,42 @@ export function Joyride() {
 }
 
 /** What happened, in numbers. The difference to your last best is printed, not judged. */
-function Summary({ outcome: { run, previous, paid } }: { outcome: Outcome }) {
+function duelFinish(run: JoyrideState) {
+  const metres = Math.abs(run.police[0].s - run.car.s);
+  const margin = metres < 0.5 ? "less than a metre" : Math.round(metres) + " m";
+  return run.status === "escaped"
+    ? "You beat the gold coupé by " + margin + "."
+    : "The gold coupé won by " + margin + ". Try a side ram as it draws level.";
+}
+
+function Summary({
+  outcome: { run, previous, paid },
+  filmRace,
+}: {
+  outcome: Outcome;
+  filmRace: boolean;
+}) {
   const escaped = run.status === "escaped";
   const game = run.takedown;
   const difference = run.elapsed - previous;
   return (
     <div className="joy-summary">
       <p>
-        {run.status === "busted"
-          ? "They boxed you in. Take the open side, or use nitrous to break through."
-          : run.status === "timeout"
-            ? "Time ran out. Save a boost for the straights."
-            : run.status === "wrecked"
-              ? game
-                ? "The car has taken all it can. Armour from the garage buys more hits."
-                : "Air One finished the car. Leave the red marker as soon as it stops following you."
-              : "You beat the lockdown with " + (run.limit - run.elapsed).toFixed(1) + " s left."}
+        {run.status === "outrun" || (escaped && game?.duel)
+          ? duelFinish(run)
+          : run.status === "busted"
+            ? "They boxed you in. Take the open side, or use nitrous to break through."
+            : run.status === "timeout"
+              ? game?.rush
+                ? "Time ran out. Hit a cruiser as its warning flashes to earn four seconds."
+                : "Time ran out. Save a boost for the straights."
+              : run.status === "wrecked"
+                ? filmRace
+                  ? "The car has taken all it can. Save a ram for when a cruiser flashes its warning."
+                  : game
+                    ? "The car has taken all it can. Armour from the garage buys more hits."
+                    : "Air One finished the car. Leave the red marker as soon as it stops following you."
+                : "You beat the lockdown with " + (run.limit - run.elapsed).toFixed(1) + " s left."}
       </p>
       <div>
         <b>{Math.floor(run.score).toLocaleString("en-US")} pts</b> {run.elapsed.toFixed(2)} s ·{" "}
@@ -797,9 +937,28 @@ function Summary({ outcome: { run, previous, paid } }: { outcome: Outcome }) {
       {game && (
         <p>
           <b>${paid.toLocaleString("en-US")} earned</b>
+          {game.rush && <> · Dome Rush +{run.limit - RULES[run.mode].rush} s</>}
+          {game.duel && (
+            <>
+              {" "}
+              ·{" "}
+              {count(
+                game.log.filter((event) => event.rival).length,
+                "rival takedown",
+                "rival takedowns",
+              )}
+            </>
+          )}
           <br />
           Best chain {game.bestChain} · Near misses {game.nearMisses} · Oncoming{" "}
           {Math.floor(game.oncoming)} m · Crashes {game.crashes}
+          {game.collisions > 0 && (
+            <>
+              <br />
+              {count(game.collisions, "wreck collision", "wreck collisions")} · Hardest hit{" "}
+              {Math.round(game.biggestHit / 1000).toLocaleString("en-US")} kJ
+            </>
+          )}
         </p>
       )}
       <p>

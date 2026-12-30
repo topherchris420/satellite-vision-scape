@@ -2,6 +2,7 @@ import * as T from "three";
 import { roadFinish } from "../effects/RoadFinish";
 import { heading, LENGTH, path, PUDDLES } from "./course";
 import type { Comfort } from "./actors";
+import type { RearView } from "./mirrors";
 import { eventArt } from "./eventArt";
 import type { JoyrideState } from "./model";
 import { film, type Mover, type Shot } from "./film";
@@ -29,6 +30,8 @@ export interface Exposure extends Comfort {
   focus?: number;
   /** Borrow the weather of this moment of a run, and hold it. */
   hour?: number;
+  packDepth?: boolean;
+  rear?: RearView;
 }
 
 /** `photo` is the HDRI for the sky, or null to draw one. */
@@ -44,24 +47,26 @@ export function createScene(
   const sky = sunsetSky(tile, photo);
   const ridges = ranges(tile, lite);
   world.add(sky, ridges);
-  // Capture the opening light once. Modulate its intensity as dusk advances.
-  let environment: T.WebGLRenderTarget | null = null;
-  if (
+  // Convolve each sky only once. Clear air gets its own sun and horizon
+  // in the chrome. The storm sky must never show in dry bodywork.
+  const canProbe =
     renderer.extensions.has("EXT_color_buffer_float") ||
-    renderer.extensions.has("EXT_color_buffer_half_float")
-  ) {
+    renderer.extensions.has("EXT_color_buffer_half_float");
+  function probe(source: T.Scene) {
+    if (!canProbe) return null;
     const skyCube = new T.WebGLCubeRenderTarget(lite ? 32 : 128, { type: T.HalfFloatType });
     const pmrem = new T.PMREMGenerator(renderer);
     try {
-      new T.CubeCamera(0.1, 1400, skyCube).update(renderer, scene);
-      // Own the convolved target explicitly, including on repeated trips.
-      environment = pmrem.fromCubemap(skyCube.texture);
-      scene.environment = environment.texture;
+      new T.CubeCamera(0.1, 1400, skyCube).update(renderer, source);
+      return pmrem.fromCubemap(skyCube.texture);
     } finally {
       pmrem.dispose();
       skyCube.dispose();
     }
   }
+  const environment = probe(scene);
+  let clearLight: T.WebGLRenderTarget | null = null;
+  scene.environment = environment?.texture ?? null;
   scene.environmentIntensity = 1.06;
   scene.fog = new T.FogExp2(0xee9f78, 0.007);
   const sun = new T.DirectionalLight(0xffc487, 4.15);
@@ -80,7 +85,8 @@ export function createScene(
   const haze = scene.fog;
   sky.material.uniforms.haze.value = haze.color;
   const sunset = new T.Color(0xcf9c86),
-    twilight = new T.Color(0x1c3a4c);
+    twilight = new T.Color(0x1c3a4c),
+    clear = new T.Color(0xe2bb96);
   const rain = rainfall(lite);
   const stock = lite ? null : film(renderer, light);
   const optics = stock ? null : lens(lite);
@@ -179,6 +185,7 @@ export function createScene(
     storm: new T.Vector3(),
     reduced: false,
     focus: 0,
+    packDepth: false,
     movers: [],
     lamp: new T.Vector3(),
     lampAxis: new T.Vector3(),
@@ -194,31 +201,40 @@ export function createScene(
   function render(
     camera: T.PerspectiveCamera,
     state: JoyrideState,
-    { reducedMotion: reduced, flashing, focus = 0, hour }: Exposure,
+    { reducedMotion: reduced, flashing, focus = 0, hour, packDepth = false, rear }: Exposure,
     submit?: (frustum: T.Frustum, origin: T.Vector3) => void,
     movers: Mover[] = [],
   ) {
     if (disposed) return;
     const { car, elapsed } = state;
     const { s } = car;
-    const weather = conditions(hour ?? elapsed, s);
+    const dry = !!state.takedown?.dry;
+    const weather = conditions(hour ?? elapsed, s, dry);
     // A strike lifts the whole sky at once. With flashing off, only the far
     // bolt shows, and the light on the road never changes.
     const strike = bolt.update(state, flashing);
     const night = weather.night * (1 - 0.4 * strike);
     haze.density = weather.mist;
     haze.color.copy(sunset).lerp(twilight, Math.pow(weather.night, 0.38));
+    if (dry) haze.color.copy(clear);
     if (strike > 0) haze.color.lerp(glare, 0.42 * strike);
-    sun.intensity = 3.85 - 3.32 * night;
+    sun.intensity = dry ? 4.34 : 3.85 - 3.32 * night;
     fill.intensity = 1.06 - 0.5 * night;
     rim.intensity = 0.9 + 0.45 * night + 3.4 * strike;
-    scene.environmentIntensity = 1 - 0.64 * night;
+    scene.environmentIntensity = dry ? 0.78 : 1 - 0.64 * night;
     ridges.material.uniforms.haze.value.copy(haze.color);
     ridges.material.uniforms.night.value = night;
     materials.panel.userData.night.value = night;
-    scrub.update(s, reduced ? 0 : elapsed);
     sky.material.uniforms.weather.value.set(reduced ? 0 : elapsed, weather.rain, night);
     sky.material.uniforms.gone.value = weather.night;
+    if (dry && !clearLight && canProbe) {
+      const openSky = new T.Scene();
+      const hills = ridges.clone();
+      hills.position.set(0, 0, 0);
+      openSky.add(sky.clone(), hills);
+      clearLight = probe(openSky);
+    }
+    scene.environment = (dry ? clearLight : environment)?.texture ?? null;
     const asphalt = road.material.uniforms;
     asphalt.storm.value.set(weather.rain, night, haze.density);
     asphalt.haze.value.copy(haze.color);
@@ -238,29 +254,55 @@ export function createScene(
     asphalt.dip.value = hour === undefined ? 1 : 0.16;
     asphalt.lamps.value.set(Math.sin(yaw), Math.cos(yaw), state.braking || state.drifting ? 1 : 0);
     rain.update(elapsed, weather.rain, car.speed, heading(s), reduced);
-    camera.updateWorldMatrix(true, false);
-    frustum.setFromProjectionMatrix(
-      projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse),
-    );
-    const distance = Math.min(lite ? 275 : 470, 2.25 / haze.density);
-    for (let i = 0; i < chunks.length; i++) {
-      const end = i * CHUNK;
-      const { group, bounds, clip } = chunks[i];
-      group.visible =
-        end >= s - distance && end - CHUNK <= s + distance && frustum.intersectsBox(bounds);
-      if (group.visible) for (const update of clip) update(frustum);
-    }
-    for (const update of landmarks) update(frustum);
     const destination = renderer.getRenderTarget();
+    const height = materials.beacons.uniforms.viewportHeight;
+    const distance = Math.min(lite ? 275 : 470, 2.25 / haze.density);
+    // Camera-relative instances and the compact scenery indices must be
+    // selected separately for the road behind and the road ahead.
+    function select(eye: T.PerspectiveCamera, range: number) {
+      eye.updateWorldMatrix(true, false);
+      frustum.setFromProjectionMatrix(
+        projection.multiplyMatrices(eye.projectionMatrix, eye.matrixWorldInverse),
+      );
+      scrub.update(eye.position, frustum, reduced ? 0 : elapsed);
+      for (let i = 0; i < chunks.length; i++) {
+        const end = i * CHUNK;
+        const { group, bounds, clip } = chunks[i];
+        group.visible =
+          end >= s - range && end - CHUNK <= s + range && frustum.intersectsBox(bounds);
+        if (group.visible) for (const update of clip) update(frustum);
+      }
+      for (const update of landmarks) update(frustum);
+      ridges.position.set(eye.position.x, 0, eye.position.z);
+      dirt.position.set(eye.position.x, -0.04, eye.position.z);
+      scene.updateMatrixWorld();
+      submit?.(frustum, eye.position);
+    }
+    if (rear) {
+      const visible = rear.car.visible;
+      const planar = road.material.uniforms.reflectionMap;
+      const saved = planar.value;
+      try {
+        // The rear camera sits above the boot. Never render its own
+        // texture or sample the front view's reflection of the asphalt.
+        rear.car.visible = false;
+        planar.value = null;
+        height.value = rear.target.height;
+        road.material.uniforms.screen.value.set(rear.target.width, rear.target.height);
+        select(rear.camera, Math.min(distance, lite ? 145 : 245));
+        renderer.setRenderTarget(rear.target);
+        renderer.render(scene, rear.camera);
+      } finally {
+        renderer.setRenderTarget(destination);
+        rear.car.visible = visible;
+        planar.value = saved;
+      }
+    }
     if (destination) resolutionXY.set(destination.width, destination.height);
     else renderer.getDrawingBufferSize(resolutionXY);
     road.material.uniforms.screen.value.copy(resolutionXY);
-    const height = materials.beacons.uniforms.viewportHeight;
-    ridges.position.set(camera.position.x, 0, camera.position.z);
-    dirt.position.set(camera.position.x, -0.04, camera.position.z);
-    scene.updateMatrixWorld();
-    submit?.(frustum, camera.position);
-    if (target) {
+    select(camera, distance);
+    if (target && !dry) {
       mirror.projectionMatrix.copy(camera.projectionMatrix);
       mirror.projectionMatrixInverse.copy(camera.projectionMatrixInverse);
       mirror.matrix.copy(reflectY).multiply(camera.matrixWorld).multiply(reflectY);
@@ -276,7 +318,7 @@ export function createScene(
     height.value = resolutionXY.y;
     camera.getWorldDirection(ahead).setY(0).normalize().multiplyScalar(34);
     soft?.aim(ahead.add(asphalt.chassis.value).setY(0), night);
-    optics?.draw(renderer, scene, camera, resolutionXY, reduced ? 0 : car.speed, night);
+    optics?.draw(renderer, scene, camera, resolutionXY, reduced ? 0 : car.speed, night, packDepth);
     if (stock) {
       shot.dt = Math.max(0, elapsed - filmed);
       filmed = elapsed;
@@ -284,6 +326,7 @@ export function createScene(
       shot.storm.copy(asphalt.storm.value);
       shot.reduced = reduced;
       shot.focus = focus;
+      shot.packDepth = packDepth;
       shot.movers = movers;
       shot.lampAxis.set(Math.sin(yaw), -0.045, -Math.cos(yaw)).normalize();
       shot.lamp.copy(asphalt.chassis.value).addScaledVector(shot.lampAxis, 2.2);
@@ -311,6 +354,7 @@ export function createScene(
     photo?.dispose();
     target?.dispose();
     environment?.dispose();
+    clearLight?.dispose();
     tile.dispose();
     detail.dispose();
     chunks.length = 0;

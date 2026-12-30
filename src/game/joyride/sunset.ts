@@ -4,10 +4,16 @@ import { HALF_WIDTH, LENGTH, STREET, heading, path, rightEdge } from "./course";
 import { SKIRT } from "./craters";
 import { GROUND_GLSL, groundLight, shadowDefines, type GroundLight } from "./light";
 import { onSite, PLACEMENT } from "./facility";
+import { shoulderGeometry } from "./shoulderGeometry";
 import { DECODE_SKY } from "./skylight";
 
 // One direction for the visible sun, vehicle highlights and cast shadows.
 export const SUN = new T.Vector3(0.31, 0.18, -1).normalize();
+
+// The creek, tracks and surrounding red sand recede through the same dust.
+export const GROUND_HAZE = `float groundHaze(float depth) {
+  return 1. - exp(-.000036 * depth * depth);
+}`;
 
 // A shared tile gives the asphalt three physical scales of variation and
 // breaks up the distant cloud banks. No image requests or per-frame noise.
@@ -58,6 +64,27 @@ export function sunsetSky(tile: T.Texture, photo: T.Texture | null = null) {
      uniform sampler2D noiseMap,photoMap;
      varying vec3 vWorld;
      ${DECODE_SKY}
+     // High blue sky through a warm layer of dust. The sun has a visible
+     // diameter of just over half a degree. Keep the forward scattering
+     // separate so the disc and cast shadows agree on the light direction.
+     vec3 clearSky(vec3 v){
+       float y=max(0.,v.y), mu=dot(v,dir), r=length(v-dir);
+       vec3 zenith=vec3(.032,.126,.39);
+       float air=exp(-y*6.7);
+       vec3 horizon=mix(vec3(.58,.68,.72),vec3(1.01,.54,.295),pow(max(mu,0.),5.));
+       vec3 light=mix(zenith,horizon,air)*(.8+.2*mu*mu);
+       // High, stretched wisps blown across the sun.
+       vec2 uv=v.xz/max(.045,y+.07)*vec2(.003,.011)+weather.x*vec2(.00031,.00017);
+       float ice=texture2D(noiseMap,uv).b+.53*texture2D(noiseMap,uv*2.4).r;
+       float cirrus=smoothstep(.91,1.23,ice)*smoothstep(.04,.27,y);
+       light=mix(light,vec3(.98,.81,.67),cirrus*.34);
+       float scatter=.009/pow(.019+max(0.,1.-mu),1.12);
+       light+=vec3(1.,.63,.28)*(scatter+2.66*exp(-r*58.));
+       float edge=max(.0006,fwidth(r)*.62);
+       light+=vec3(46.,38.,25.)*(1.-smoothstep(.0047-edge,.0047+edge,r));
+       light=mix(light,haze,.77*exp(-y*29.));
+       return mix(vec3(.118,.053,.027),light,smoothstep(-.095,.0,v.y));
+     }
      void main() {
        vec3 v=normalize(vWorld);
        float night=weather.z;
@@ -109,6 +136,7 @@ export function sunsetSky(tile: T.Texture, photo: T.Texture | null = null) {
        c+=vec3(3.9,3.,2.)*(1.-smoothstep(.027,.032,r))*(1.-night);
        if(h<0.)c=mix(vec3(.028,.027,.043),c,smoothstep(-.08,.0,h));
        #endif
+       if(weather.y==0.) c=clearSky(v);
        gl_FragColor=vec4(c,1.);
        #include <colorspace_fragment>
      }`,
@@ -386,9 +414,10 @@ export function asphalt(
        base=mix(base,vec3(.42,.176,.064)*aggregate,dust*(.45+.45*k.g));
        float aa=clamp(depth*.001,.007,.09);
        float edge=1.-smoothstep(.067,.072+aa,abs(x-7.2));
-       float center=1.-smoothstep(.045,.055+aa,abs(x-.092));
+       float center=1.-smoothstep(.047,.056+aa,abs(x-.118));
        float lane=(1.-smoothstep(.053,.056+aa,abs(x-3.61)))*step(3.8,mod(s,7.5));
-       vec3 col=mix(base,vec3(1.,.53,.066),center*(.60+.35*n.r));
+       // Double unbroken white centrelines and worn, reflective lane dashes.
+       vec3 col=mix(base,vec3(.95,.93,.88),center*(.58+.34*n.r));
        col=mix(col,vec3(.78,.72,.69),max(edge,lane)*(.52+.44*n.r));
        float groove=abs(abs(mod(x,3.6)-1.8)-.79+.07*(b.r-.5));
        float tread=1.-smoothstep(.10,.31+aa,groove);
@@ -478,6 +507,16 @@ export function asphalt(
        #endif
        float rough=clamp(relief.a-.21*tread+.28*dust+.5*max(thrown,bury),.27,.98);
        float shine=max(0.,dot(reflect(-sun,normal),eye));
+       if(storm.x==0.){
+         // Dust settles along the shoulders. The wheel paths polish the
+         // bitumen just enough for a broad glint, never a second wet image.
+         float edgeDust=smoothstep(5.7,8.3,x+.7*(n.r-.5));
+         float gritSun=(.12+.88*grit)*sunny;
+         col*=vec3(.82,.84,.91);
+         col+=warm*.58+vec3(1.,.68,.42)*gritSun*pow(shine,19.)*(.135-.088*rough);
+         col+=vec3(.12,.043,.012)*edgeDust*(.22+.78*k.b);
+         col+=col*flares(ground,normal,.53+.53*grit);
+       } else {
        col+=vec3(1.,.54,.22)*pow(shine,mix(123.,16.,rough))*(1.-rough)*.7*sunny;
        #ifdef SOFT_SHADOW
          // Low sun on a wet road: a long broken track of gold towards the light.
@@ -504,13 +543,13 @@ export function asphalt(
          vec2 off=vec2(.018,.056)*jitter;
          // Wet stone smears a light towards you far more than it does sideways.
          // Look along that line, and let what is bright on it carry.
-         float dry=1.-water, reach=(.035+.15*rough)*dry;
+         float dry=1.-water, smear=(.035+.15*rough)*dry;
          float grain=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
          vec3 mirror=vec3(0.); float heft=0.;
          for(int i=0;i<10;i++){
            float v=(float(i)+grain)/10.-.5;
            // The jitter would throw off the level the hardware picks.
-           vec3 m=textureLod(reflectionMap,vec2(st.x,1.-st.y+v*reach)+off,(.9+1.5*rough)*dry).rgb;
+           vec3 m=textureLod(reflectionMap,vec2(st.x,1.-st.y+v*smear)+off,(.9+1.5*rough)*dry).rgb;
            float w=(1.1-2.*abs(v))*(.3+min(5.,2.4*max(m.r,max(m.g,m.b))));
            mirror+=min(m,vec3(14.))*w; heft+=w;
          }
@@ -535,6 +574,7 @@ export function asphalt(
        #endif
        vec3 glow=astern<0.?headTint*2.1*dip:vec3(1.,.012,.016)*(.8+.75*storm.y+lamps.z*2.3);
        col+=glow*smoothstep(.12,.5,abs(astern))*reds*wet*(.45+grit)/(1.+max(0.,chassis.y));
+       }
        float fog=1.-exp(-storm.z*storm.z*depth*depth);
        col=mix(col,haze,fog);
        gl_FragColor=vec4(col,1.);
@@ -588,15 +628,19 @@ export function shoulders(
       night: new T.Uniform(0),
     },
     vertexShader: `varying vec2 groundUV; varying vec3 ground; varying float depth;
+     attribute vec4 wear; varying vec4 strip;
      void main(){
-       vec4 world=modelMatrix*vec4(position,1.);
+       strip=wear;
+       vec4 world=wear.w>0. ? vec4(position,1.) : modelMatrix*vec4(position,1.);
        groundUV=world.xz; ground=world.xyz;
        vec4 eye=viewMatrix*world;
        depth=-eye.z;
        gl_Position=projectionMatrix*eye;
      }`,
     fragmentShader: `uniform sampler2D noiseMap,detailMap; uniform vec3 haze,sun; uniform float night;
+     ${GROUND_HAZE}
      varying vec2 groundUV; varying vec3 ground; varying float depth;
+     varying vec4 strip;
      ${GROUND_GLSL}
      void main(){
        vec2 p=groundUV;
@@ -614,6 +658,29 @@ export function shoulders(
        color*=.25+1.26*sand.b+.6*(sand.g-.5);
        // Two sizes of ripple, raked by the sun.
        vec2 slope=(sand.rg-.5)*.9+(texture2D(detailMap,p/31.).rg-.5)*.8;
+       if(strip.w>.5){
+         // The gravel, cut banks and tyre ruts pick up the surrounding
+         // sand. Fade a clipped track away before the fictional barrier.
+         float tip=smoothstep(0.,5.5,min(strip.y,strip.z));
+         float grit=clamp(soil-1.+.18*(sand.b-.5),-.72,.72);
+         float d=abs(strip.x+.09*grit);
+         float bed=tip*(1.-smoothstep(.79,1.19,d+.12*slope.x));
+         if(strip.w<1.5){
+           float wash=1.-smoothstep(.52,.82,d+.36*grit+.11*slope.y);
+           color*=mix(vec3(1.),mix(vec3(.67,.63,.59),vec3(1.38,1.73,2.1),wash),bed);
+           slope*=1.+bed*(.55-.85*wash);
+         }else if(strip.w<2.5){
+           float rut=1.-smoothstep(.053,.165,abs(d-.49+.04*slope.y));
+           color*=mix(vec3(1.),vec3(1.18,1.34,1.4)*(1.-.44*rut),bed);
+           slope*=1.-bed*(.22+.55*rut);
+         }else{
+           float seal=tip*(1.-smoothstep(.88,1.09,d+.09*grit));
+           float lane=smoothstep(.045,.20,abs(d-.32));
+           vec3 tar=vec3(.086,.076,.076)*(.42+.91*sand.b+.25*grit+.13*lane);
+           color=mix(color,tar,seal*(1.-.17*smoothstep(.72,1.,d)));
+           slope*=1.-.86*seal;
+         }
+       }
        vec3 normal=normalize(vec3(slope.x,1.,slope.y));
        float lit=sunlight(ground);
        color*=1.+(1.-night)*lit*clamp((dot(normal,sun)-sun.y)*2.2,-.7,2.2);
@@ -621,13 +688,13 @@ export function shoulders(
          color*=mix(vec3(1.),vec3(.44,.43,.58),(1.-lit)*shadowPower);
        #endif
        vec3 fire=color*flares(ground,normal,1.);
-       gl_FragColor=vec4(mix(color*mix(vec3(.67,.68,.87),vec3(.075,.20,.32),night)+fire,haze,1.-exp(-.000036*depth*depth)),1.);
+       gl_FragColor=vec4(mix(color*mix(vec3(.67,.68,.87),vec3(.075,.20,.32),night)+fire,haze,groundHaze(depth)),1.);
        #include <colorspace_fragment>
      }`,
   });
-  // Subdivide so the depth of the near road is not interpolated over a
-  // kilometre-wide triangle by software WebGL.
-  const dirt = new T.Mesh(new T.PlaneGeometry(2600, 2600, 32, 32), material);
+  const dirt = new T.Mesh(shoulderGeometry(), material);
+  // Only the base plane follows the camera. Its bounds always contain the eye.
+  dirt.frustumCulled = false;
   dirt.rotation.x = -Math.PI / 2;
   dirt.position.set(0, -0.04, 0);
   return dirt;

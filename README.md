@@ -29,6 +29,7 @@
 <p align="center">
   Two cruisers on your tail. Three jumps. 72 seconds.<br />
   <a href="https://geotwn.vercel.app/joyride"><strong>Play Joyride</strong></a> ·
+  <a href="docs/media/pine-gap-joyride-dome-rush.mp4?raw=true"><strong>Dome Rush · headphones</strong></a> · 0:28 ·
   <a href="docs/media/pine-gap-joyride-full-run.mp4?raw=true"><strong>Full run (remastered)</strong></a> · 0:57<br />
   <sub>The staged cinematic inspired this fictional course. The gameplay trailer and full run show the same scripted drive, captured frame by frame with the original HUD and game audio. Only the gameplay trailer adds camera angles.</sub>
 </p>
@@ -204,7 +205,7 @@ Everything runs in the browser, needs no account or key, and works on desktop an
 
 | Mode | What you do |
 | --- | --- |
-| **[Joyride](https://geotwn.vercel.app/joyride)** | Wreck the patrol in a Mustang you build yourself. Chain takedowns for nitrous and money, or outrun them in the classic pursuit. |
+| **[Joyride](https://geotwn.vercel.app/joyride)** | Race a gold coupé, sideswipe cruisers and steer your wreck into a pile-up. Build a Mustang and replay your best hits. |
 | **Drive the Mustang** | One click to the driver’s door of a white convertible with a red cabin. [About the car](docs/MUSTANG.md). |
 | **Race Jev** | Beat the recorded time of an AI agent on the same course, with the same physics. |
 | **After Hours** | Work a night shift, follow a radio signal and see how a midnight concert ends. |
@@ -218,30 +219,39 @@ There are two ways into **99.9% SURE**. [Open Pine Gap in a browser](https://geo
 
 ### [Joyride](https://geotwn.vercel.app/joyride)
 
-Beat the lockdown on a 2.49 km sprint through a sunset rainstorm. A run takes about a minute. The road is fiction. Beside it stands the reconstruction of Pine Gap at its true size and layout, seen from outside: open country first, then the domes and dishes as you pass the fictional **maintenance yard**, and the longest gap as the **storm front** breaks.
+[![Dome Rush in the rain. A cruiser rolls across the wet road beside the Mustang.](docs/media/pine-gap-joyride-dome-rush.jpg)](docs/media/pine-gap-joyride-dome-rush.mp4?raw=true)
+*▶ [Dome Rush, 28 seconds](docs/media/pine-gap-joyride-dome-rush.mp4?raw=true) · A scripted WebGPU run captured frame by frame. Ten takedowns, one crash and a seven-hit chain. Wear headphones for the binaural mix. Contains flashing lights.*
 
-- **Pick an event.** **Takedown** gives you 84 seconds in Arcade and 70 in Expert, with traffic on the road and a patrol you can wreck. **Pursuit** is the classic chase: 72 and 64 seconds, no traffic, and the records, medals and ghosts you already have.
-- **Take them down.** Slam cruisers into the rail, traffic, a roadblock or each other, land on them, or lure a missile onto them. Each takedown fills the nitrous and pays money. Keep the chain going within eight seconds and it pays more.
-- **Crash well.** A big hit throws your car. Steer the wreck into a cruiser for double pay, then you are back on the road with time lost.
-- **Build the car.** The garage sells four upgrades and 19 kinds of parts and finishes: paint you can mix, liveries, wheels, stance, aero, lights, underglow and your own number plate. Looks never change how it drives.
+**Race the film** from the Dome Rush player. Chase the cyan Mustang on the same wet road with a stock car and Air One overhead. The [scripted run](docs/JOYRIDE.md#race-the-film) took 21.82 seconds on the race clock. The extra time in the video comes from slow motion.
 
-- **Drive** with WASD or the arrow keys. Hold **Shift** for nitrous. Hold a hard turn at speed to slide, or use **Space** while turning to break traction sooner. Countersteer to catch the slide. Drifting refills the tank. Rain and standing water cost grip, most of all in Expert.
-- **Read the patrol.** In Pursuit, a cruiser flashes amber before it moves. The HUD and a warning tone say what is coming and which way is open. Brake or swerve from a ram, take the gap in a box, or break through with nitrous. A hit costs speed and bodywork, not the run. If the cruisers pin you at low speed, get moving before the pink bar fills.
-- **Dodge the missiles.** A fictional police helicopter, Air One, locks on and fires. Leave the red marker once it stops following you, then steer round the crater. Turn it off under **Air support**. Each version keeps its own records.
-- **Jump** by lining up with each ramp at speed. Clear the cruisers and land for 2,500 points and a nitrous refill. Each second left at the finish is worth 100 points.
-- **Come back** for six medals in each event and a ghost of your fastest escape, with the gap to it in seconds.
-- **Use a controller** with the standard layout: triggers for gas and brake, **A** or **RB** for nitrous, **B** to drift, **Y** for the camera, **LB** to look back, **Menu** to pause.
-- **Change the view** with **C** to cycle through chase, hood, cockpit and wide. Hold **V** to look back. Press **F** for the frame rate, **Esc** or **P** to pause, and **R** to restart. On touchscreens the Mustang accelerates automatically. Hold a steering button and Drift together to slide.
+The gold coupé pulls up beside you. Hold **Z** or **X** to check the window, listen for its exhaust, then tap **Q** or **E** to hit back. Land a counter as its warning builds and you get a full tank of nitrous for the next jump.
 
-**Options** covers the graphics path, sharpness, camera motion, flashing lights, HUD size and contrast, captions, auto gas and controller rumble. [How the chase works](docs/JOYRIDE.md) lists the rules, the garage, the assists and the police moves.
+| Event | Start | Arcade / Expert | Goal |
+| --- | --- | --- | --- |
+| **Takedown** | 2.49 km | 72 / 64 s | Wreck the patrol, chain hits within eight seconds and escape. |
+| **Dome Rush** | 1.13 km at 144 km/h | 18 / 15 s | Start by the domes. Earn up to 20 extra seconds from takedowns. |
+| **Duel** | 2.49 km at 86 km/h | 72 / 64 s | Beat the gold coupé across the line. It can ram, jump and recover from a crash. |
+| **Pursuit** | 2.49 km | 72 / 64 s | Dodge the patrol and jump its roadblocks in the original traffic-free chase. |
 
-The course runs its own arcade handling at 120 fixed steps per second. Rendering adapts resolution independently of the chase and HUD. Settings, best runs, medals and ghosts stay in this browser. Free Roam, the historical reconstruction and Jev’s recorded race stay separate.
+**Drive** with WASD or the arrows. Hold **Shift** for nitrous. Turn with **Space** to start a slide and countersteer to catch it. Drifting refills the tank. A standard controller uses the triggers, **A** or **RB** for nitrous and **B** for drift. Touch starts with auto gas.
+
+**Fight** in the first three events. Flick the right stick, tap a Ram button or press **Q** / **E**. Aim for a rear corner to spin a car out. Steer your wreck or spend nitrous on one last shove into a cruiser for double pay. If you hold nitrous for slow motion during the crash, release it and press again to boost after recovery.
+
+Spend your earnings on upgrades, tune the handling or change the look in the garage. Switch **Rain** to **Dry** for more grip and a clear view of the domes. Records account for weather and the optional police helicopter.
+
+**Watch** with **C** for chase, hood, cockpit and wide, or **V** to look back. Drag the view or hold the right-stick button and tilt to look sideways. Press **Esc** to pause or **R** to restart. After a close takedown or a crash, open **Crash replay** from pause or results. Drag to orbit, scrub to freeze and step with the arrow keys. Save a photo or, in browsers with compatible WebCodecs encoders, [save a clip](docs/JOYRIDE.md#crash-replay) with the spatial effects.
+
+**Listen** with stereo headphones. Try **Options → Spatial sound → Headphones** and **Test sound**. The [Web Audio renderer](docs/JOYRIDE_AUDIO.md) filters each source for each ear using measured head responses. Turn in the cockpit and the sound follows the view. Use the built-in KEMAR filters, [load personal measurements](docs/JOYRIDE_AUDIO.md#personal-ear-measurements) or switch to browser HRTF or speakers.
+
+The course is fictional. The view includes red sand, white geodesic panels, dishes, car parks and a dry creek. The radar, event map and scenery share one [public 2016 antenna layout](docs/PINE_GAP_REFERENCE.md). The rest of the exterior is approximate. [Course, controls and crash physics](docs/JOYRIDE.md) covers the distinctions and the rules.
+
+Joyride needs WebGL 2. On supported devices **WebGPU auto** adds depth-tested impact debris, spray and light. The chase runs at 120 simulation steps per second independently of graphics quality. Settings, medals, times and ghosts stay in this browser.
 
 #### Checking frame rate on a laptop
 
 Press **F** or enable **FPS**, drive a chase and pause. The report shows the average, the share of frames within 20 ms (50 FPS), the 95th percentile frame interval, the graphics path and the last drawing-buffer size. It counts real animation intervals, including stalls. Pauses are excluded and restarting clears the report. All measurements stay in the browser.
 
-For a repeatable smoke test, start `bun run preview`, then run `node scripts/perf-joyride.mjs` with Playwright Chromium installed. Keep its window visible. It drives the opening in all four views, using the normal graphics selection, HUD, audio, adaptive resolution and 120 Hz physics. Compare runs on the same device, browser, power mode and display. The opening test does not establish sustained performance. Check a full escape with traffic, rain and jumps too. Use `SOFTWARE=1` for a separate software-rendered check.
+For a repeatable smoke test, start `bun run preview`, then run `node scripts/perf-joyride.mjs` with Playwright Chromium installed. Keep its window visible. It drives the opening in all four views, using the normal graphics selection, HUD, audio, adaptive resolution and 120 Hz physics. Compare runs on the same device, browser, power mode and display. The opening test does not establish sustained performance. Check a full escape with traffic, rain and jumps too. Set `EVENT=duel`, `EVENT=rush` or `EVENT=pursuit` to try another event. Set `WEBGPU=1 BINAURAL=1` to require both renderers. Use `SOFTWARE=1` for a separate software-rendered check.
 
 ## Chapter I · San Fierro
 

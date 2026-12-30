@@ -1,5 +1,7 @@
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { ArrowLeft, ArrowUpRight, Play } from "lucide-react";
+import rush from "../../../docs/media/pine-gap-joyride-dome-rush.mp4?url";
+import rushPoster from "../../../docs/media/pine-gap-joyride-dome-rush.jpg?url";
 import cinematic from "../../../docs/media/pine-gap-joyride.mp4?url";
 import gameplay from "../../../docs/media/pine-gap-joyride-gameplay.mp4?url";
 import gameplayPoster from "../../../docs/media/pine-gap-joyride-gameplay.jpg?url";
@@ -10,8 +12,18 @@ import "./films.css";
 // Vite emits the same recordings used in the README. No off-site player or second set of masters.
 const films = [
   {
+    id: "rush",
+    title: "Dome Rush",
+    label: "Rush",
+    duration: "0:28",
+    src: rush,
+    poster: rushPoster,
+    note: "Ten takedowns, one crash and a seven-hit chain. This scripted sprint was captured frame by frame with WebGPU and the in-game cameras. Wear headphones for the binaural game audio. Contains flashing lights.",
+  },
+  {
     id: "cinematic",
     title: "Cinematic",
+    label: "Cinematic",
     duration: "0:24",
     src: cinematic,
     poster: "/joyride.jpg",
@@ -20,6 +32,7 @@ const films = [
   {
     id: "gameplay",
     title: "Gameplay trailer",
+    label: "Trailer",
     duration: "0:40",
     src: gameplay,
     poster: gameplayPoster,
@@ -28,6 +41,7 @@ const films = [
   {
     id: "full",
     title: "Full run",
+    label: "Full run",
     duration: "0:57",
     src: full,
     poster: fullPoster,
@@ -39,9 +53,13 @@ export function JoyrideFilmLinks() {
   return (
     <nav className="jr-film-links" aria-label="Watch Joyride">
       {films.map((film) => (
-        <a key={film.id} href={`/joyride?watch=${film.id}`}>
+        <a
+          key={film.id}
+          href={`/joyride?watch=${film.id}`}
+          aria-label={`Watch ${film.title}, ${film.duration}`}
+        >
           <Play size={13} fill="currentColor" aria-hidden />
-          {film.title}
+          {film.label}
           <small>{film.duration}</small>
         </a>
       ))}
@@ -52,14 +70,14 @@ export function JoyrideFilmLinks() {
 type Film = (typeof films)[number];
 
 function Screening({ film }: { film: Film }) {
-  const video = useRef<HTMLVideoElement>(null);
+  const [player, setPlayer] = useState<HTMLVideoElement | null>(null);
   const [started, setStarted] = useState(false);
   const [failed, setFailed] = useState(false);
   return (
     <section className="jr-screen" aria-label={film.title}>
       <div className="jr-picture">
         <video
-          ref={video}
+          ref={setPlayer}
           aria-label={`Joyride · ${film.title}`}
           src={film.src}
           poster={film.poster}
@@ -72,9 +90,9 @@ function Screening({ film }: { film: Film }) {
         {!started && !failed && (
           <button
             type="button"
+            disabled={!player}
             aria-label={`Play ${film.title}`}
             onClick={() => {
-              const player = video.current;
               if (!player) return;
               player.focus();
               // Leave native controls available if the browser declines scripted playback.
@@ -101,8 +119,16 @@ export function JoyrideFilms({ watch }: { watch: string }) {
     <main className="jr-films">
       <div className="jr-theater">
         <header>
-          <a href="/"><ArrowLeft size={17} aria-hidden /> Pine Gap</a>
-          <a href="/joyride">Play Joyride <ArrowUpRight size={18} aria-hidden /></a>
+          {selected.id === "rush" ? (
+            <a href="/joyride"><ArrowLeft size={17} aria-hidden /> All events</a>
+          ) : (
+            <a href="/"><ArrowLeft size={17} aria-hidden /> Pine Gap</a>
+          )}
+          {selected.id === "rush" ? (
+            <a href="/joyride?challenge=rush">Race the film <ArrowUpRight size={18} aria-hidden /></a>
+          ) : (
+            <a href="/joyride">Play Joyride <ArrowUpRight size={18} aria-hidden /></a>
+          )}
         </header>
         <h1>Joyride <span>Films</span></h1>
         <div className="jr-program">
