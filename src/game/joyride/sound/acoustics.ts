@@ -2,12 +2,13 @@ import { Quaternion, Vector3, type PerspectiveCamera } from "three";
 import { RADOME, RADOME_SHELL_LIFT } from "@/lib/site-layout";
 import { GATES, STREET } from "../course";
 import { FACILITY } from "../facility";
-import type { Vec } from "../model";
 import { Screens, type Chassis, type SoundScene } from "./screens";
 import { weights } from "./hrtf";
 import { sphereImage } from "./reflections";
+import { Motion, SOUND_SPEED } from "./trajectory";
 
-export const SOUND_SPEED = 343;
+export { Motion, flight, SOUND_SPEED } from "./trajectory";
+
 const HEAD_RADIUS = 0.0875;
 const MEASURED_AT = 1.4;
 const COVER = 0.42;
@@ -18,7 +19,7 @@ const direction = new Vector3(),
   axis = new Vector3();
 const mirror = new Vector3(),
   reflected = new Vector3(),
-  rel = new Vector3();
+  imageEar = new Vector3();
 const shells = FACILITY.domes
   .filter((d) => !d.roof)
   .map(({ at, radius }) => ({
@@ -26,39 +27,13 @@ const shells = FACILITY.domes
     radius,
   }));
 
-/** Velocity over display time, including bullet time. No derivative through a teleport. */
-export class Motion {
-  readonly position = new Vector3();
-  readonly velocity = new Vector3();
-  private started = false;
-  move(p: Vec, dt: number, cut = false) {
-    const v = rel.set(p.x, p.y, p.z).sub(this.position);
-    const jump = !this.started || cut || dt > 0.2 || v.lengthSq() > (135 * dt + 0.15) ** 2;
-    if (jump) this.velocity.set(0, 0, 0);
-    else if (dt > 1e-5)
-      this.velocity.lerp(v.divideScalar(dt).clampLength(0, 135), 1 - Math.exp(-dt * 42));
-    this.position.set(p.x, p.y, p.z);
-    this.started = true;
-    return jump;
-  }
-}
-
-/** Solve |source - listener - velocity * t| = c * t. v is subsonic.
- * Listen in the direction the car was in when it emitted the sample. */
-export function flight(distance: Vector3, v: Vector3) {
-  const a = SOUND_SPEED * SOUND_SPEED - v.lengthSq(),
-    b = distance.dot(v);
-  return (Math.sqrt(b * b + a * distance.lengthSq()) - b) / a;
-}
-
 /** The derivative of arrival delay. No second pitch bend on top of the delay line. */
 export function slope(ray: Vector3, v: Vector3, eye: Vector3) {
   const away = ray.dot(v);
   return clamp((away - ray.dot(eye)) / (SOUND_SPEED + away), -0.6, 0.6);
 }
 
-const up = new Vector3(0, 1, 0),
-  emitted = new Vector3();
+const up = new Vector3(0, 1, 0);
 
 export interface Send {
   /** Distance in metres where this voice drops by 3 dB. */
@@ -161,7 +136,7 @@ export class Ray {
 /** A single head follows the camera through chase, look-back, cockpit and cuts.
  * Directions are transformed into its local frame for both audio backends. */
 export class Acoustics {
-  readonly listener = new Motion();
+  readonly listener = new Motion(false);
   readonly inverse = new Quaternion();
   private readonly left = new Vector3();
   private readonly right = new Vector3();
@@ -205,10 +180,9 @@ export class Acoustics {
     this.rib = GATES.some(([lo, hi]) => state.car.s >= lo && state.car.s <= hi);
   }
 
-  private shade(ear: Vector3, p: Vector3, v: Vector3) {
-    const time = flight(rel.subVectors(p, ear), v);
-    emitted.copy(p).addScaledVector(v, -time);
-    return this.screens.shade(ear, emitted, time);
+  private shade(ear: Vector3, motion: Motion) {
+    const w = motion.arrival(ear);
+    return this.screens.shade(ear, w.position, w.seconds);
   }
 
   private trace(
@@ -218,19 +192,20 @@ export class Acoustics {
     send: Send,
     attenuation: number,
     cutoff: number,
+    radiation: Vector3,
     plane?: Vector3,
   ) {
     direction.subVectors(p, this.listener.position);
-    const seconds = flight(direction, v);
-    direction.addScaledVector(v, -seconds);
-    const distance = seconds * SOUND_SPEED;
+    const distance = direction.length();
+    const seconds = distance / SOUND_SPEED;
     if (distance < 1e-4) direction.set(0, 0, -1);
     direction.normalize();
     if (send.axis) {
       // A mirror source also mirrors its radiation pattern. Keep the
       // long-wave rumble around the pipe and shade the hiss behind it.
-      let cosine = -direction.dot(send.axis);
-      if (plane) cosine += 2 * direction.dot(plane) * send.axis.dot(plane);
+      const source = radiation.lengthSq() ? radiation : send.axis;
+      let cosine = -direction.dot(source);
+      if (plane) cosine += 2 * direction.dot(plane) * source.dot(plane);
       const facing = clamp((1 + cosine) * 0.5, 0, 1);
       attenuation *= 0.68 + 0.32 * facing;
       cutoff = Math.min(cutoff, 1580 + 18200 * facing * facing);
@@ -251,21 +226,24 @@ export class Acoustics {
   }
 
   paths(motion: Motion, send: Send, direct: Ray, road: Ray, structure: Ray) {
-    const { position: p, velocity: v } = motion;
-    const left = this.shade(this.left, p, v);
-    const right = this.shade(this.right, p, v);
+    const eye = this.listener.position;
+    const left = this.shade(this.left, motion);
+    const right = this.shade(this.right, motion);
     const covered = Math.min(left, right);
-    this.trace(direct, p, v, send, 1, 20500);
+    const heard = motion.arrival(eye);
+    this.trace(direct, heard.position, heard.velocity, send, 1, 20500, heard.axis);
     direct.screen(left, right);
     road.gain = structure.gain = 0;
     if (!send.bounce || direct.gain < 0.018) return;
-    const eye = this.listener.position;
-    // The road remains audible through every gate. Grazing incidence
-    // strengthens the return, especially on wet asphalt.
+    const p = motion.position;
+    // Mirror the receiver first. This selects the emission time for the
+    // longer reflected path, which may precede a swerve or sudden stop.
     if (p.y > 0.05 && eye.y > 0.1) {
-      mirror.copy(p).y = -p.y;
-      reflected.copy(v).y = -v.y;
-      const angle = 1 - (p.y + eye.y) / Math.max(0.15, eye.distanceTo(mirror));
+      imageEar.copy(eye).y = -eye.y;
+      const bounce = motion.arrival(imageEar);
+      mirror.copy(bounce.position).y *= -1;
+      reflected.copy(bounce.velocity).y *= -1;
+      const angle = 1 - Math.abs(eye.y - mirror.y) / Math.max(0.15, eye.distanceTo(mirror));
       const gain = 0.15 + 0.12 * angle + 0.16 * this.wet;
       road.surface = 2;
       this.trace(
@@ -275,41 +253,39 @@ export class Acoustics {
         send,
         gain * (1 - 0.7 * covered),
         covered * 940 + (1 - covered) * (5700 + 3200 * this.wet),
+        bounce.axis,
         up,
       );
     }
     if (this.rib && p.y < 7 && eye.y < STREET.rib.top && direct.distance < 35) {
-      mirror.copy(p).y = 2 * STREET.rib.top - p.y;
-      reflected.copy(v).y = -v.y;
+      imageEar.copy(eye).y = 2 * STREET.rib.top - eye.y;
+      const bounce = motion.arrival(imageEar);
+      mirror.copy(bounce.position).y = 2 * STREET.rib.top - bounce.position.y;
+      reflected.copy(bounce.velocity).y *= -1;
       structure.surface = 1;
-      this.trace(structure, mirror, reflected, send, 0.27, 7500, up);
+      this.trace(structure, mirror, reflected, send, 0.27, 7500, bounce.axis, up);
       return;
     }
     if (this.shell < 0) return;
     const { centre, radius } = shells[this.shell];
     if (p.distanceTo(centre) - radius > 92) return;
-    // Refine the point with the emitter's position at emission time, not
-    // its position when the wave reaches the moving camera.
-    emitted.copy(p);
-    let spread = sphereImage(eye, emitted, centre, radius, point, axis);
+    let spread = sphereImage(eye, p, centre, radius, point, axis);
     if (!spread) return;
-    if (v.lengthSq() > 0.04) {
-      const leg = eye.distanceTo(point) / SOUND_SPEED;
-      const duration = leg + flight(rel.subVectors(p, point).addScaledVector(v, -leg), v);
-      emitted.addScaledVector(v, -duration);
-      spread = sphereImage(eye, emitted, centre, radius, point, axis);
-    }
+    // The dome normal and emission time depend on each other.
+    const bounce = motion.arrival(point, eye.distanceTo(point) / SOUND_SPEED);
+    spread = sphereImage(eye, bounce.position, centre, radius, point, axis);
     if (
       !spread ||
       point.y < RADOME.plinthHeight ||
       this.screens.shade(eye, point, eye.distanceTo(point) / SOUND_SPEED) >= 0.5
     )
       return;
-    const gap = axis.dot(p) - axis.dot(point);
-    mirror.copy(p).addScaledVector(axis, -2 * gap);
+    const { position: origin, velocity: v } = bounce;
+    const gap = axis.dot(origin) - axis.dot(point);
+    mirror.copy(origin).addScaledVector(axis, -2 * gap);
     reflected.copy(v).addScaledVector(axis, -2 * axis.dot(v));
     structure.surface = this.shell + 3;
-    this.trace(structure, mirror, reflected, send, 0.67 * spread, 5100, axis);
+    this.trace(structure, mirror, reflected, send, 0.67 * spread, 5100, bounce.axis, axis);
     if (structure.distance > SOUND_SPEED * 0.6) structure.gain = 0;
   }
 }

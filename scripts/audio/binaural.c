@@ -131,8 +131,12 @@ static void render(int slot, int voice, int n, int update) {
     if (jump) r->correction=0;
     else if (update) r->correction=max(-0.05f,min(0.05f,delta/(0.032f*rate)));
     float slope = r->prediction > 0 ? r->slope+r->correction : 0;
+    // The measured and near-field ITDs are arrival-time differences.
+    // The delay line reads *source* samples. Convert to its time scale,
+    // or Doppler would also stretch the apparent width of the head.
+    float readRate = r->prediction > 0 ? 1.f-r->slope : 1.f;
     if (r->prediction>0) r->prediction-=n;
-    float offset=end ? r->offset : 0.5f*(r->itd*p[6]+p[18]);
+    float offset=end ? r->offset : 0.5f*readRate*(r->itd*p[6]+p[18]);
     float step=1.f/n;
     for(int e=0;e<2;e++) {
         Ear *ear=&r->ear[e];

@@ -231,7 +231,10 @@ export class Soundstage {
     for (const v of this.slots) {
       if (!v) continue;
       if (v.expires <= this.ctx.currentTime) this.free(v);
-      else v.seen = false;
+      else {
+        if (v.retired) v.motion.coast(dt);
+        v.seen = false;
+      }
     }
   }
 
@@ -277,7 +280,7 @@ export class Soundstage {
       this.live.set(name, v);
     }
     v.seen = true;
-    if (v.motion.move(p, this.dt)) v.jumps++;
+    if (v.motion.move(p, this.dt, false, send.axis)) v.jumps++;
     const update = v.update as (values: T) => void;
     update(params);
   }
@@ -298,6 +301,7 @@ export class Soundstage {
   end() {
     for (const [key, v] of this.live) {
       if (!v.seen) {
+        v.motion.coast(this.dt);
         v.fade();
         this.live.delete(key);
       }

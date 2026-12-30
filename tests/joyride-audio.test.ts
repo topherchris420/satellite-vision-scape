@@ -148,6 +148,18 @@ describe("direct headphone rendering", () => {
       expect(right).toEqual(before);
     });
 
+  test("Doppler changes pitch without stretching the measured ear separation", () => {
+    for (const radial of [-0.25, 0, 0.25]) {
+      const { input, controls, left, right, mix } = kernel();
+      set(controls, -1, 0, 64);
+      controls[2] = radial;
+      input[0] = 1;
+      mix(128, 1);
+      expect(Math.abs(peak(right) - peak(left) - 34)).toBeLessThan(3);
+      expect(Math.abs(peak(left) - (64 / (1 - radial) - 17))).toBeLessThan(7);
+    }
+  });
+
   test("a reflection has a distinct direction and travel time, and an evicted slot has no tail", () => {
     const { input, controls, left, right, mix } = kernel();
     set(controls, -1);
