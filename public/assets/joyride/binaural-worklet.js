@@ -1,4 +1,4 @@
-// One mono input per source, with independent direct, reflected and diffracted HRIRs.
+// One mono input per source, with independent direct, exterior, edge and cabin HRIRs.
 // No promises, fetch, console or per-quantum allocation on the normal 128-frame path.
 class JoyrideEars extends AudioWorkletProcessor {
   constructor({ processorOptions: { module, filters, taps, voices, fields } }) {

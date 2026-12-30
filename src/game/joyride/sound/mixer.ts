@@ -15,10 +15,12 @@ export class Voice {
   readonly road = new Ray();
   readonly structure = new Ray();
   readonly edge = new Ray();
+  readonly interior = new Ray();
   readonly returns = [
     { ray: this.road, index: 1, voice: this },
     { ray: this.structure, index: 2, voice: this },
     { ray: this.edge, index: 3, voice: this },
+    { ray: this.interior, index: 4, voice: this },
   ];
   jumps = 0;
   readonly nodes: AudioScheduledSourceNode[] = [];
@@ -58,6 +60,7 @@ export class Voice {
       this.road.gain ? this.road.delay : 0,
       this.structure.gain ? this.structure.delay : 0,
       this.edge.gain ? this.edge.delay : 0,
+      this.interior.gain ? this.interior.delay : 0,
     );
   }
   dispose() {
@@ -407,7 +410,15 @@ export class Soundstage {
     for (const v of this.slots) {
       if (!v) continue;
       const { direct, road, structure, motion, send } = v;
-      this.field.paths(motion, send, direct, road, structure, this.routed ? v.edge : undefined);
+      this.field.paths(
+        motion,
+        send,
+        direct,
+        road,
+        structure,
+        this.routed ? v.edge : undefined,
+        this.routed ? v.interior : undefined,
+      );
       if (v.stops !== Infinity) v.expires = Math.max(v.expires, v.stops + 0.008 + v.tail());
       const cut = this.field.cut + v.jumps;
       if (v.native) {

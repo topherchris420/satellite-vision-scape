@@ -263,6 +263,7 @@ export class Acoustics {
     radiation: Vector3,
     plane?: Vector3,
     emitted?: Vector3,
+    interior?: ReturnType<Cabin["echo"]>,
   ) {
     direction.subVectors(p, this.listener.position);
     const distance = direction.length();
@@ -288,7 +289,8 @@ export class Acoustics {
     to.gain = (send.level * attenuation) / Math.sqrt(1 + range * range);
     to.cutoff = Math.min(cutoff, 20500 / (1 + distance * 0.011));
     to.clearFilters();
-    if (this.cabin) this.car.transmit(to, p, seconds, !!send.own);
+    if (interior) interior.transmit(to, !!send.own);
+    else if (this.cabin) this.car.transmit(to, p, seconds, !!send.own);
   }
 
   private diffract(motion: Motion, send: Send, ray: Ray, straight: number, strength: number) {
@@ -327,7 +329,15 @@ export class Acoustics {
     ray.derivative = clamp(1 - rate, -0.6, 0.6);
   }
 
-  paths(motion: Motion, send: Send, direct: Ray, road: Ray, structure: Ray, edge?: Ray) {
+  paths(
+    motion: Motion,
+    send: Send,
+    direct: Ray,
+    road: Ray,
+    structure: Ray,
+    edge?: Ray,
+    interior?: Ray,
+  ) {
     const eye = this.listener.position;
     const left = this.shade(this.left, motion);
     const right = this.shade(this.right, motion);
@@ -342,6 +352,33 @@ export class Acoustics {
         this.screens.detour(eye, heard.position, heard.seconds, this.edge, edge.surface)
       ) {
         this.diffract(motion, send, edge, direct.distance, strength);
+      }
+    }
+    if (interior) {
+      interior.gain = 0;
+      if (this.cabin && direct.gain >= 0.018) {
+        const straight = motion.arrival(eye);
+        const r = this.car.echo(motion, straight.position, straight.seconds, interior.surface);
+        if (r && r.seconds >= direct.delay) {
+          this.trace(
+            interior,
+            r.image,
+            r.velocity,
+            send,
+            r.level,
+            r.hz,
+            r.axis,
+            undefined,
+            r.departure,
+            r,
+          );
+          // The reflecting panel travels with the listener. The incoming
+          // leg is the only leg with a relative Doppler shift.
+          interior.derivative = slope(r.departure, r.velocity, this.listener.velocity);
+          interior.surface = r.surface;
+          const cover = this.screens.shade(r.point, r.emitted, r.seconds - r.leg, r.leg);
+          interior.screen(cover, cover);
+        }
       }
     }
     road.gain = structure.gain = 0;

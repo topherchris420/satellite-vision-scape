@@ -1,6 +1,7 @@
 import { Quaternion, Vector3 } from "three";
 import type { Ray } from "./acoustics";
 import type { Chassis } from "./screens";
+import { SOUND_SPEED, type Motion } from "./trajectory";
 
 /** The visual's coordinates (+X to the driver's left, +Z forward).
  * Plane fits to native/Mustang/trim.py screen(), _P, EAVE, ARCHED and
@@ -95,14 +96,55 @@ function pass(ray: Ray, left: number, right: number, own: boolean) {
   ray.transmit(level(left), level(right), cutoff(left), cutoff(right));
 }
 
+// First interior reflection, with loss in the trim. The two open door
+// windows cannot reflect. Allow only the glazed rear quarters on that plane.
+function reflection(side: number, at: Vector3) {
+  const { y, z } = at,
+    x = Math.abs(at.x);
+  if (side < 2) return z < -0.64 ? 0.22 * windowAt(side, at) : 0;
+  if (side < 4) return 0.28 * windowAt(side, at);
+  if (side === 4) return 0.12 * edge(Math.min(0.51 - x, 0.12 - z, z + 1.025));
+  if (side === 5) return 0.062 * edge(Math.min(0.68 - x, 0.69 - z, z + 0.91));
+  if (side < 8) return 0.164 * edge(Math.min(0.9 - y, y - 0.34, 0.62 - z, z + 0.6));
+  const panel = Math.min(0.68 - x, 0.93 - y, y - 0.37);
+  return (side === 8 ? 0.19 : 0.072) * edge(panel);
+}
+
+const image = new Vector3(),
+  spot = new Vector3(),
+  normal = new Vector3();
+
+class InteriorImage {
+  readonly image = new Vector3();
+  readonly point = new Vector3();
+  readonly departure = new Vector3();
+  readonly emitted = new Vector3();
+  readonly velocity = new Vector3();
+  readonly axis = new Vector3();
+  seconds = 0;
+  leg = 0;
+  level = 0;
+  hz = 0;
+  surface = 0;
+  left = 0;
+  right = 0;
+
+  transmit(ray: Ray, own: boolean) {
+    pass(ray, this.left, this.right, own);
+  }
+}
+
 export class Cabin {
   private readonly origin = new Vector3();
   private readonly speed = new Vector3();
+  private readonly forward = new Quaternion();
   private readonly inverse = new Quaternion();
+  private readonly eye = new Vector3();
   private readonly centre = new Vector3();
   private readonly left = new Vector3();
   private readonly right = new Vector3();
   private readonly source = new Vector3();
+  private readonly result = new InteriorImage();
 
   private local(out: Vector3, p: Vector3, age = 0) {
     return out
@@ -114,6 +156,8 @@ export class Cabin {
   begin(car: Chassis, eye: Vector3, velocity: Vector3, left: Vector3, right: Vector3) {
     this.origin.copy(car.position);
     this.speed.copy(velocity);
+    this.eye.copy(eye);
+    this.forward.copy(car.quaternion);
     this.inverse.copy(car.quaternion).invert();
     this.local(this.centre, eye);
     // A crash or a rear camera can be outside even with Cockpit selected.
@@ -128,5 +172,91 @@ export class Cabin {
     // with the driver even during a glance, a slide or a jump.
     const s = this.local(this.source, p, seconds);
     pass(ray, opening(this.left, s), opening(this.right, s), own);
+  }
+
+  /** Rank finite surfaces in the cabin frame. Keep a little hysteresis
+   * where two echoes compete. Only refine the strongest in world space. */
+  echo(motion: Motion, p: Vector3, age: number, previous: number) {
+    const s = this.local(this.source, p, age);
+    let best = 0,
+      side = -1,
+      lag = 0;
+    for (let i = 0; i < 10; i++) {
+      const { n, h } = panels[i];
+      const far = h - s.dot(n);
+      if (far < 0.001) continue;
+      const near = h - this.centre.dot(n);
+      image.copy(this.centre).addScaledVector(n, 2 * near);
+      spot.lerpVectors(image, s, near / (near + far));
+      const strength = reflection(i, spot);
+      if (!strength) continue;
+      const reach = image.distanceTo(s);
+      const cosine = (near + far) / reach;
+      const score =
+        (strength * (0.4 + 0.6 * cosine) * (previous === i + 1 ? 1.15 : 1)) / (1 + reach);
+      if (score > best) {
+        best = score;
+        side = i;
+        lag = spot.distanceTo(this.centre) / SOUND_SPEED;
+      }
+    }
+    if (side < 0) return;
+    // Mirror the receiver across the plane where it was at the bounce.
+    // During the last few ms of flight the panel can move several cm.
+    // Hold its orientation over that brief interval.
+    const { n, h } = panels[side];
+    normal.copy(n).applyQuaternion(this.forward);
+    const offset = h - n.dot(this.centre);
+    const speed = normal.dot(this.speed);
+    const r = this.result;
+    let shift = 0,
+      previousLag = 0,
+      previousError = 0;
+    for (let i = 0; i < 7; i++) {
+      shift = speed * lag;
+      const gap = offset - shift;
+      image.copy(this.eye).addScaledVector(normal, 2 * gap);
+      const w = motion.arrival(image);
+      const far = gap + normal.dot(this.eye) - normal.dot(w.position);
+      if (gap <= 0 || far <= 0) return;
+      const fraction = gap / (gap + far);
+      const arrival = w.seconds * fraction;
+      const error = arrival - lag;
+      if (Math.abs(error) > 1e-8 && i < 6) {
+        // Secant step on the time of reflection. Fall back to a single
+        // iteration of the flight estimate at grazing angles.
+        const next = lag - (error * (lag - previousLag)) / (error - previousError);
+        previousLag = lag;
+        previousError = error;
+        lag = i && next > 0 && next < w.seconds ? next : arrival;
+        continue;
+      }
+      lag = arrival;
+      if (w.seconds > 0.6 || lag >= w.seconds) return;
+      r.point.lerpVectors(image, w.position, fraction);
+      r.level = reflection(side, this.local(spot, r.point, lag));
+      if (r.level < 0.001) return;
+      r.emitted.copy(w.position);
+      r.image.copy(w.position).addScaledVector(normal, 2 * far);
+      r.velocity.copy(w.velocity);
+      r.axis.copy(w.axis);
+      r.departure.subVectors(w.position, r.point).normalize();
+      r.level *= 0.4 + 0.6 * Math.abs(normal.dot(r.departure));
+      r.hz = side < 4 ? 9700 : side === 4 || side === 5 ? 2420 : 4550;
+      r.seconds = w.seconds;
+      r.leg = lag;
+      r.surface = side + 1;
+      break;
+    }
+    // Trace out through the cabin from the virtual ears. The final
+    // bounce is inside, so only the incoming leg crosses the windows.
+    this.local(s, r.emitted, r.seconds);
+    const entry = (ear: Vector3) => {
+      image.copy(ear).addScaledVector(n, 2 * (h - shift - n.dot(ear)));
+      return opening(image, s);
+    };
+    r.left = entry(this.left);
+    r.right = entry(this.right);
+    return r;
   }
 }

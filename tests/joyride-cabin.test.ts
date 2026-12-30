@@ -95,6 +95,68 @@ describe("listening in the Mustang", () => {
     expect(cabin.begin(car, mounted, speed, mounted, mounted)).toBe(false);
   });
 
+  test("the moving dash reflects at its position when the sound hit it", () => {
+    const cabin = new Cabin();
+    for (const speed of [0, 35, 65, 94]) {
+      const velocity = new Vector3(0, 0, speed);
+      cabin.begin(car, eye, velocity, eye, eye);
+      const motion = new Motion();
+      motion.move(new Vector3(-0.76, 0.05, -1.26), 0);
+      motion.velocity.copy(velocity);
+      const heard = motion.arrival(eye);
+      const delay = heard.seconds;
+      const reflected = cabin.echo(motion, heard.position, delay, 0)!;
+      expect(reflected.surface).toBe(9);
+      const { point, emitted, seconds, leg, image } = reflected;
+      expect(point.z + speed * leg).toBeCloseTo(0.868, 5);
+      expect(leg * SOUND_SPEED).toBeCloseTo(point.distanceTo(eye), 6);
+      expect((seconds - leg) * SOUND_SPEED).toBeCloseTo(point.distanceTo(emitted), 6);
+      expect(seconds * SOUND_SPEED).toBeCloseTo(image.distanceTo(eye), 6);
+      expect(seconds).toBeGreaterThan(delay);
+      const incident = point.clone().sub(emitted).normalize();
+      const exit = eye.clone().sub(point).normalize();
+      expect(incident.x).toBeCloseTo(exit.x, 6);
+      expect(incident.y).toBeCloseTo(exit.y, 6);
+      expect(incident.z).toBeCloseTo(-exit.z, 6);
+    }
+  });
+
+  test("a cabin arrival follows the head, then stops on a camera cut", () => {
+    const scene = new Acoustics();
+    const direct = new Ray(),
+      interior = new Ray();
+    const source = new Motion();
+    source.move(new Vector3(0.76, 0.05, 1.31), 0);
+    const run = (view: string, quaternion: Quaternion) => {
+      scene.begin(state, { position: eye, quaternion }, 0.02, view, 1, 1, car);
+      scene.paths(
+        source,
+        { radius: 10, level: 1, own: true },
+        direct,
+        new Ray(),
+        new Ray(),
+        undefined,
+        interior,
+      );
+    };
+    run("Cockpit", ahead);
+    expect(interior.gain).toBeGreaterThan(0.01);
+    expect(interior.gain).toBeLessThan(direct.gain * 0.4);
+    expect(interior.delay).toBeGreaterThan(direct.delay);
+    expect(interior.local.dot(direct.local)).toBeLessThan(0.99);
+    const side = interior.local.x,
+      delay = interior.delay;
+    expect(Math.abs(side)).toBeGreaterThan(0.1);
+    run("Cockpit", car.quaternion);
+    expect(interior.local.x).toBeCloseTo(-side, 6);
+    expect(interior.delay).toBeCloseTo(delay, 7);
+    run("Chase", ahead);
+    expect(interior.gain).toBe(0);
+    run("Cockpit", ahead);
+    expect(interior.delay).toBeCloseTo(delay, 7);
+    expect(interior.gain).toBeGreaterThan(0);
+  });
+
   test("the fitted windscreen, rear pane and quarter windows line up with the shipped mesh", async () => {
     const model = await readModel(
       await Bun.file("public/assets/vehicles/mustang.glb").arrayBuffer(),
@@ -127,7 +189,7 @@ describe("listening in the Mustang", () => {
     }
     for (let i = 0; i < 3; i++) {
       expect(total[i]).toBeGreaterThan(0.05);
-      expect(matches[i] / total[i]).toBeGreaterThan(0.92);
+      expect(matches[i] / total[i]).toBeGreaterThan(0.97);
     }
   });
 });

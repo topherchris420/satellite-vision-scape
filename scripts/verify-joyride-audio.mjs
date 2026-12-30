@@ -71,8 +71,15 @@ try {
   const probe = async () =>
     page.evaluate(async () => {
       const { Soundstage } = await import("/src/game/joyride/sound/mixer.ts");
-      const { PROFILE_BYTES, readEarProfile, selectEarProfile } =
-        await import("/src/game/joyride/sound/profile.ts");
+      // Use the module the mixer actually imported. After a Vite update
+      // its URL can have a timestamp, and a second URL has its own state.
+      const profile = "/src/game/joyride/sound/profile.ts";
+      const url = performance
+        .getEntriesByType("resource")
+        .find((e) => new URL(e.name).pathname === profile);
+      const { PROFILE_BYTES, readEarProfile, selectEarProfile } = await import(
+        url?.name ?? profile
+      );
       const { newRun } = await import("/src/game/joyride/simulation.ts");
       const { path } = await import("/src/game/joyride/course.ts");
       const ctx = new AudioContext();
