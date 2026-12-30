@@ -2,6 +2,7 @@ import { Euler, Quaternion, Vector3, type Object3D } from "three";
 import { CONTAINERS, curvature, heading, path } from "../course";
 import type { JoyrideState, Rider, WreckKind } from "../model";
 import { CARS, roadVector } from "../wreck";
+import type { EdgePath } from "./diffraction";
 
 export type SoundScene = Pick<JoyrideState, "water" | "takedown"> &
   Partial<Pick<JoyrideState, "police" | "roadblocks" | "lateral" | "vertical">> & {
@@ -166,5 +167,18 @@ export class Screens {
     for (let i = 0; i < this.count && amount < 1; i++)
       amount = Math.max(amount, coverage(this.cars[i], ear, from, seconds, lag, emitter));
     return amount;
+  }
+
+  /** A single-box approximation cannot account for paths around a second
+   * obstacle. Keep just transmission and reflections in a deep pile-up. */
+  detour(eye: Vector3, from: Vector3, seconds: number, path: EdgePath, prefer: number) {
+    let blocker: Screen | undefined;
+    for (let i = -containers.length; i < this.count; i++) {
+      const box = i < 0 ? containers[i + containers.length] : this.cars[i];
+      if (coverage(box, eye, from, seconds, 0, true) <= 0) continue;
+      if (blocker) return false;
+      blocker = box;
+    }
+    return !!blocker && path.find(blocker, eye, from, seconds, prefer);
   }
 }

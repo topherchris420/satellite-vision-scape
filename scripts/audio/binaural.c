@@ -4,7 +4,7 @@
 
 #define API(name) __attribute__((export_name(#name)))
 #define VOICES 64
-#define PATHS 3
+#define PATHS 4
 #define BLOCK 128
 #define RING 65536
 #define MASK (RING-1)
@@ -12,7 +12,7 @@
 #define DIRS 710
 #define FIELDS 36
 
-// Each mono emitter feeds a direct path, road image and structure image.
+// One mono history feeds direct, road, structure and edge arrivals.
 static float ir[DIRS * (1 + 2 * TAPS)];
 static float in[VOICES][BLOCK], out[2][BLOCK];
 static float ctl[PATHS*VOICES][FIELDS];

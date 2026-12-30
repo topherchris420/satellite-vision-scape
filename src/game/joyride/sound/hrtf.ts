@@ -10,8 +10,8 @@ const RATE = 48000;
 export const MIX_OPTIONS = { busesOnly: true, sampleRate: RATE } as const;
 const TAPS = 128;
 export const CAPACITY = 64;
-/** Direct, road and one nearby structure. These share a single emission history. */
-export const PATHS = 3;
+/** Direct, road, one nearby structure and one diffracted arrival share the emission history. */
+export const PATHS = 4;
 /** 8 propagation values, 8 centre weights, 4 near-field controls and
  * two independent sets of 8 filter indices/weights for close sources. */
 export const STRIDE = 36;
@@ -98,7 +98,7 @@ export async function measuredNode(ctx: BaseAudioContext, signal: AbortSignal) {
     return res.arrayBuffer();
   }
   const [module, bank] = await Promise.all([
-    load("binaural.wasm").then((data) => WebAssembly.compile(data)),
+    load("binaural.wasm?paths=" + PATHS).then((data) => WebAssembly.compile(data)),
     load("kemar.bin").then((data) => decodeFilters(data, ctx.sampleRate)),
     ctx.audioWorklet.addModule(assets + "binaural-worklet.js"),
   ]);

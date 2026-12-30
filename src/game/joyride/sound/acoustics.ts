@@ -5,6 +5,7 @@ import { FACILITY } from "../facility";
 import { Screens, type Chassis, type SoundScene } from "./screens";
 import { weights } from "./hrtf";
 import { sphereImage } from "./reflections";
+import { EdgePath } from "./diffraction";
 import { Motion, SOUND_SPEED } from "./trajectory";
 
 export { Motion, flight, SOUND_SPEED } from "./trajectory";
@@ -21,6 +22,9 @@ const mirror = new Vector3(),
   reflected = new Vector3(),
   pivot = new Vector3(),
   imageEar = new Vector3();
+const arrival = new Vector3(),
+  along = new Vector3(),
+  departure = new Vector3();
 const shells = FACILITY.domes
   .filter((d) => !d.roof)
   .map(({ at, radius }) => ({
@@ -142,6 +146,7 @@ export class Acoustics {
   private readonly left = new Vector3();
   private readonly right = new Vector3();
   private readonly screens = new Screens();
+  private readonly edge = new EdgePath();
   private shell = -1;
   private rib = false;
   private cabin = false;
@@ -218,6 +223,7 @@ export class Acoustics {
     cutoff: number,
     radiation: Vector3,
     plane?: Vector3,
+    emitted?: Vector3,
   ) {
     direction.subVectors(p, this.listener.position);
     const distance = direction.length();
@@ -228,7 +234,7 @@ export class Acoustics {
       // A mirror source also mirrors its radiation pattern. Keep the
       // long-wave rumble around the pipe and shade the hiss behind it.
       const source = radiation.lengthSq() ? radiation : send.axis;
-      let cosine = -direction.dot(source);
+      let cosine = -(emitted ?? direction).dot(source);
       if (plane) cosine += 2 * direction.dot(plane) * source.dot(plane);
       const facing = clamp((1 + cosine) * 0.5, 0, 1);
       attenuation *= 0.68 + 0.32 * facing;
@@ -249,13 +255,59 @@ export class Acoustics {
     );
   }
 
-  paths(motion: Motion, send: Send, direct: Ray, road: Ray, structure: Ray) {
+  private diffract(motion: Motion, send: Send, ray: Ray, straight: number, strength: number) {
+    const eye = this.listener.position;
+    const { a, b, va, vb, feature } = this.edge;
+    arrival.subVectors(a, eye);
+    along.subVectors(b, a);
+    const leg = arrival.length();
+    if (leg < 0.01) return;
+    const w = motion.arrival(b, (leg + along.length()) / SOUND_SPEED);
+    const distance = w.seconds * SOUND_SPEED;
+    if (distance < straight || w.seconds > 0.6) return;
+    this.edge.attenuate(distance - straight);
+    departure.subVectors(w.position, b).normalize();
+    arrival.divideScalar(leg);
+    mirror.copy(eye).addScaledVector(arrival, distance);
+    this.trace(
+      ray,
+      mirror,
+      w.velocity,
+      send,
+      strength * this.edge.gain,
+      this.edge.cutoff,
+      w.axis,
+      undefined,
+      departure,
+    );
+    // The propagation distance includes all legs. The final edge sets the
+    // incident direction and near-field parallax. Each leg changes pitch once.
+    ray.surface = feature;
+    ray.distance = leg;
+    const rate =
+      (1 - slope(arrival, va, this.listener.velocity)) *
+      (1 - slope(along.normalize(), vb, va)) *
+      (1 - slope(departure, w.velocity, vb));
+    ray.derivative = clamp(1 - rate, -0.6, 0.6);
+  }
+
+  paths(motion: Motion, send: Send, direct: Ray, road: Ray, structure: Ray, edge?: Ray) {
     const eye = this.listener.position;
     const left = this.shade(this.left, motion);
     const right = this.shade(this.right, motion);
     const heard = motion.arrival(eye);
     this.trace(direct, heard.position, heard.velocity, send, 1, 20500, heard.axis);
     direct.screen(left, right);
+    if (edge) {
+      edge.gain = 0;
+      const strength = Math.min(left, right);
+      if (
+        strength * direct.gain > 0.003 &&
+        this.screens.detour(eye, heard.position, heard.seconds, this.edge, edge.surface)
+      ) {
+        this.diffract(motion, send, edge, direct.distance, strength);
+      }
+    }
     road.gain = structure.gain = 0;
     if (!send.bounce || direct.gain < 0.018) return;
     const p = motion.position;

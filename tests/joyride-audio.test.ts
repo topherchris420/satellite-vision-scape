@@ -205,12 +205,13 @@ describe("direct headphone rendering", () => {
     expect(power(left.map((v, i) => v - expected[i]))).toBeLessThan(1e-10);
   });
 
-  test("all three paths have separate filters and staggered onsets in the last inlet", () => {
+  test("all four paths have separate filters and staggered onsets in the last inlet", () => {
     const { input, controls, left, right, mix } = kernel();
     const last = (CAPACITY - 1) * STRIDE * PATHS;
     set(controls, -1, last, 50, CAPACITY);
     set(controls, 1, last + STRIDE, 434, CAPACITY);
     set(controls, 0, last + 2 * STRIDE, 818, CAPACITY);
+    set(controls, -1, last + 3 * STRIDE, 1202, CAPACITY);
     input[(CAPACITY - 1) * 128] = 1;
     mix(128, 1);
     const first = left.slice();
@@ -220,6 +221,8 @@ describe("direct headphone rendering", () => {
     for (let i = 0; i < 3; i++) mix(128, 0);
     expect(power(left)).toBeGreaterThan(0.1);
     expect(left).toEqual(right);
+    for (let i = 0; i < 3; i++) mix(128, 0);
+    expect(left).toEqual(first);
   });
 
   test("a culled reflection fades down for one quantum and leaves no unfiltered tail", () => {
