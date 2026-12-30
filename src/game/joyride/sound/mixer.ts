@@ -1,7 +1,8 @@
 import type { PerspectiveCamera } from "three";
 import type { Vec } from "../model";
 import type { Settings } from "../settings";
-import { Acoustics, Motion, Ray, type Send, type SoundScene } from "./acoustics";
+import { Acoustics, Motion, Ray, type Send } from "./acoustics";
+import type { SoundScene, Chassis } from "./screens";
 import { CAPACITY, measuredNode, PATHS, STRIDE } from "./hrtf";
 
 /** One physical source. Oscillators at the same contact may share its inlet.
@@ -223,10 +224,10 @@ export class Soundstage {
     this.native.gain.setTargetAtTime(+!this.active, t + 0.04, glide);
   }
 
-  begin(state: SoundScene, camera: Camera, dt: number, view: string) {
+  begin(state: SoundScene, camera: Camera, dt: number, view: string, scale = 1, chassis?: Chassis) {
     void this.prepare();
     this.dt = dt;
-    this.field.begin(state, camera, dt, view, this.head);
+    this.field.begin(state, camera, dt, view, this.head, scale, chassis);
     for (const v of this.slots) {
       if (!v) continue;
       if (v.expires <= this.ctx.currentTime) this.free(v);

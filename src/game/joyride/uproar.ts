@@ -406,7 +406,7 @@ export class Uproar {
     clips: { motor?: AudioBuffer; boost?: AudioBuffer },
   ) {
     const pace = dt > 0 ? 0.48 + (0.52 * lapse) / dt : 1;
-    this.stage.begin(r, camera, dt, view);
+    this.stage.begin(r, camera, dt, view, dt > 0 ? lapse / dt : 0, body);
     this.own(r, lapse, pace, body, clips);
     this.fleet(r, pace, lapse);
     this.airborne(r, pace);

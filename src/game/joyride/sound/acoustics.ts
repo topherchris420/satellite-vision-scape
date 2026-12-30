@@ -1,8 +1,9 @@
 import { Quaternion, Vector3, type PerspectiveCamera } from "three";
 import { RADOME, RADOME_SHELL_LIFT } from "@/lib/site-layout";
-import { CONTAINERS, GATES, heading, path, STREET } from "../course";
+import { GATES, STREET } from "../course";
 import { FACILITY } from "../facility";
-import type { JoyrideState, Vec } from "../model";
+import type { Vec } from "../model";
+import { Screens, type Chassis, type SoundScene } from "./screens";
 import { weights } from "./hrtf";
 import { sphereImage } from "./reflections";
 
@@ -11,9 +12,6 @@ const HEAD_RADIUS = 0.0875;
 const MEASURED_AT = 1.4;
 const COVER = 0.42;
 const MUFFLED = 1150;
-export type SoundScene = Pick<JoyrideState, "water" | "takedown"> & {
-  car: Pick<JoyrideState["car"], "s">;
-};
 const clamp = (a: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, a));
 const direction = new Vector3(),
   point = new Vector3(),
@@ -59,43 +57,8 @@ export function slope(ray: Vector3, v: Vector3, eye: Vector3) {
   return clamp((away - ray.dot(eye)) / (SOUND_SPEED + away), -0.6, 0.6);
 }
 
-interface Block {
-  p: Vector3;
-  inverse: Quaternion;
-  half: Vector3;
-}
 const up = new Vector3(0, 1, 0),
-  origin = new Vector3(),
-  delta = new Vector3(),
   emitted = new Vector3();
-const blocks = CONTAINERS.map((box) => ({
-  p: path(box.s, box.x, 1.3),
-  inverse: new Quaternion().setFromAxisAngle(up, heading(box.s)),
-  half: new Vector3(box.width, 1.3, box.length),
-}));
-
-/** Segment vs oriented box. A source mounted on the vehicle is not behind it. */
-function masks(b: Block, ear: Vector3, src: Vector3) {
-  origin.subVectors(ear, b.p).applyQuaternion(b.inverse);
-  delta.subVectors(src, ear).applyQuaternion(b.inverse);
-  let enter = 0,
-    leave = 1;
-  const slab = (a: number, d: number, half: number) => {
-    if (Math.abs(d) < 1e-5) return Math.abs(a) < half;
-    const r = -a / d,
-      h = half / Math.abs(d);
-    enter = Math.max(enter, r - h);
-    leave = Math.min(leave, r + h);
-    return leave > enter;
-  };
-  return (
-    slab(origin.x, delta.x, b.half.x) &&
-    slab(origin.y, delta.y, b.half.y) &&
-    slab(origin.z, delta.z, b.half.z) &&
-    enter > 0.001 &&
-    leave < 0.999
-  );
-}
 
 export interface Send {
   /** Distance in metres where this voice drops by 3 dB. */
@@ -136,11 +99,31 @@ export class Ray {
   /** At a sightline grazing a screen just one ear can be behind it. */
   shadedEar = 0;
 
+  private earGain = 1;
+  private earCutoff = 0;
+
+  /** Apply shared loss once, then the residual level and filtering to the
+   * more obscured pinna. The browser panner receives the mean response. */
+  screen(left: number, right: number) {
+    this.shadedEar = Math.sign(right - left);
+    const most = Math.max(left, right);
+    if (!most) return;
+    const shared = Math.min(left, right);
+    const loss = 1 - (1 - COVER) * shared;
+    this.gain *= loss;
+    this.earGain = (1 - (1 - COVER) * most) / loss;
+    const edge = Math.min(MUFFLED, this.cutoff);
+    const filter = (amount: number) =>
+      amount === 1 ? edge : this.cutoff * (edge / this.cutoff) ** amount;
+    this.earCutoff = filter(most);
+    this.cutoff = filter(shared);
+  }
+
   get monoGain() {
-    return this.gain * (this.shadedEar ? (1 + COVER) / 2 : 1);
+    return this.gain * (this.shadedEar ? (1 + this.earGain) / 2 : 1);
   }
   get monoCutoff() {
-    return this.shadedEar ? Math.sqrt(this.cutoff * MUFFLED) : this.cutoff;
+    return this.shadedEar ? Math.sqrt(this.cutoff * this.earCutoff) : this.cutoff;
   }
 
   /** Write a path to the worklet. Near-field level correction uses the actual
@@ -150,9 +133,7 @@ export class Ray {
     out[at + 1] = this.delay * rate;
     out[at + 2] = this.derivative;
     const pole = Math.exp((-2 * Math.PI * this.cutoff) / rate);
-    const shaded = this.shadedEar
-      ? Math.exp((-2 * Math.PI * Math.min(this.cutoff, MUFFLED)) / rate)
-      : pole;
+    const shaded = this.shadedEar ? Math.exp((-2 * Math.PI * this.earCutoff) / rate) : pole;
     out[at + 3] = this.shadedEar < 0 ? shaded : pole;
     out[at + 16] = this.shadedEar > 0 ? shaded : pole;
     let balance = 1;
@@ -169,8 +150,8 @@ export class Ray {
       const right = earWeights(out, at + 28, this.local, d, r);
       out[at + 18] = ((right - left) * rate) / SOUND_SPEED;
     }
-    out[at + 4] = (this.gain / balance) * (this.shadedEar < 0 ? COVER : 1);
-    out[at + 5] = this.gain * balance * (this.shadedEar > 0 ? COVER : 1);
+    out[at + 4] = (this.gain / balance) * (this.shadedEar < 0 ? this.earGain : 1);
+    out[at + 5] = this.gain * balance * (this.shadedEar > 0 ? this.earGain : 1);
     out[at + 6] = head;
     out[at + 7] = cut * 64 + this.surface;
     weights(out, at + 8, this.local);
@@ -184,8 +165,7 @@ export class Acoustics {
   readonly inverse = new Quaternion();
   private readonly left = new Vector3();
   private readonly right = new Vector3();
-  private readonly vehicles: Block[] = [];
-  private count = 0;
+  private readonly screens = new Screens();
   private shell = -1;
   private rib = false;
   private cabin = false;
@@ -193,20 +173,14 @@ export class Acoustics {
   cut = 0;
   private view = "";
 
-  private box() {
-    return (this.vehicles[this.count++] ??= {
-      p: new Vector3(),
-      inverse: new Quaternion(),
-      half: new Vector3(),
-    });
-  }
-
   begin(
     state: SoundScene,
     camera: Pick<PerspectiveCamera, "position" | "quaternion">,
     dt: number,
     view: string,
     head = 1,
+    scale = 1,
+    chassis?: Chassis,
   ) {
     if (this.listener.move(camera.position, dt, view !== this.view)) this.cut++;
     this.view = view;
@@ -216,23 +190,7 @@ export class Acoustics {
     this.right.add(camera.position);
     this.cabin = view === "Cockpit";
     this.wet = state.water;
-    this.count = 0;
-    for (const c of state.takedown?.civilians ?? []) {
-      if (c.kind === "sedan" || Math.abs(c.s - state.car.s) > 95) continue;
-      const b = this.box();
-      const truck = c.kind === "truck";
-      b.half.set(truck ? 1.2 : 1, truck ? 1.5 : 1, truck ? 3.9 : 2.6);
-      path(c.s, c.x, c.y + (truck ? 1.68 : 1.12), b.p);
-      b.inverse.setFromAxisAngle(up, heading(c.s) + c.yaw);
-    }
-    // The same centre, half extents and orientation as the crash solver.
-    for (const { body } of state.takedown?.wrecks ?? []) {
-      if (body.p.distanceToSquared(camera.position) > 95 ** 2) continue;
-      const b = this.box();
-      b.p.copy(body.p);
-      b.inverse.copy(body.turn).invert();
-      b.half.copy(body.half);
-    }
+    this.screens.begin(state, camera.position, scale, chassis);
     // Reflect the closest loud arrivals from the same shells seen on screen.
     this.shell = -1;
     let best = 83;
@@ -247,10 +205,10 @@ export class Acoustics {
     this.rib = GATES.some(([lo, hi]) => state.car.s >= lo && state.car.s <= hi);
   }
 
-  private blocked(src: Vector3, ear = this.listener.position) {
-    for (const b of blocks) if (masks(b, ear, src)) return true;
-    for (let i = 0; i < this.count; i++) if (masks(this.vehicles[i], ear, src)) return true;
-    return false;
+  private shade(ear: Vector3, p: Vector3, v: Vector3) {
+    const time = flight(rel.subVectors(p, ear), v);
+    emitted.copy(p).addScaledVector(v, -time);
+    return this.screens.shade(ear, emitted, time);
   }
 
   private trace(
@@ -294,11 +252,11 @@ export class Acoustics {
 
   paths(motion: Motion, send: Send, direct: Ray, road: Ray, structure: Ray) {
     const { position: p, velocity: v } = motion;
-    const left = this.blocked(p, this.left);
-    const right = this.blocked(p, this.right);
-    const covered = left && right;
-    direct.shadedEar = Number(right) - Number(left);
-    this.trace(direct, p, v, send, covered ? COVER : 1, covered ? MUFFLED : 20500);
+    const left = this.shade(this.left, p, v);
+    const right = this.shade(this.right, p, v);
+    const covered = Math.min(left, right);
+    this.trace(direct, p, v, send, 1, 20500);
+    direct.screen(left, right);
     road.gain = structure.gain = 0;
     if (!send.bounce || direct.gain < 0.018) return;
     const eye = this.listener.position;
@@ -315,8 +273,8 @@ export class Acoustics {
         mirror,
         reflected,
         send,
-        covered ? gain * 0.3 : gain,
-        covered ? 940 : 5700 + 3200 * this.wet,
+        gain * (1 - 0.7 * covered),
+        covered * 940 + (1 - covered) * (5700 + 3200 * this.wet),
         up,
       );
     }
@@ -341,7 +299,12 @@ export class Acoustics {
       emitted.addScaledVector(v, -duration);
       spread = sphereImage(eye, emitted, centre, radius, point, axis);
     }
-    if (!spread || point.y < RADOME.plinthHeight || this.blocked(point)) return;
+    if (
+      !spread ||
+      point.y < RADOME.plinthHeight ||
+      this.screens.shade(eye, point, eye.distanceTo(point) / SOUND_SPEED) >= 0.5
+    )
+      return;
     const gap = axis.dot(p) - axis.dot(point);
     mirror.copy(p).addScaledVector(axis, -2 * gap);
     reflected.copy(v).addScaledVector(axis, -2 * axis.dot(v));

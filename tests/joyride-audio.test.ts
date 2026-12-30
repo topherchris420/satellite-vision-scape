@@ -5,6 +5,7 @@ import { STOCK } from "../src/game/joyride/garage";
 import { newRun } from "../src/game/joyride/simulation";
 import { launch } from "../src/game/joyride/wreck";
 import { sphereImage } from "../src/game/joyride/sound/reflections";
+import { Screens } from "../src/game/joyride/sound/screens";
 import { bankWave } from "../src/game/joyride/sound/voices";
 import {
   CAPACITY,
@@ -266,6 +267,80 @@ describe("direct headphone rendering", () => {
 });
 
 describe("the scene at the two ears", () => {
+  test("a patrol crossing the sound path occludes at wave passage, respecting slow motion", () => {
+    const r = newRun();
+    const room = new Acoustics();
+    const eye = { position: new Vector3(-24, 1, 0), quaternion: new Quaternion() };
+    const source = new Motion();
+    source.move(new Vector3(24, 1, 0), 0, true);
+    const ray = new Ray();
+    for (const p of r.police) p.active = false;
+    const car = r.police[0];
+    Object.assign(car, { x: 0, speed: 60, active: true });
+    function listen(s: number, pace = 1) {
+      car.s = s;
+      room.begin(r, eye, 1 / 60, "Chase", 1, pace);
+      room.paths(source, { level: 1, radius: 48 }, ray, new Ray(), new Ray());
+      return ray.cutoff;
+    }
+    // The car has moved 4.2 m since the wave crossed the lane.
+    expect(listen(4.2)).toBe(1150);
+    expect(listen(4.2, 0.25)).toBeGreaterThan(10000);
+    expect(listen(0)).toBeGreaterThan(10000);
+    expect(listen(0, 0.25)).toBe(1150);
+  });
+
+  test("a tumbling shell rotates during propagation, and its own origin stays audible", () => {
+    const r = newRun("arcade", false, STOCK);
+    for (const u of r.police) u.active = false;
+    const { body } = launch(r, "sedan", r.car, {
+      along: 0,
+      across: 0,
+      up: 0,
+      yaw: 0,
+      pitch: 0,
+      roll: 0,
+    });
+    body.turn.identity();
+    body.p.set(0, 1, 0);
+    body.spin.set(Math.PI * 4, 0, 0);
+    const screens = new Screens();
+    const ear = new Vector3(-SOUND_SPEED / 8, 2.45, 0);
+    const sound = new Vector3(-ear.x, ear.y, 0);
+    screens.begin(r, ear, 1);
+    expect(screens.shade(ear, sound, 0)).toBe(0);
+    expect(screens.shade(ear, sound, 0.25)).toBe(1);
+    expect(screens.shade(ear, body.p, 0.125)).toBe(0);
+  });
+
+  test("partial shadows interpolate each ear without a click as a door edge passes", () => {
+    const screens = new Screens();
+    const r = newRun();
+    for (const car of r.police) car.active = false;
+    Object.assign(r.police[0], { active: true, x: 0, s: 0, speed: 0 });
+    const ear = new Vector3(0, 1, 6);
+    const source = new Vector3(0, 1, -6);
+    screens.begin(r, ear, 1);
+    const edge = (x: number) => {
+      ear.x = source.x = x;
+      return screens.shade(ear, source, 12 / SOUND_SPEED);
+    };
+    expect(edge(0.95)).toBe(1);
+    expect(edge(0.975)).toBeCloseTo(0.5, 5);
+    expect(edge(1)).toBe(0);
+    const d = new Ray();
+    d.gain = 1;
+    d.cutoff = 15300;
+    d.distance = 5;
+    d.local.set(0, 0, -1);
+    d.screen(0.5, 0.2);
+    const data = new Float32Array(STRIDE);
+    d.write(data, 0, 1, 0, 48000, 1);
+    expect(data[4]).toBeCloseTo(0.71, 5);
+    expect(data[5]).toBeCloseTo(0.884, 5);
+    expect(data[3]).toBeGreaterThan(data[16]);
+    expect(d.monoGain).toBeCloseTo((data[4] + data[5]) / 2, 5);
+  });
   test("independent cross-plane banks combine to four evenly spaced firings per revolution", () => {
     const a = bankWave(-1),
       b = bankWave(1);
