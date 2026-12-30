@@ -242,7 +242,7 @@ export class Soundstage {
   private acquire(send: Send, transient = false) {
     // Leave a handful of inlets for an instantaneous collision, even
     // when every patrol, the helicopter and a convoy pass together.
-    if (!transient && this.live.size >= CAPACITY - 5) return null;
+    if (!transient && this.live.size >= CAPACITY - 12) return null;
     let slot = this.slots.findIndex((v) => !v);
     // Prefer an already fading source. In a pile-up the closest sustained
     // voices keep their positions. Never steal a running engine for a shard.
@@ -319,7 +319,7 @@ export class Soundstage {
     const rate = this.ctx.sampleRate;
     // Time-domain convolution costs roughly four times as much at 96 kHz.
     // Always localise every direct arrival. Cull the quietest echoes first.
-    let budget = rate > 64000 ? 40 : 64;
+    let budget = rate > 64000 ? 48 : 72;
     for (const v of this.slots) {
       if (!v) continue;
       const { direct, road, structure, motion, send } = v;

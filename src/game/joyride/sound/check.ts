@@ -3,6 +3,7 @@ import { GameAudio } from "../../audio/GameAudio";
 import { heading, path } from "../course";
 import type { Settings } from "../settings";
 import { Soundstage } from "./mixer";
+import { MIX_OPTIONS } from "./hrtf";
 import { aircraftSound, burst, crush, passing, ping, powertrain, siren } from "./voices";
 
 export const CHECK_SECONDS = 12;
@@ -25,7 +26,7 @@ export function listen(
 ) {
   const audio = new GameAudio();
   try {
-    audio.unlock({ busesOnly: true });
+    audio.unlock(MIX_OPTIONS);
   } catch {
     audio.dispose();
     return null;

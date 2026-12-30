@@ -4,6 +4,7 @@ import type { JoyrideState } from "./model";
 import type { Settings } from "./settings";
 import { Uproar, type Emitters } from "./uproar";
 import { Soundstage } from "./sound/mixer";
+import { MIX_OPTIONS } from "./sound/hrtf";
 
 type Clip = "dispatch" | "jump" | "motor" | "boost" | "rally";
 
@@ -48,7 +49,7 @@ export class JoyrideAudio {
     this.running = true;
     if (!this.audio.ready) {
       try {
-        this.audio.unlock({ busesOnly: true });
+        this.audio.unlock(MIX_OPTIONS);
       } catch {
         // A browser can refuse to open an audio device. Play on silently.
         this.dispose();
@@ -98,7 +99,7 @@ export class JoyrideAudio {
     if (!this.settings?.sound) return;
     const audio = new GameAudio();
     try {
-      audio.unlock({ busesOnly: true });
+      audio.unlock(MIX_OPTIONS);
       const ctx = audio.context;
       if (!ctx) return;
       const stage = new Soundstage(ctx, audio.sfxBus!);

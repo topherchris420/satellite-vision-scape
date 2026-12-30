@@ -37,11 +37,13 @@ function kernel(rate = 48000) {
     outputs(): number;
     controls(): number;
     fields(): number;
+    voices(): number;
     filters(): number;
     mix(n: number, dirty: number): void;
   };
   k.init(taps, rate);
   expect(k.fields()).toBe(PATHS * STRIDE);
+  expect(k.voices()).toBe(CAPACITY);
   const floats = (ptr: number, n: number) => new Float32Array(k.memory.buffer, ptr, n);
   floats(k.filters(), filters.length).set(filters);
   const input = floats(k.inputs(), CAPACITY * 128),
@@ -165,8 +167,8 @@ describe("direct headphone rendering", () => {
     const { input, controls, left, right, mix } = kernel();
     for (let i = 0; i < 511; i++) mix(128, 0);
     set(controls, -1, 0, 182);
-    set(controls, 1, 31 * STRIDE * PATHS, 182, 32);
-    input[0] = input[31 * 128] = 1;
+    set(controls, 1, (CAPACITY - 1) * STRIDE * PATHS, 182, CAPACITY);
+    input[0] = input[(CAPACITY - 1) * 128] = 1;
     mix(128, 1);
     input.fill(0);
     mix(128, 0);
@@ -174,12 +176,28 @@ describe("direct headphone rendering", () => {
     expect(left).toEqual(right);
   });
 
+  test("a full set of direct emitters sums after filtering at 96 kHz", () => {
+    const { input, controls, left, right, mix } = kernel(96000);
+    set(controls, 0, 0, 68);
+    input[0] = 1;
+    mix(128, 1);
+    const expected = left.slice();
+    expect(power(expected)).toBeGreaterThan(0.1);
+    for (let i = 0; i < CAPACITY; i++) {
+      set(controls, 0, i * PATHS * STRIDE, 68, 2 + i);
+      input[i * 128] = 1 / CAPACITY;
+    }
+    mix(128, 1);
+    expect(left).toEqual(right);
+    expect(power(left.map((v, i) => v - expected[i]))).toBeLessThan(1e-10);
+  });
+
   test("all three paths have separate filters and staggered onsets in the last inlet", () => {
     const { input, controls, left, right, mix } = kernel();
     const last = (CAPACITY - 1) * STRIDE * PATHS;
-    set(controls, -1, last, 50, 32);
-    set(controls, 1, last + STRIDE, 434, 32);
-    set(controls, 0, last + 2 * STRIDE, 818, 32);
+    set(controls, -1, last, 50, CAPACITY);
+    set(controls, 1, last + STRIDE, 434, CAPACITY);
+    set(controls, 0, last + 2 * STRIDE, 818, CAPACITY);
     input[(CAPACITY - 1) * 128] = 1;
     mix(128, 1);
     const first = left.slice();

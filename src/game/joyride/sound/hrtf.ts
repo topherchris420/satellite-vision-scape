@@ -5,8 +5,11 @@ const ROWS = [56, 60, 72, 72, 72, 72, 72, 60, 56, 45, 36, 24, 12, 1];
 const START = ROWS.map((_, i) => ROWS.slice(0, i).reduce((a, b) => a + b, 0));
 export const DIRECTIONS = 710;
 const RATE = 48000;
+/** Run the live mix at the stored filter rate. The browser does one stereo
+ * conversion at the output on devices with a different hardware clock. */
+export const MIX_OPTIONS = { busesOnly: true, sampleRate: RATE } as const;
 const TAPS = 128;
-export const CAPACITY = 32;
+export const CAPACITY = 64;
 /** Direct, road and one nearby structure. These share a single emission history. */
 export const PATHS = 3;
 /** 8 propagation values, 8 centre weights, 4 near-field controls and

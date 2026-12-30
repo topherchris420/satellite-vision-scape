@@ -3,7 +3,7 @@
 #include <wasm_simd128.h>
 
 #define API(name) __attribute__((export_name(#name)))
-#define VOICES 32
+#define VOICES 64
 #define PATHS 3
 #define BLOCK 128
 #define RING 65536
@@ -22,6 +22,7 @@ static int length;
 static float rate;
 typedef struct {
     float delay, low, pole, shape[8];
+    int silence;
     float samples[TAPS+BLOCK], kernel[TAPS];
 } Ear;
 typedef struct {
@@ -37,6 +38,7 @@ API(outputs) float *outputs(void) { return &out[0][0]; }
 API(filters) float *filters(void) { return ir; }
 API(controls) float *controls(void) { return &ctl[0][0]; }
 API(fields) int fields(void) { return PATHS*FIELDS; }
+API(voices) int voices(void) { return VOICES; }
 API(init) void init(int taps, float sampleRate) {
     length = taps;
     rate = sampleRate;
@@ -150,6 +152,7 @@ static void render(int slot, int voice, int n, int update) {
         if(start) {
             ear->delay=goal;
             ear->low=0;
+            ear->silence=length;
             for(int i=0;i<length;i++) ear->samples[i]=0;
         }
         float old=ear->delay, d=old;
@@ -158,7 +161,7 @@ static void render(int slot, int voice, int n, int update) {
         if(jump) d=goal;
         float turn=jump ? 0 : sign*(offset-r->offset)*step;
         float increment=max(-0.9f,min(0.9f,slope+turn));
-        float low=ear->low;
+        float low=ear->low, energy=0;
         const float *ring=history[voice];
         for(int i=0;i<n;i++) {
             unsigned t=cursor+i;
@@ -172,11 +175,19 @@ static void render(int slot, int voice, int n, int update) {
             float pole=start ? targetPole : ear->pole+(targetPole-ear->pole)*blend;
             low=x+pole*(low-x);
             stream[i]=low;
+            energy+=low*low;
             d=max(3,min(RING-BLOCK-4,d+increment));
         }
         ear->delay=d;
         ear->low=low;
         ear->pole=targetPole;
+        // An occupied slot may be waiting for an arrival or for a distant
+        // echo to drain. Skip FIR work only after the entire previous window
+        // and this block are below -160 dBFS. Keep advancing both read heads.
+        int quiet=energy<1.e-16f;
+        int empty=quiet && ear->silence>=length;
+        if(!quiet) ear->silence=0;
+        else if(!empty) ear->silence+=n;
         float was[BLOCK], now[BLOCK];
         if(changed) {
             const float *bank[4];
@@ -185,15 +196,17 @@ static void render(int slot, int voice, int n, int update) {
                 if(index>=DIRS) return;
                 bank[k]=ir+index*(1+2*length);
             }
-            if(!start) convolve(was,stream,ear->kernel,n);
+            if(!start && !empty) convolve(was,stream,ear->kernel,n);
             interpolate(ear->kernel,bank,shape+4,e);
         }
-        convolve(now,stream,ear->kernel,n);
         float before=start ? (age[voice] ? 0 : gain) : r->gain[e];
-        for(int i=0;i<n;i++) {
-            float mix=(i+1)*step;
-            float v=changed && !start ? was[i]+(now[i]-was[i])*mix : now[i];
-            out[e][i]+=v*(before+(gain-before)*mix);
+        if(!empty) {
+            convolve(now,stream,ear->kernel,n);
+            for(int i=0;i<n;i++) {
+                float mix=(i+1)*step;
+                float v=changed && !start ? was[i]+(now[i]-was[i])*mix : now[i];
+                out[e][i]+=v*(before+(gain-before)*mix);
+            }
         }
         r->gain[e]=gain;
         for(int i=0;i<length;i++) ear->samples[i]=ear->samples[i+n];

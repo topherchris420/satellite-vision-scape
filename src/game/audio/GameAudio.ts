@@ -156,7 +156,10 @@ export class GameAudio {
   }
 
   /** Create (or resume) the audio graph. Must run inside a user gesture. */
-  unlock({ busesOnly = false } = {}): void {
+  unlock({
+    busesOnly = false,
+    sampleRate,
+  }: { busesOnly?: boolean; sampleRate?: number } = {}): void {
     if (this.ctx) {
       if (this.ctx.state === "suspended") void this.ctx.resume();
       return;
@@ -167,7 +170,16 @@ export class GameAudio {
           (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext)
         : undefined;
     if (!Ctor) return;
-    const ctx = new Ctor();
+    let ctx: AudioContext;
+    try {
+      ctx = sampleRate ? new Ctor({ sampleRate, latencyHint: "interactive" }) : new Ctor();
+    } catch (e) {
+      // Some devices only accept their hardware rate. Other errors, such
+      // as the browser denying a new context, belong to the caller.
+      if (!sampleRate || (!(e instanceof TypeError) && (e as Error).name !== "NotSupportedError"))
+        throw e;
+      ctx = new Ctor();
+    }
     this.ctx = ctx;
     const { master, limiter } = gameOutput(ctx, this.muted ? 0 : this.volume);
     this.master = master;
