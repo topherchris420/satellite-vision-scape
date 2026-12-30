@@ -180,6 +180,16 @@
   margin-inline: 4px;
   font-size: clamp(21px, 2.1vw, 28px);
 }
+@media (prefers-reduced-motion: no-preference) {
+  .joy-loader {
+    animation: joy-rotate 1s linear infinite;
+  }
+  @keyframes joy-rotate {
+    to {
+      rotate: 1turn;
+    }
+  }
+}
 .joy-start button.joy-restart {
   min-height: 50px;
   min-width: 32%;

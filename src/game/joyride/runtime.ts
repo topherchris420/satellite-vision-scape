@@ -24,6 +24,8 @@ import { loadSky } from "./skylight";
 export type Runtime = Awaited<ReturnType<typeof createRuntime>>;
 
 export interface Hooks {
+  /** Yield before a costly stage so that the menu can paint the new status. */
+  loading?(stage: string): Promise<void>;
   input(): JoyrideInput;
   /** `gap` is seconds behind (positive) or ahead of the best run, when one is loaded. */
   present(state: JoyrideState, view: string, fps: number, gap?: number, cut?: Cut | null): void;
@@ -60,23 +62,32 @@ export async function createRuntime(
   // Start the two backends together. Asking for a device after the entire
   // WebGL scene is queued can stall adapter selection behind shader linking.
   const composite = gpu ? compositor(canvas, output!, lite) : null;
-  const world = createScene(renderer, lite, await loadSky());
-  const actors = await createActors(world, lite).catch((e) => {
-    composite?.dispose();
-    world.dispose();
-    renderer.dispose();
-    throw e;
-  });
-  const audio = new JoyrideAudio(actors.emitters);
-  try {
-    await world.warm(camera);
-  } catch (e) {
-    composite?.dispose();
-    actors.dispose();
-    world.dispose();
-    renderer.dispose();
-    throw e;
+  async function prepare() {
+    let sky: Awaited<ReturnType<typeof loadSky>> = null;
+    let world: ReturnType<typeof createScene> | undefined;
+    let actors: Awaited<ReturnType<typeof createActors>> | undefined;
+    try {
+      await hooks.loading?.("Loading sky");
+      sky = await loadSky();
+      await hooks.loading?.("Building track");
+      world = createScene(renderer, lite, sky);
+      await hooks.loading?.("Loading cars");
+      actors = await createActors(world, lite);
+      await hooks.loading?.("Lighting track");
+      await world.warm(camera);
+      await hooks.loading?.("First frame");
+      return { world, actors };
+    } catch (e) {
+      composite?.dispose();
+      actors?.dispose();
+      if (world) world.dispose();
+      else sky?.dispose();
+      renderer.dispose();
+      throw e;
+    }
   }
+  const { world, actors } = await prepare();
+  const audio = new JoyrideAudio(actors.emitters);
   let state = newRun(),
     raf = 0,
     running = false,
@@ -309,6 +320,13 @@ export async function createRuntime(
     pause,
     dispose,
     audio,
+    /** Release the old run's replay history on the way back to event selection. */
+    abandon() {
+      if (running || review) return;
+      tape = null;
+      rival = null;
+      frames.clear();
+    },
     get hasReplay() {
       return !!tape?.clips.length;
     },

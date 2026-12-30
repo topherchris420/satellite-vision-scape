@@ -7,6 +7,8 @@ import {
   ChevronRight,
   Clapperboard,
   Eye,
+  Flag,
+  LoaderCircle,
   Music,
   Pause,
   RotateCcw,
@@ -133,6 +135,7 @@ export function Joyride() {
   const buttons = useRef(new Map<string, Action>());
   const tapped = useRef(0);
   const [screen, setScreen] = useState<Screen>("loading");
+  const [loading, setLoading] = useState("Loading game");
   const current = useRef<Screen>("loading");
   const [touch, setTouch] = useState(false);
   const auto = useRef(false);
@@ -227,6 +230,12 @@ export function Joyride() {
     buttons.current.clear();
     show("paused");
   }, []);
+  function leaveRun() {
+    if (current.current !== "paused") return;
+    runtime.current?.abandon();
+    show("ready");
+    menu.current?.scrollTo(0, 0);
+  }
   function enableTouch(on: boolean) {
     auto.current = on;
     setTouch(on);
@@ -249,6 +258,7 @@ export function Joyride() {
     if (!restored) return;
     let alive = true;
     show("loading");
+    setLoading("Loading game");
     setOutcome(null);
     setInGarage(false);
     const surface = canvas.current!;
@@ -402,6 +412,13 @@ export function Joyride() {
         const game = await createRuntime(
           surface,
           {
+            async loading(stage) {
+              if (alive) setLoading(stage);
+              // Yield a paint before synchronous scene construction and shader
+              // linking. Cancel obsolete builds when the player switches presets.
+              await new Promise<void>((done) => requestAnimationFrame(() => setTimeout(done, 0)));
+              if (!alive) throw new DOMException("Course replaced", "AbortError");
+            },
             input,
             present,
             feel(strong, weak, ms) {
@@ -629,7 +646,6 @@ export function Joyride() {
               title="Music"
               aria-pressed={music}
               onClick={() => change("music", !music)}
-              disabled={!runtime.current}
             >
               <Music size={17} />
             </button>
@@ -638,7 +654,6 @@ export function Joyride() {
               title="Sound"
               aria-pressed={sound}
               onClick={() => change("sound", !sound)}
-              disabled={!runtime.current}
             >
               {sound ? <Volume2 size={18} /> : <VolumeX size={18} />}
             </button>
@@ -689,9 +704,13 @@ export function Joyride() {
                   </>
                 ) : (
                   <>
-                    <button disabled={screen === "loading"} onClick={() => play(!paused)}>
+                    <button
+                      aria-live="polite"
+                      disabled={screen === "loading"}
+                      onClick={() => play(!paused)}
+                    >
                       {screen === "loading"
-                        ? "Loading Mustang…"
+                        ? loading + "…"
                         : paused
                           ? "Resume"
                           : outcome && boardOf(outcome.run) === boardIn(settings, garage)
@@ -701,7 +720,11 @@ export function Joyride() {
                               : fighting
                                 ? "Start takedown"
                                 : "Start pursuit"}
-                      <ChevronRight />
+                      {screen === "loading" ? (
+                        <LoaderCircle className="joy-loader" size={18} />
+                      ) : (
+                        <ChevronRight />
+                      )}
                     </button>
                     {(paused || result) && runtime.current?.hasReplay && (
                       <button className="joy-restart" onClick={watch}>
@@ -719,9 +742,18 @@ export function Joyride() {
                       </button>
                     )}
                     {paused ? (
-                      <button className="joy-restart" onClick={() => play(true)}>
-                        <RotateCcw size={16} /> Restart
-                      </button>
+                      <>
+                        <button className="joy-restart" onClick={() => play(true)}>
+                          <RotateCcw size={16} /> Restart
+                        </button>
+                        <button
+                          className="joy-restart"
+                          onClick={leaveRun}
+                          title="Leave this run without banking its earnings"
+                        >
+                          <Flag size={16} /> Exit to events
+                        </button>
+                      </>
                     ) : (
                       best.time > 0 && (
                         <strong>
