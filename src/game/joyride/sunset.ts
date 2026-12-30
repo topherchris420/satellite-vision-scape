@@ -40,6 +40,8 @@ export function sunsetSky(tile: T.Texture, photo: T.Texture | null = null) {
       haze: new T.Uniform(new T.Color(0xee9f78)),
       dir: new T.Uniform(SUN),
       weather: new T.Uniform(new T.Vector3(0, 0.18, 0.05)),
+      /** How far the sun has gone. Lightning lifts the night, but does not bring it back. */
+      gone: new T.Uniform(0.05),
       noiseMap: new T.Uniform(tile),
     },
     side: T.BackSide,
@@ -52,6 +54,7 @@ export function sunsetSky(tile: T.Texture, photo: T.Texture | null = null) {
      }`,
     fragmentShader: `
      uniform vec3 dir,weather,haze;
+     uniform float gone;
      uniform sampler2D noiseMap,photoMap;
      varying vec3 vWorld;
      ${DECODE_SKY}
@@ -65,6 +68,7 @@ export function sunsetSky(tile: T.Texture, photo: T.Texture | null = null) {
          float east=atan(v.x*-dir.z+v.z*dir.x,v.x*dir.x+v.z*dir.z);
          vec2 at=vec2(east*.15915494+.5,asin(clamp(h,0.,1.))*.63661977);
          vec3 c=decodeSky(texture2D(photoMap,at).rgb)*.52;
+         c=min(c,vec3(mix(90.,.5,smoothstep(.2,.62,gone))));
          float l=dot(c,vec3(.2126,.7152,.0722));
          // Grade it to this evening: embers low down, bruised violet, then ink.
          vec3 tint=mix(vec3(1.75,.86,.44),vec3(1.55,.86,.62),smoothstep(.01,.2,h));
@@ -82,9 +86,9 @@ export function sunsetSky(tile: T.Texture, photo: T.Texture | null = null) {
          vec3 dark=mix(vec3(.055,.115,.155),vec3(.006,.026,.05),smoothstep(.0,.42,h));
          dark=dark*(.55+min(l,.9)*1.5)*(1.-.45*cloud);
          c=mix(c,dark,smoothstep(.0,1.,night));
-         c+=vec3(9.,6.4,3.6)*(1.-smoothstep(.024,.031,r))*(1.-night)*(1.-night);
+         c+=vec3(9.,6.4,3.6)*(1.-smoothstep(.024,.031,r))*(1.-smoothstep(.2,.7,gone));
          // The air between here and the horizon.
-         c=mix(c,haze,.86*exp(-max(h,0.)*17.));
+         c=mix(c,haze,.80*exp(-max(h,0.)*22.));
          if(h<0.)c=mix(vec3(.028,.027,.043),haze,smoothstep(-.10,.0,h));
        #else
        float r=length(v-normalize(dir-vec3(0.,night*.24,0.)));
@@ -487,7 +491,7 @@ export function asphalt(
        wet=mix(wet,1.,water);
        float fresnel=1.-smoothstep(.03,.87,eye.y);
        vec3 albedo=col;
-       col*=mix(vec3(.48,.53,.76),vec3(.18,.24,.48),storm.y)*(1.-.43*wet);
+       col*=mix(vec3(.48,.53,.76),vec3(.155,.245,.41),storm.y)*(1.-.43*wet);
        col+=warm+albedo*flares(ground,normal,.6+grit);
        if(flash.w>0.){
          vec3 to=normalize(flash.xyz-ground);
@@ -498,7 +502,19 @@ export function asphalt(
        #ifdef PLANAR
          vec2 st=gl_FragCoord.xy/screen;
          vec2 off=vec2(.018,.056)*jitter;
-         col+=texture2D(reflectionMap,vec2(st.x,1.-st.y)+off,3.4*rough*(1.-water)).rgb*wet*fresnel*.82;
+         // Wet stone smears a light towards you far more than it does sideways.
+         // Look along that line, and let what is bright on it carry.
+         float dry=1.-water, reach=(.035+.15*rough)*dry;
+         float grain=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
+         vec3 mirror=vec3(0.); float heft=0.;
+         for(int i=0;i<10;i++){
+           float v=(float(i)+grain)/10.-.5;
+           // The jitter would throw off the level the hardware picks.
+           vec3 m=textureLod(reflectionMap,vec2(st.x,1.-st.y+v*reach)+off,(.9+1.5*rough)*dry).rgb;
+           float w=(1.1-2.*abs(v))*(.3+min(5.,2.4*max(m.r,max(m.g,m.b))));
+           mirror+=min(m,vec3(14.))*w; heft+=w;
+         }
+         col+=mirror/heft*wet*fresnel*mix(.84,1.2,storm.y);
        #else
          col+=mix(vec3(.135,.070,.074),vec3(.018,.037,.109),storm.y)*wet*fresnel;
        #endif
@@ -517,7 +533,7 @@ export function asphalt(
        #ifdef BROKEN
          reds*=1.-bury;
        #endif
-       vec3 glow=astern<0.?headTint*2.1*dip:vec3(1.,.012,.016)*(1.55+lamps.z*2.3);
+       vec3 glow=astern<0.?headTint*2.1*dip:vec3(1.,.012,.016)*(.8+.75*storm.y+lamps.z*2.3);
        col+=glow*smoothstep(.12,.5,abs(astern))*reds*wet*(.45+grit)/(1.+max(0.,chassis.y));
        float fog=1.-exp(-storm.z*storm.z*depth*depth);
        col=mix(col,haze,fog);
@@ -605,7 +621,7 @@ export function shoulders(
          color*=mix(vec3(1.),vec3(.44,.43,.58),(1.-lit)*shadowPower);
        #endif
        vec3 fire=color*flares(ground,normal,1.);
-       gl_FragColor=vec4(mix(color*mix(vec3(.67,.68,.87),vec3(.09,.18,.41),night)+fire,haze,1.-exp(-.000036*depth*depth)),1.);
+       gl_FragColor=vec4(mix(color*mix(vec3(.67,.68,.87),vec3(.075,.20,.32),night)+fire,haze,1.-exp(-.000036*depth*depth)),1.);
        #include <colorspace_fragment>
      }`,
   });

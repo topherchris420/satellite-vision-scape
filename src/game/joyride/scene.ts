@@ -2,6 +2,7 @@ import * as T from "three";
 import { roadFinish } from "../effects/RoadFinish";
 import { heading, LENGTH, path, PUDDLES } from "./course";
 import type { Comfort } from "./actors";
+import { eventArt } from "./eventArt";
 import type { JoyrideState } from "./model";
 import { film, type Mover, type Shot } from "./film";
 import { groundLight } from "./light";
@@ -78,7 +79,7 @@ export function createScene(
   }
   const haze = scene.fog;
   sky.material.uniforms.haze.value = haze.color;
-  const sunset = new T.Color(0xd79a7d),
+  const sunset = new T.Color(0xcf9c86),
     twilight = new T.Color(0x1c3a4c);
   const rain = rainfall(lite);
   const stock = lite ? null : film(renderer, light);
@@ -129,6 +130,12 @@ export function createScene(
     landmarks.push(trackVisibility(mesh.geometry));
   }
   world.add(pineGap);
+  const event = eventArt(lite);
+  for (const mesh of event.root.children) {
+    soft?.cast(mesh as T.Mesh);
+    landmarks.push(trackVisibility((mesh as T.Mesh).geometry));
+  }
+  world.add(event.root);
   const scrub = bush(lite);
   world.add(scrub.root);
   parts.dispose();
@@ -209,6 +216,7 @@ export function createScene(
     materials.panel.userData.night.value = night;
     scrub.update(s, reduced ? 0 : elapsed);
     sky.material.uniforms.weather.value.set(reduced ? 0 : elapsed, weather.rain, night);
+    sky.material.uniforms.gone.value = weather.night;
     const asphalt = road.material.uniforms;
     asphalt.storm.value.set(weather.rain, night, haze.density);
     asphalt.haze.value.copy(haze.color);
@@ -232,7 +240,7 @@ export function createScene(
     frustum.setFromProjectionMatrix(
       projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse),
     );
-    const distance = Math.min(lite ? 275 : 380, 2.25 / haze.density);
+    const distance = Math.min(lite ? 320 : 470, 2.25 / haze.density);
     for (let i = 0; i < chunks.length; i++) {
       const end = i * CHUNK;
       const { group, bounds, clip } = chunks[i];
@@ -292,6 +300,7 @@ export function createScene(
     for (const mesh of [sky, ridges]) mesh.material.dispose();
     for (const material of [...whole, ...cut]) material.dispose();
     scrub.dispose();
+    event.dispose();
     rain.dispose();
     bolt.dispose();
     optics?.dispose();
