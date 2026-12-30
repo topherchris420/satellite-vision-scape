@@ -1,0 +1,218 @@
+import { Euler, Matrix4, Quaternion, Vector3 } from "three";
+import { CONTAINERS, heading, HALF_WIDTH, locate, path, YARD } from "./course";
+import { tumble, type Lump, type Stuff } from "./debris";
+import type { JoyrideState, Rider, Takedown, Wreck, WreckKind } from "./model";
+
+/**
+ * Cars off their wheels. Each is one rigid box, thrown into the world with the
+ * speed it had and stepped by the solver that settles the thrown road. It is
+ * part of the simulation: it blocks the road and takes others with it.
+ */
+export const CARS: Record<WreckKind, { half: Vector3; lift: number; mass: number }> = {
+  mustang: { half: new Vector3(0.94, 0.62, 2.28), lift: 0.66, mass: 1650 },
+  cruiser: { half: new Vector3(0.99, 0.84, 2.38), lift: 1, mass: 2100 },
+  sedan: { half: new Vector3(0.9, 0.64, 2.24), lift: 0.72, mass: 1350 },
+  van: { half: new Vector3(1, 1, 2.6), lift: 1.12, mass: 2300 },
+  truck: { half: new Vector3(1.2, 1.5, 3.9), lift: 1.68, mass: 8200 },
+};
+/** Sheet steel on wet asphalt. */
+const STEEL: Stuff = { bounce: 0.24, friction: 0.62, air: 0.1, settle: 0.45, solid: true };
+/** Radians a second. A car never spins faster than this, however it was hit. */
+const SPIN = 13;
+/** Metres behind you at which a wreck is dropped. */
+const BEHIND = 150;
+const EDGE = HALF_WIDTH - 1;
+/** What stands in the yard: the containers, and the island between it and the road. */
+const SOLIDS = [
+  ...CONTAINERS.map((b) => ({ ...b, height: 2.6 })),
+  {
+    s: (YARD.split + YARD.rejoin) / 2,
+    x: YARD.divider,
+    length: (YARD.rejoin - YARD.split) / 2,
+    width: YARD.half - 1,
+    height: 1.1,
+  },
+];
+
+const turn = new Matrix4(),
+  ax = new Vector3(),
+  ay = new Vector3(),
+  az = new Vector3(),
+  before = new Vector3(),
+  euler = new Euler();
+
+/** Forward, right and up at a place on the road, as a world vector. */
+export function roadVector(s: number, along: number, across: number, up: number, out: Vector3) {
+  const a = heading(s),
+    sin = Math.sin(a),
+    cos = Math.cos(a);
+  return out.set(sin * along + cos * across, up, -cos * along + sin * across);
+}
+
+/** The box as the road sees it: how far it reaches along, across and up. */
+function measure(w: Wreck) {
+  const { body } = w;
+  const { s, x } = locate(body.p, body.s);
+  body.s = s;
+  w.x = x;
+  const a = heading(s),
+    sin = Math.sin(a),
+    cos = Math.cos(a);
+  turn.makeRotationFromQuaternion(body.turn).extractBasis(ax, ay, az);
+  const { x: hx, y: hy, z: hz } = body.half;
+  const span = (px: number, py: number, pz: number) =>
+    Math.abs(ax.x * px + ax.y * py + ax.z * pz) * hx +
+    Math.abs(ay.x * px + ay.y * py + ay.z * pz) * hy +
+    Math.abs(az.x * px + az.y * py + az.z * pz) * hz;
+  w.reach.s = span(sin, 0, -cos);
+  w.reach.x = span(cos, 0, sin);
+  w.reach.y = span(0, 1, 0);
+  w.along = body.v.x * sin - body.v.z * cos;
+  w.across = body.v.x * cos + body.v.z * sin;
+}
+
+export interface Throw {
+  along: number;
+  across: number;
+  up: number;
+  /** Nose up, clockwise from above and over to the right are positive. Radians a second. */
+  pitch: number;
+  yaw: number;
+  roll: number;
+}
+
+/** Take a car off its wheels where it stands. */
+export function launch(
+  state: JoyrideState,
+  kind: WreckKind,
+  r: Rider,
+  t: Throw,
+  { tint = 0, credit = 0 } = {},
+): Wreck {
+  const { half, lift } = CARS[kind];
+  const game = state.takedown!;
+  euler.set(-r.pitch, Math.PI - heading(r.s) - r.yaw, r.roll, "YXZ");
+  const q = new Quaternion().setFromEuler(euler);
+  const p = path(r.s, Math.max(-EDGE, Math.min(r.x, 16)), r.y, new Vector3());
+  p.add(ay.set(0, lift, 0).applyQuaternion(q));
+  const body: Lump = {
+    p,
+    v: roadVector(r.s, t.along, t.across, t.up, new Vector3()),
+    turn: q,
+    // About the road's own right, down and forward axes.
+    spin: roadVector(r.s, t.roll, t.pitch, -t.yaw, new Vector3()).clampLength(0, SPIN),
+    half: half.clone(),
+    s: r.s,
+    still: 0,
+    anchor: p.clone(),
+    rest: false,
+  };
+  const w: Wreck = {
+    id: game.made++,
+    kind,
+    tint,
+    born: state.elapsed,
+    body,
+    x: r.x,
+    reach: { s: half.z, x: half.x, y: half.y },
+    along: t.along,
+    across: t.across,
+    credit,
+    lastBang: state.elapsed,
+    burning: false,
+  };
+  measure(w);
+  game.wrecks.push(w);
+  return w;
+}
+
+/** Give it a shove, in road directions, and wake it. */
+export function shove(w: Wreck, along: number, across: number, up = 0) {
+  w.body.v.add(roadVector(w.body.s, along, across, up, ax));
+  w.along += along;
+  w.across += across;
+  w.body.rest = false;
+  w.body.still = 0;
+}
+
+/** Record metal hitting something at a point on the road. */
+export function bang(game: Takedown, t: number, s: number, x: number, y: number, force: number) {
+  const p = path(s, x, y, before);
+  game.bangs.push({
+    t,
+    p: { x: p.x, y: p.y, z: p.z },
+    v: { x: 0, y: 0, z: 0 },
+    force: Math.min(1, force),
+  });
+}
+
+/** Out of a container by the shortest way, and back the way it came. */
+function solids(w: Wreck) {
+  for (const b of SOLIDS) {
+    const ds = w.body.s - b.s,
+      dx = w.x - b.x;
+    const s = b.length + w.reach.s - Math.abs(ds),
+      x = b.width + w.reach.x - Math.abs(dx);
+    if (s <= 0 || x <= 0 || w.body.p.y - w.reach.y > b.height) continue;
+    if (s < x) {
+      const way = Math.sign(ds) || -1;
+      if (w.along * way < 0) shove(w, -w.along * 1.25, 0);
+      w.body.p.add(roadVector(w.body.s, way * s, 0, 0, ax));
+    } else {
+      const way = Math.sign(dx) || -1;
+      if (w.across * way < 0) shove(w, 0, -w.across * 1.25);
+      w.body.p.add(roadVector(w.body.s, 0, way * x, 0, ax));
+    }
+    measure(w);
+  }
+}
+
+/** One step for every wreck. Returns the hardest knock yours took, m/s. */
+export function roll(state: JoyrideState, dt: number): number {
+  const game = state.takedown!;
+  const mine = game.crash?.wreck;
+  let knock = 0;
+  if (game.wrecks.some((w) => state.car.s - w.body.s > BEHIND))
+    game.wrecks = game.wrecks.filter((w) => w === mine || state.car.s - w.body.s <= BEHIND);
+  for (const w of game.wrecks) {
+    const { body } = w;
+    if (body.rest) {
+      w.along = w.across = 0;
+      continue;
+    }
+    before.copy(body.v);
+    tumble(body, state, dt, STEEL);
+    body.spin.clampLength(0, SPIN);
+    measure(w);
+    if (body.s > YARD.start && body.s < YARD.end) solids(w);
+    before.y -= 9.81 * dt;
+    const jolt = before.distanceTo(body.v);
+    if (jolt > 2 && state.elapsed - w.lastBang > 0.09) {
+      w.lastBang = state.elapsed;
+      const { p, v } = body;
+      game.bangs.push({
+        t: state.elapsed,
+        p: { x: p.x, y: Math.max(0.1, p.y - w.reach.y), z: p.z },
+        v: { x: v.x, y: v.y, z: v.z },
+        force: Math.min(1, jolt / 13),
+      });
+      if (w === mine) knock = Math.max(knock, jolt);
+    }
+  }
+  return knock;
+}
+
+/** Whether a wreck and an upright car share the same piece of road. */
+export function touching(
+  w: Wreck,
+  r: { s: number; x: number; y: number },
+  long = 2.25,
+  wide = 0.95,
+) {
+  return (
+    Math.abs(w.body.s - r.s) < w.reach.s + long &&
+    Math.abs(w.x - r.x) < w.reach.x + wide &&
+    w.body.p.y - w.reach.y < r.y + 1.35 &&
+    w.body.p.y + w.reach.y > r.y
+  );
+}

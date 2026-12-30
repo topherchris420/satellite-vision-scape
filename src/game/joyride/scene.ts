@@ -2,12 +2,14 @@ import * as T from "three";
 import { roadFinish } from "../effects/RoadFinish";
 import { heading, LENGTH, path, PUDDLES } from "./course";
 import type { Comfort } from "./actors";
+import { eventArt } from "./eventArt";
 import type { JoyrideState } from "./model";
 import { film, type Mover, type Shot } from "./film";
 import { groundLight } from "./light";
 import { conditions } from "./presentation";
 import { lens, lightning, rainfall } from "./storm";
-import { landscape } from "./landscape";
+import { bush } from "./bush";
+import { facility, rubble } from "./landscape";
 import { primitives, sceneryBatch, sceneryMaterials } from "./sceneryBatch";
 import { asphalt, holed, ranges, shoulders, noiseTile, SUN, sunsetSky } from "./sunset";
 import { SHADOW_ASPECT, sunShadow } from "./sunShadow";
@@ -21,6 +23,14 @@ const CHUNK = 166;
 
 export type Scene = ReturnType<typeof createScene>;
 
+/** How a frame is taken, beyond what the player has turned down. */
+export interface Exposure extends Comfort {
+  /** Metres to what is in focus. 0 keeps everything sharp. */
+  focus?: number;
+  /** Borrow the weather of this moment of a run, and hold it. */
+  hour?: number;
+}
+
 /** `photo` is the HDRI for the sky, or null to draw one. */
 export function createScene(
   renderer: T.WebGLRenderer,
@@ -32,7 +42,7 @@ export function createScene(
   scene.add(world);
   const tile = noiseTile();
   const sky = sunsetSky(tile, photo);
-  const ridges = ranges();
+  const ridges = ranges(tile, lite);
   world.add(sky, ridges);
   // Capture the opening light once. Modulate its intensity as dusk advances.
   let environment: T.WebGLRenderTarget | null = null;
@@ -69,8 +79,8 @@ export function createScene(
   }
   const haze = scene.fog;
   sky.material.uniforms.haze.value = haze.color;
-  const sunset = new T.Color(0xff9685),
-    twilight = new T.Color(0x283762);
+  const sunset = new T.Color(0xcf9c86),
+    twilight = new T.Color(0x1c3a4c);
   const rain = rainfall(lite);
   const stock = lite ? null : film(renderer, light);
   const optics = stock ? null : lens(lite);
@@ -89,7 +99,7 @@ export function createScene(
   // sees the edge of the scenery during the countdown or finish animation.
   for (let from = -CHUNK; from < LENGTH + CHUNK; from += CHUNK) {
     const kit = sceneryBatch(parts, !lite);
-    landscape(kit, from, from + CHUNK, lite);
+    rubble(kit, from, from + CHUNK, lite);
     trackside(kit, from, from + CHUNK);
     const group = kit.finish(materials);
     group.name = "Joyride track " + from;
@@ -108,9 +118,31 @@ export function createScene(
     chunks.push({ group, bounds, clip });
     world.add(group);
   }
+  // The real site stands apart from the course and is seen from most of it.
+  const site = sceneryBatch(parts, !lite);
+  facility(site, lite);
+  const pineGap = site.finish(materials, true);
+  pineGap.name = "Pine Gap";
+  const landmarks: ReturnType<typeof trackVisibility>[] = [];
+  for (const mesh of pineGap.children) {
+    if (!(mesh instanceof T.Mesh) || mesh.material.transparent) continue;
+    if (mesh.material !== materials.lit) soft?.cast(mesh);
+    landmarks.push(trackVisibility(mesh.geometry));
+  }
+  world.add(pineGap);
+  const event = eventArt(lite);
+  for (const mesh of event.root.children) {
+    soft?.cast(mesh as T.Mesh);
+    landmarks.push(trackVisibility((mesh as T.Mesh).geometry));
+  }
+  world.add(event.root);
+  const scrub = bush(lite);
+  world.add(scrub.root);
   parts.dispose();
   world.traverse((o) => {
-    if (!(o instanceof T.Mesh && o.material === materials.shade)) o.layers.enable(MIRROR_LAYER);
+    // The bush stands behind the rail, where the road cannot show it.
+    const seen = !(o instanceof T.Mesh && o.material === materials.shade);
+    if (seen && o.parent !== scrub.root) o.layers.enable(MIRROR_LAYER);
     if (o !== ridges) {
       o.updateMatrixWorld(true);
       o.matrixAutoUpdate = false;
@@ -146,6 +178,7 @@ export function createScene(
     speed: 0,
     storm: new T.Vector3(),
     reduced: false,
+    focus: 0,
     movers: [],
     lamp: new T.Vector3(),
     lampAxis: new T.Vector3(),
@@ -161,14 +194,14 @@ export function createScene(
   function render(
     camera: T.PerspectiveCamera,
     state: JoyrideState,
-    { reducedMotion: reduced, flashing }: Comfort,
+    { reducedMotion: reduced, flashing, focus = 0, hour }: Exposure,
     submit?: (frustum: T.Frustum, origin: T.Vector3) => void,
     movers: Mover[] = [],
   ) {
     if (disposed) return;
     const { car, elapsed } = state;
     const { s } = car;
-    const weather = conditions(elapsed, s);
+    const weather = conditions(hour ?? elapsed, s);
     // A strike lifts the whole sky at once. With flashing off, only the far
     // bolt shows, and the light on the road never changes.
     const strike = bolt.update(state, flashing);
@@ -180,8 +213,12 @@ export function createScene(
     fill.intensity = 1.06 - 0.5 * night;
     rim.intensity = 0.9 + 0.45 * night + 3.4 * strike;
     scene.environmentIntensity = 1 - 0.64 * night;
-    ridges.material.color.setRGB(1 - 0.88 * night, 1 - 0.42 * night, 1 + night);
+    ridges.material.uniforms.haze.value.copy(haze.color);
+    ridges.material.uniforms.night.value = night;
+    materials.panel.userData.night.value = night;
+    scrub.update(s, reduced ? 0 : elapsed);
     sky.material.uniforms.weather.value.set(reduced ? 0 : elapsed, weather.rain, night);
+    sky.material.uniforms.gone.value = weather.night;
     const asphalt = road.material.uniforms;
     asphalt.storm.value.set(weather.rain, night, haze.density);
     asphalt.haze.value.copy(haze.color);
@@ -190,19 +227,22 @@ export function createScene(
     if (water) asphalt.pool.value.set(water.x, water.s, water.width, water.length);
     dirt.material.uniforms.haze.value.copy(haze.color);
     dirt.material.uniforms.night.value = night;
-    if (materials.solid.userData.wet) materials.solid.userData.wet.value = weather.rain;
+    for (const { userData } of [materials.solid, materials.tall])
+      if (userData.wet) userData.wet.value = weather.rain;
     light.dig(state);
     const ground = light.uniforms.pitCount.value ? cut : whole;
     [road.material, dirt.material] = ground;
     const yaw = heading(s) + car.yaw;
-    path(s, car.x, car.y, asphalt.chassis.value);
+    // Off its wheels its lamps point anywhere but down the road.
+    path(s, car.x, car.y + (state.takedown?.crash ? 9 : 0), asphalt.chassis.value);
+    asphalt.dip.value = hour === undefined ? 1 : 0.16;
     asphalt.lamps.value.set(Math.sin(yaw), Math.cos(yaw), state.braking || state.drifting ? 1 : 0);
     rain.update(elapsed, weather.rain, car.speed, heading(s), reduced);
     camera.updateWorldMatrix(true, false);
     frustum.setFromProjectionMatrix(
       projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse),
     );
-    const distance = Math.min(lite ? 275 : 380, 2.25 / haze.density);
+    const distance = Math.min(lite ? 275 : 470, 2.25 / haze.density);
     for (let i = 0; i < chunks.length; i++) {
       const end = i * CHUNK;
       const { group, bounds, clip } = chunks[i];
@@ -210,6 +250,7 @@ export function createScene(
         end >= s - distance && end - CHUNK <= s + distance && frustum.intersectsBox(bounds);
       if (group.visible) for (const update of clip) update(frustum);
     }
+    for (const update of landmarks) update(frustum);
     const destination = renderer.getRenderTarget();
     if (destination) resolutionXY.set(destination.width, destination.height);
     else renderer.getDrawingBufferSize(resolutionXY);
@@ -242,6 +283,7 @@ export function createScene(
       shot.speed = car.speed;
       shot.storm.copy(asphalt.storm.value);
       shot.reduced = reduced;
+      shot.focus = focus;
       shot.movers = movers;
       shot.lampAxis.set(Math.sin(yaw), -0.045, -Math.cos(yaw)).normalize();
       shot.lamp.copy(asphalt.chassis.value).addScaledVector(shot.lampAxis, 2.2);
@@ -259,6 +301,8 @@ export function createScene(
     for (const mat of Object.values(materials)) mat.dispose();
     for (const mesh of [sky, ridges]) mesh.material.dispose();
     for (const material of [...whole, ...cut]) material.dispose();
+    scrub.dispose();
+    event.dispose();
     rain.dispose();
     bolt.dispose();
     optics?.dispose();

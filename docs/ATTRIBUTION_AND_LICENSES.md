@@ -9,3 +9,5 @@ The Pine Gap antenna manifest cites Ball, Robinson and Tanter's Nautilus Institu
 Joyride's storm sky is made from the HDRI [Table Mountain 1 (Pure Sky)](https://polyhaven.com/a/table_mountain_1_puresky) by Greg Zaal, with sky edits by Jarod Guest, from Poly Haven, released under CC0. `public/assets/joyride/CREDITS.md` says how it was changed.
 
 Joyride's suspension and debris follow the contact and spring methods of [Jolt Physics](https://github.com/jrouwe/JoltPhysics) (MIT, © 2021 Jorrit Rouwe). They were written for this project in TypeScript. The Jolt engine is not bundled.
+
+The domes, dishes and buildings beside the Joyride road come from the same antenna manifest and approximate site layout as the rest of the project. The names, liveries and event boards in Joyride are its own. No other game's names, art or sound are used.

@@ -191,7 +191,8 @@ function sparks(art: RaceArt, lite: boolean) {
       // A rail keeps throwing them for as long as you lean on it.
       if (state.scraping && elapsed - Math.max(start, hit) > 0.16) hit = elapsed;
       else hit = Math.max(hit, start);
-      chips.visible = hit >= 0 && elapsed - hit < 0.72 && !reducedMotion;
+      // Takedown strikes its own, by the hundred (sparks.ts).
+      chips.visible = hit >= 0 && elapsed - hit < 0.72 && !reducedMotion && !state.takedown;
       if (!chips.visible) return;
       if (start !== hit) {
         start = hit;

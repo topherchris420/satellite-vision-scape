@@ -206,10 +206,10 @@ test("dents stay on the side that was hit, within a limit, and a restart repairs
   r.elapsed = 1;
   const wall: Impact = { t: 1, kind: "wall", x: 1, z: 0.7, force: 1 };
   r.impacts.push({ ...wall, force: 0.16 }, { ...wall, kind: "landing" });
-  wear(r);
+  wear.update(r);
   expect(p).toEqual(before);
   for (let i = 0; i < 9; i++) r.impacts.push(wall);
-  wear(r);
+  wear.update(r);
   let most = 0;
   for (let i = 0; i < p.length; i += 3) {
     const moved = Math.hypot(p[i] - before[i], p[i + 1] - before[i + 1], p[i + 2] - before[i + 2]);
@@ -218,7 +218,7 @@ test("dents stay on the side that was hit, within a limit, and a restart repairs
   }
   expect(most).toBeGreaterThan(0.05);
   expect(most).toBeLessThan(0.151);
-  wear(newRun());
+  wear.update(newRun());
   expect(p).toEqual(before);
 });
 

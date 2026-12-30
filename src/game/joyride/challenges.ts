@@ -15,8 +15,8 @@ export const CHALLENGES = [
   },
   {
     id: "sweep",
-    name: "Dome sweep",
-    goal: () => "Slide 40 m around the perimeter bend",
+    name: "Big sweep",
+    goal: () => "Slide 40 m through the first bend",
     won: (r: JoyrideState) => r.lastSweep >= 0,
   },
   {
@@ -44,9 +44,54 @@ export const CHALLENGES = [
     won: (r: JoyrideState) => r.elapsed < PAR[r.mode],
   },
 ] as const;
-export type ChallengeId = (typeof CHALLENGES)[number]["id"];
+
+/** Takedown has its own six. A run against the patrol should not be judged on how little it met. */
+export const FIGHTS = [
+  {
+    id: "five",
+    name: "Five down",
+    goal: () => "Take down five cruisers",
+    won: (r: JoyrideState) => r.takedown!.log.length >= 5,
+  },
+  {
+    id: "kinds",
+    name: "Variety",
+    goal: () => "Take cruisers down three different ways",
+    won: (r: JoyrideState) => new Set(r.takedown!.log.map((e) => e.how)).size >= 3,
+  },
+  {
+    id: "chain",
+    name: "Chain reaction",
+    goal: () => "Chain four takedowns",
+    won: (r: JoyrideState) => r.takedown!.bestChain >= 4,
+  },
+  {
+    id: "revenge",
+    name: "Last word",
+    goal: () => "Take a cruiser down with your own wreck",
+    won: (r: JoyrideState) => r.takedown!.log.some((e) => e.how === "revenge"),
+  },
+  {
+    id: "oncoming",
+    name: "Wrong side",
+    goal: () => "Drive 400 m into oncoming traffic",
+    won: (r: JoyrideState) => r.takedown!.oncoming >= 400,
+  },
+  {
+    id: "upright",
+    name: "On all fours",
+    goal: () => "Escape without crashing",
+    won: (r: JoyrideState) => r.takedown!.crashes === 0,
+  },
+] as const;
+
+export type ChallengeId = (typeof CHALLENGES | typeof FIGHTS)[number]["id"];
+/** The medals a run can win. */
+export const medalsFor = (takedown: boolean) => (takedown ? FIGHTS : CHALLENGES);
 
 export function earned(run: JoyrideState): ChallengeId[] {
   if (run.status !== "escaped") return [];
-  return CHALLENGES.filter((c) => c.won(run)).map((c) => c.id);
+  return medalsFor(!!run.takedown)
+    .filter((c) => c.won(run))
+    .map((c) => c.id);
 }

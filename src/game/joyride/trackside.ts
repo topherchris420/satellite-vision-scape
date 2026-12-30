@@ -13,18 +13,19 @@ import {
 } from "./course";
 import type { SceneryBatch } from "./sceneryBatch";
 
-const metal = 0x283449,
-  silver = 0x56627c,
+const metal = 0x32373d,
+  silver = 0x7f868b,
   concrete = 0xb1a097,
   black = 0x151923;
 const amber = 0xffad21,
   white = 0xfff3cf,
   acid = 0xc9ee3a,
-  cyan = 0x28e7ff,
-  coral = 0xff2847;
+  work = 0xffe6bd,
+  cool = 0xcfe6ff,
+  red = 0xff3020;
 
 // Keep the sidewalls outside the lane even on the inside radius. The
-// height of a neon crossbar leaves room above every vehicle and camera.
+// height of a frame's crossbar leaves room above every vehicle and camera.
 export function trackside(kit: SceneryBatch, from: number, to: number) {
   const { site, box, pin, rod, castStrip } = kit;
   const { lamp, fin, rib } = STREET;
@@ -54,7 +55,7 @@ export function trackside(kit: SceneryBatch, from: number, to: number) {
         box(x, height / 2, 0, 0.35, height, length, concrete);
         box(x, height + 0.02, 0, 0.36, 0.053, length, s % 8 === 0 ? black : amber);
         if (s % 8 === 0)
-          box(x - a * 0.2, height - 0.21, 0, 0.06, 0.07, 0.32, a === 1 ? coral : cyan, true);
+          box(x - a * 0.2, height - 0.21, 0, 0.06, 0.07, 0.32, a === 1 ? red : amber, true);
       } else {
         box(x, 0.49, 0, 0.099, 0.89, 0.11, silver);
         box(x, 0.56, 0, 0.11, 0.25, length, silver);
@@ -67,13 +68,13 @@ export function trackside(kit: SceneryBatch, from: number, to: number) {
         box(side, 4.9, 0, 0.15, 9.8, 0.15, metal);
         box(side, 9.6, 0, 2.2, 0.125, 0.14, metal);
         box(side - a * 1.5, 9.5, 0, 1.49, 0.19, 0.38, black);
-        box(side - a * 1.5, lamp.y, 0, lamp.wide, 0.07, lamp.long, a > 0 ? cyan : white, true);
-        pin(side - a * 1.5, 9.32, 0, a > 0 ? 0x3edaff : 0xff9941, 2.45);
+        box(side - a * 1.5, lamp.y, 0, lamp.wide, 0.07, lamp.long, a > 0 ? cool : 0xffb35c, true);
+        pin(side - a * 1.5, 9.32, 0, a > 0 ? 0xbcdcff : 0xff9941, 2.45);
       }
     }
   }
-  // Neon fins sit beyond the impact rails. Their spacing and optical centre
-  // also locate the low-cost specular streaks in the road shader.
+  // Work lights on trailers, the sort any road crew tows out for a night. Their
+  // spacing and height also place the long streaks in the road's own shader.
   for (
     let s = Math.ceil((from - fin.first) / fin.gap) * fin.gap + fin.first;
     s < to;
@@ -83,21 +84,15 @@ export function trackside(kit: SceneryBatch, from: number, to: number) {
     site(s);
     for (const side of [-1, 1]) {
       if (side > 0 && s > YARD.start - 6 && s < YARD.end + 6) continue;
-      const x = side * fin.x,
-        tint = side > 0 ? coral : cyan;
-      box(x, 2.9, 0, 0.3, 5.8, 0.25, metal);
-      box(x, 3.65, 0, 1.84, 4.82, 0.32, black);
-      for (const edge of [-1, 1]) {
-        box(x + edge * 0.87, fin.y, 0, 0.065, fin.tall, fin.long, tint, true);
-        box(x, 3.65 + edge * 2.34, 0, 1.76, 0.068, 0.35, tint, true);
-      }
-      for (let j = -1; j <= 1; j++) {
-        const y = 3.53 + j * 1.25;
-        for (const dir of [-1, 1])
-          rod([x + dir * 0.58, y - 0.21, -0.2], [x, y + 0.25, -0.2], 0.096, tint, 5, 1, true);
-        pin(x, y + 0.18, -0.35, tint, 1.85);
-      }
-      pin(x, 3.65, -0.41, tint, 4.6);
+      const x = side * (fin.x + 0.35);
+      box(x, 0.72, 0, 1.0, 0.8, 1.9, amber);
+      box(x, 1.16, 0, 1.06, 0.1, 1.96, black);
+      for (const z of [-0.55, 0.55]) box(x, 0.3, z, 1.16, 0.56, 0.56, black);
+      box(x, 3.3, 0, 0.1, 4.3, 0.1, silver);
+      box(x - side * 0.12, fin.y, 0, 0.18, fin.tall + 0.16, fin.long + 0.16, black);
+      for (const z of [-0.45, 0.45])
+        box(side * (fin.x + 0.12), fin.y, z, 0.05, fin.tall - 0.1, fin.long / 2 - 0.16, work, true);
+      pin(side * fin.x, fin.y, 0, 0xffdca6, 3.4);
     }
   }
   for (const turn of CURVES) {
@@ -119,11 +114,11 @@ export function trackside(kit: SceneryBatch, from: number, to: number) {
         const x = side * (HALF_WIDTH + 0.49);
         castStrip([x, 0, 0], [x, 9.6, 0], 1.25);
         box(x, 4.8, 0, 0.48, 9.6, 0.7, metal);
-        box(side * rib.x, rib.y, 0, 0.075, rib.tall, rib.long, side > 0 ? coral : cyan, true);
+        box(side * rib.x, rib.y, 0, 0.075, rib.tall, rib.long, side > 0 ? work : cool, true);
       }
       castStrip([-8, 9.6, 0], [8, 9.6, 0], 1.5);
       box(0, 9.6, 0, 16.42, 0.51, 0.7, silver);
-      box(0, rib.top, 0, rib.wide, 0.1, 0.34, (s - start) % 12 === 0 ? coral : cyan, true);
+      box(0, rib.top, 0, rib.wide, 0.1, 0.34, (s - start) % 12 === 0 ? work : cool, true);
     }
   }
   buildYard(kit, inside);
@@ -132,8 +127,8 @@ export function trackside(kit: SceneryBatch, from: number, to: number) {
     site(LENGTH);
     for (const a of [-1, 1]) {
       box(a * 8.4, 5.42, 0, 1.02, 10.84, 1.8, black);
-      box(a * 7.84, 5.36, 0, 0.14, 10.21, 1.72, cyan, true);
-      pin(a * 7.66, 9.48, 0, cyan, 3.4);
+      box(a * 7.84, 5.36, 0, 0.14, 10.21, 1.72, cool, true);
+      pin(a * 7.66, 9.48, 0, cool, 3.4);
     }
     box(0, 10.48, 0, 18.24, 2.32, 1.81, metal);
     box(0, 9.25, 0, 18.24, 0.17, 1.81, amber, true);
@@ -181,7 +176,7 @@ function buildRamp(kit: SceneryBatch, ramp: (typeof RAMPS)[number]) {
       0.19,
       0.04,
       Math.hypot(length, height),
-      cyan,
+      cool,
       true,
       angle,
     );
@@ -193,7 +188,7 @@ function buildRamp(kit: SceneryBatch, ramp: (typeof RAMPS)[number]) {
         half * 0.97,
         0.046,
         0.58,
-        cyan,
+        cool,
         true,
         angle,
         -a * 0.47,
@@ -203,9 +198,9 @@ function buildRamp(kit: SceneryBatch, ramp: (typeof RAMPS)[number]) {
       const along = -length - j * 5;
       const side = edge + a * 0.31;
       // Flush approach marks read as lane guides but aren't solid bollards.
-      box(side, 0.014, along, 0.21, 0.028, 3.3, coral, true);
+      box(side, 0.014, along, 0.21, 0.028, 3.3, red, true);
     }
-    pin(edge, height + 0.12, 0, cyan, 1.3);
+    pin(edge, height + 0.12, 0, cool, 1.3);
   }
 }
 
@@ -243,8 +238,7 @@ function buildYard(kit: SceneryBatch, inside: (s: number) => boolean) {
     const w = Math.max(0.3, wide * 2 * taper);
     box(0, 0.46, 0, w, 0.92, 3.7, concrete);
     box(0, 0.94, 0, w, 0.06, 3.7, (s / 4) % 2 ? amber : black);
-    if (s % 8 === 0)
-      for (const a of [-1, 1]) box((a * w) / 2, 0.7, 0, 0.05, 0.12, 0.5, coral, true);
+    if (s % 8 === 0) for (const a of [-1, 1]) box((a * w) / 2, 0.7, 0, 0.05, 0.12, 0.5, red, true);
   }
   if (inside(nose)) {
     // Water barrels take the sting out of the point where the lanes part.

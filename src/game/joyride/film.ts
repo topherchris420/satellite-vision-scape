@@ -17,6 +17,8 @@ export interface Shot {
   /** Rain, night and mist. */
   storm: T.Vector3;
   reduced: boolean;
+  /** Metres to what the lens is focused on. 0 keeps everything sharp. */
+  focus: number;
   movers: readonly Mover[];
   /** Where the headlights are and which way they point. */
   lamp: T.Vector3;
@@ -30,6 +32,9 @@ const VERTEX = `varying vec2 st;
   void main(){st=uv;gl_Position=vec4(position.xy,0.,1.);}`;
 
 const DITHER = `float dither(vec2 p){return fract(52.9829189*fract(dot(p,vec2(.06711056,.00583715))));}`;
+
+/** One pixel that is not a number would be spread by every blur after it. */
+const CLEAN = `vec3 clean(vec3 c){return c.r+c.g+c.b<4e4?max(c,vec3(0.)):vec3(0.);}`;
 
 /**
  * Half resolution. Alpha is how much of the sky each point can see. Colour is
@@ -136,8 +141,9 @@ const SHRINK = `
   uniform sampler2D source;
   uniform vec2 pixel;
   uniform float first;
+  ${CLEAN}
   vec3 take(vec2 p){
-    vec3 c=min(texture2D(source,p).rgb,vec3(24.));
+    vec3 c=min(clean(texture2D(source,p).rgb),vec3(24.));
     if(first>0.){
       float v=max(c.r,max(c.g,c.b));
       // Only what is brighter than paper in daylight blooms. One hot pixel must not flicker.
@@ -178,10 +184,11 @@ export const GRADE_GLSL = `
     vec3 hot=max(vec3(0.),c-.50);
     c=min(c,vec3(.50))+.50*(1.-exp(-hot*1.55));
     float l=dot(c,vec3(.2126,.7152,.0722));
-    c*=mix(vec3(.90,.99,1.13),vec3(1.05,1.,.93),smoothstep(.015,.42,l));
-    c=mix(vec3(l),c,1.09-.10*night);
+    vec3 deep=mix(vec3(.90,1.,1.10),vec3(.72,1.03,1.14),night);
+    c*=mix(deep,vec3(1.05,1.,.93),smoothstep(.015,.42,l));
+    c=mix(vec3(l),c,1.14-.04*night);
     vec3 g=sqrt(clamp(c,0.,1.));
-    return mix(g,g*g*(3.-2.*g),.24);
+    return mix(g,g*g*(3.-2.*g),.34+.14*night);
   }`;
 
 const PRINT = `
@@ -190,14 +197,18 @@ const PRINT = `
   uniform mat4 backWorld,before,into[${MOVERS}],onto[${MOVERS}];
   uniform int movers;
   uniform vec2 pixel,plane;
-  uniform float shutter,airy,frame,night,aspect;
+  uniform float shutter,airy,frame,night,aspect,focus;
   ${DITHER}
+  ${CLEAN}
   ${GRADE_GLSL}
   float far(vec2 p){return plane.x*plane.y/(plane.y-texture2D(depthMap,p).x*(plane.y-plane.x));}
+  /** How far out of focus something this far away is, as a share of the picture's height. */
+  float circle(float away){return min(.0135,.0195*abs(1.-focus/away));}
   void main(){
     float z=texture2D(depthMap,st).x, here=far(st);
     float grain=dither(gl_FragCoord.xy+frame*5.588238);
-    vec3 c=texture2D(scene,st).rgb;
+    // A glint can overflow the film. It is only ever as bright as the sun.
+    vec3 c=min(clean(texture2D(scene,st).rgb),vec3(90.));
     if(shutter>0.){
       // Where was this point one frame ago? Cars carry theirs along with them.
       vec4 w=backWorld*vec4(vec3(st,z)*2.-1.,1.);
@@ -217,10 +228,25 @@ const PRINT = `
           vec2 p=st+path*((float(i)+grain)/10.-.5);
           // A car in front keeps its edge: it is not on the road's film.
           float keep=smoothstep(.80,.93,far(p)/here);
-          sum+=texture2D(scene,p).rgb*keep; total+=keep;
+          sum+=clean(texture2D(scene,p).rgb)*keep; total+=keep;
         }
         c=sum/total;
       }
+    }
+    if(focus>0.){
+      // Bright points open into discs. What is sharp does not leak into them.
+      float own=circle(here);
+      vec3 sum=c; float total=1.;
+      for(int i=0;i<26;i++){
+        float r=sqrt((float(i)+.5)/26.), a=(float(i)+grain)*2.3999632;
+        vec2 p=st+vec2(cos(a)/aspect,sin(a))*r*.0135;
+        float away=far(p), size=away<here?circle(away):min(circle(away),own);
+        float w=smoothstep(0.,.0022,size-r*.0135+.0011);
+        vec3 s=clean(texture2D(scene,p).rgb);
+        w*=1.+min(3.,max(s.r,max(s.g,s.b)));
+        sum+=min(s,vec3(9.))*w; total+=w;
+      }
+      c=mix(c,sum/total,smoothstep(.0006,.0022,max(own,total>8.?.0022:0.)));
     }
     if(airy>0.){
       vec4 sum=vec4(0.); float total=0.;
@@ -322,6 +348,7 @@ export function film(renderer: T.WebGLRenderer, light: GroundLight) {
     frame,
     night: 0,
     aspect: 1,
+    focus: 0,
   });
   const stage = new T.Scene();
   const eye = new T.OrthographicCamera(-1, 1, 1, -1, 0, 1);
@@ -438,6 +465,7 @@ export function film(renderer: T.WebGLRenderer, light: GroundLight) {
         u.airy.value = detail ? 1 : 0;
         u.night.value = shot.storm.y;
         u.aspect.value = w / h;
+        u.focus.value = shot.focus;
         past.copy(now);
         lastAt.copy(nowAt);
         run(print, output);

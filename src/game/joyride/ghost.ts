@@ -26,7 +26,9 @@ export function ghostRecorder(mode: Mode) {
     /** Call once per simulation step. Samples on the race clock, not the display's. */
     record(state: JoyrideState) {
       if (state.elapsed + 1e-9 < data.length / FIELDS / RATE) return;
-      const { s, x, y, yaw, pitch } = state.car;
+      const { x, y, yaw, pitch } = state.car;
+      // A crash can roll back a little. The line to race only goes forward.
+      const s = Math.max(state.car.s, (data.at(-FIELDS) ?? 0) / SCALE[0]);
       [s, x, y, yaw, pitch].forEach((v, i) => data.push(Math.round(v * SCALE[i])));
     },
     finish(state: JoyrideState): Ghost {

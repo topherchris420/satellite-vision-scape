@@ -9,7 +9,7 @@ const f = (v: number) => v.toFixed(3);
  * The street in the car's paint. A sky alone leaves enamel looking like
  * plastic: what tells the eye it is polished is the lights sliding over it.
  *
- * The lamps, the neon fins and the ribs of the tunnels repeat at fixed steps
+ * The lamps, the work lights and the ribs of the steel frames repeat at fixed steps
  * along the road, so a reflected ray can be carried to where each stands and
  * asked what is there. That costs a few sums a pixel. It needs no second look
  * at the world, and it moves as smoothly as the car does.
@@ -18,8 +18,8 @@ const STREET_GLSL = /* glsl */ `
 uniform vec4 street;
 uniform vec3 streetAt;
 uniform vec2 streetGate;
-uniform vec3 streetHaze, streetStorm;
-const vec3 JR_CYAN=vec3(.02,.60,1.), JR_CORAL=vec3(1.,.035,.09), JR_AMBER=vec3(1.,.40,.10);
+uniform vec3 streetHaze, streetStorm, streetNeon;
+const vec3 JR_COOL=vec3(.58,.80,1.), JR_WORK=vec3(1.,.80,.52), JR_AMBER=vec3(1.,.42,.12);
 // World to street: across to the right, up, and along.
 vec3 jrTurn(vec3 v){return vec3(v.x*street.w+v.z*street.z,v.y,v.x*street.z-v.z*street.w);}
 vec3 jrPlace(){
@@ -47,21 +47,21 @@ vec3 jrMirror(vec3 p, vec3 r, float rough, vec3 was){
   // The crash rail and the wet road close off the bottom of the sky.
   c=mix(c,streetHaze*.20,1.-smoothstep(${f(rail.y)}-edgePx,${f(rail.y)}+edgePx,edge));
   c=mix(c,streetHaze*.055+vec3(.006,.008,.014),1.-smoothstep(-edgePx,edgePx,edge));
-  vec3 sideTint=side>0.?JR_CORAL:JR_CYAN;
+  vec3 tubeTint=side>0.?JR_WORK:JR_COOL;
   float above=smoothstep(.02,.06,r.y);
   vec2 d=vec2(abs(roof.x)-${f(lamp.x)},jrStep(roof.y,${f(lamp.gap)}));
   float lit=jrBar(d,vec2(${f(lamp.wide / 2)},${f(lamp.long / 2)}),roofPx)*15.+.55/(1.+dot(d,d)*1.4);
-  c+=(roof.x>0.?JR_CYAN:JR_AMBER)*lit*above*exp(-up*up*.0005);
+  c+=(roof.x>0.?JR_COOL:JR_AMBER)*lit*above*exp(-up*up*.0005);
   d=vec2(wall.x-${f(fin.y)},jrStep(wall.y-${f(fin.first)},${f(fin.gap)}));
   lit=jrBar(d,vec2(${f(fin.tall / 2)},${f(fin.long / 2)}),wallPx)*7.+.30/(1.+dot(d,d)*.9);
-  c+=sideTint*lit*step(0.,wall.x)*exp(-out_*out_*.0006);
+  c+=JR_WORK*lit*step(0.,wall.x)*exp(-out_*out_*.0006);
   // Ribs stand only where there is a tunnel.
   vec2 here=smoothstep(vec2(streetGate.x-1.),vec2(streetGate.x),vec2(roof.y,tube.y))
     *(1.-smoothstep(vec2(streetGate.y),vec2(streetGate.y+1.),vec2(roof.y,tube.y)));
   d=vec2(tube.x-${f(rib.y)},jrStep(tube.y-streetGate.x,${f(rib.gap)}));
-  c+=sideTint*jrBar(d,vec2(${f(rib.tall / 2)},${f(rib.long / 2)}),tubePx)*6.*here.y;
+  c+=tubeTint*jrBar(d,vec2(${f(rib.tall / 2)},${f(rib.long / 2)}),tubePx)*6.*here.y;
   d=vec2(roof.x,jrStep(roof.y-streetGate.x,${f(rib.gap)}));
-  vec3 turn=mod(roof.y-streetGate.x+${f(rib.gap / 2)},${f(rib.gap * 2)})<${f(rib.gap)}?JR_CORAL:JR_CYAN;
+  vec3 turn=mod(roof.y-streetGate.x+${f(rib.gap / 2)},${f(rib.gap * 2)})<${f(rib.gap)}?JR_WORK:JR_COOL;
   c+=turn*jrBar(d,vec2(${f(rib.wide / 2)},.17),roofPx)*6.*here.x*above;
   return c;
 }
@@ -74,13 +74,15 @@ vec3 jrCast(vec3 p, vec3 n){
     float side=i==0?-1.:1.;
     vec3 to=vec3(side*${f(lamp.x)}-p.x,${f(lamp.y)}-p.y,ds);
     float q=dot(to,to);
-    sum+=(side>0.?JR_CYAN:JR_AMBER)*max(0.,dot(n,to)*inversesqrt(q)+.12)*w*w*92./q;
+    sum+=(side>0.?JR_COOL:JR_AMBER)*max(0.,dot(n,to)*inversesqrt(q)+.12)*w*w*92./q;
     to=vec3(side*${f(fin.x)}-p.x,${f(fin.y)}-p.y,df); q=dot(to,to);
-    sum+=(side>0.?JR_CORAL:JR_CYAN)*max(0.,dot(n,to)*inversesqrt(q)+.12)*v*v*44./q;
+    sum+=JR_WORK*max(0.,dot(n,to)*inversesqrt(q)+.12)*v*v*44./q;
   }
+  // Its own neon comes up at it off the road.
+  sum+=streetNeon*max(0.,.62-n.y)*exp(-p.y*3.4)*1.5;
   float within=smoothstep(streetGate.x-5.,streetGate.x+1.,p.z)*(1.-smoothstep(streetGate.y-1.,streetGate.y+5.,p.z));
   float pass=.62+.38*cos((p.z-streetGate.x)*${f((Math.PI * 2) / rib.gap)});
-  sum+=within*pass*(JR_CORAL*max(0.,n.x+.1)+JR_CYAN*max(0.,.1-n.x)+(JR_CORAL+JR_CYAN)*.22*max(0.,n.y))*1.5;
+  sum+=within*pass*(JR_WORK*max(0.,n.x+.1)+JR_COOL*max(0.,.1-n.x)+(JR_WORK+JR_COOL)*.22*max(0.,n.y))*1.5;
   return sum;
 }
 `;
@@ -106,7 +108,8 @@ const SHADE_GLSL = /* glsl */ `#include <lights_fragment_maps>
   #else
     radiance=mix(radiance,jrMirror(jrAt,jrOut,jrRough,radiance),jrKeen);
   #endif
-  reflectedLight.directDiffuse+=diffuseColor.rgb*(1.-metalnessFactor)*RECIPROCAL_PI*jrOpen
+  // Ground metal under lacquer scatters lamplight much as pigment does. Polished metal does not.
+  reflectedLight.directDiffuse+=diffuseColor.rgb*(1.-metalnessFactor*(1.-.72*smoothstep(.2,.34,roughnessFactor)))*RECIPROCAL_PI*jrOpen
     *jrCast(jrAt,jrTurn(transformDirectionByInverseViewMatrix(geometryNormal,viewMatrix)))*(.4+.6*streetStorm.y);
 }
 #endif`;
@@ -114,11 +117,15 @@ const SHADE_GLSL = /* glsl */ `#include <lights_fragment_maps>
 /** The tunnel ahead of the car, or the one it is in. */
 export const nextGate = (s: number) => GATES.find(([, end]) => end > s - 12) ?? GATES.at(-1)!;
 
-/** Teaches a car's own materials about the street. Returns what to call when the car has moved. */
+/**
+ * Teaches a car's own materials about the street. Returns what to call when the
+ * car has moved. Its `teach` shows other cars' paint the same street.
+ */
 export function gloss(
   car: T.Object3D,
   air: { haze: T.Color; storm: T.Vector3 },
-): (r: Rider) => void {
+  neon = new T.Color(0),
+) {
   const uniforms = {
     /** Where the car is, then the sine and cosine of the road's heading there. */
     street: new T.Uniform(new T.Vector4(0, 0, 0, 1)),
@@ -127,19 +134,16 @@ export function gloss(
     streetGate: new T.Uniform(new T.Vector2(-99, -98)),
     streetHaze: new T.Uniform(air.haze),
     streetStorm: new T.Uniform(air.storm),
+    streetNeon: new T.Uniform(neon),
   };
-  const own = new Set<T.Material>();
-  car.traverse((o) => {
-    if (!(o instanceof T.Mesh)) return;
-    for (const m of Array.isArray(o.material) ? o.material : [])
-      if (m instanceof T.MeshStandardMaterial) own.add(m);
-  });
-  for (const material of own) {
+  /** `own` is the car that wears the neon. */
+  function teach(material: T.MeshStandardMaterial, own = false) {
     const before = material.onBeforeCompile;
     const key = material.customProgramCacheKey.bind(material);
     material.onBeforeCompile = (shader, gl) => {
       before.call(material, shader, gl);
       Object.assign(shader.uniforms, uniforms);
+      if (!own) shader.uniforms.streetNeon = new T.Uniform(new T.Color(0));
       shader.fragmentShader = shader.fragmentShader
         // After the car's own declarations, which it reads.
         .replace("void main() {", `${STREET_GLSL}\nvoid main() {`)
@@ -148,12 +152,20 @@ export function gloss(
     material.customProgramCacheKey = () => key() + "|street";
     material.needsUpdate = true;
   }
+  const found = new Set<T.MeshStandardMaterial>();
+  car.traverse((o) => {
+    if (!(o instanceof T.Mesh)) return;
+    for (const m of Array.isArray(o.material) ? o.material : [])
+      if (m instanceof T.MeshStandardMaterial) found.add(m);
+  });
+  for (const material of found) teach(material, true);
   const at = new T.Vector3();
-  return (r) => {
+  const move = (r: Rider) => {
     path(r.s, r.x, 0, at);
     const a = heading(r.s);
     uniforms.street.value.set(at.x, at.z, Math.sin(a), Math.cos(a));
     uniforms.streetAt.value.set(r.x, r.s, 0);
     uniforms.streetGate.value.fromArray(nextGate(r.s));
   };
+  return Object.assign(move, { teach });
 }

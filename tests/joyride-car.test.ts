@@ -180,7 +180,7 @@ describe("the street in the paint", () => {
     for (const p of placed) {
       if (near(p.y, lamp.y)) expect(p.s % lamp.gap).toBe(0);
       if (near(p.y, rib.y) && near(Math.abs(p.x), rib.x)) expect((p.s - start) % rib.gap).toBe(0);
-      if (near(p.y, fin.y) && near(Math.abs(p.x), fin.x + 0.87))
+      if (near(p.y, fin.y) && near(Math.abs(p.x), fin.x + 0.12))
         expect((p.s - fin.first) % fin.gap).toBe(0);
     }
     const tile = noiseTile(),
@@ -238,16 +238,16 @@ test("the nitro flames hold still for anyone who asked for less motion", () => {
   const flame = () => {
     const tips: T.Mesh[] = [];
     body.traverse((o) => {
-      if (o instanceof T.Mesh && o.material instanceof T.ShaderMaterial) tips.push(o);
+      if (o instanceof T.Mesh && o.visible && o.material instanceof T.ShaderMaterial) tips.push(o);
     });
     return tips.map((t) => [t.scale.z, (t.material as T.ShaderMaterial).uniforms.clock.value]);
   };
-  burn(true, 1.23, true);
+  burn.update(true, 1.23, true);
   const still = flame();
   expect(still).toHaveLength(2);
-  burn(true, 4.56, true);
+  burn.update(true, 4.56, true);
   expect(flame()).toEqual(still);
-  burn(true, 4.56, false);
+  burn.update(true, 4.56, false);
   expect(flame()).not.toEqual(still);
   art.dispose();
 });

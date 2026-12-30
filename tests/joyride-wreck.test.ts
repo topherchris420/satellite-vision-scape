@@ -1,0 +1,104 @@
+import { describe, expect, test } from "bun:test";
+import { Vector3 } from "three";
+import { CONTAINERS, HALF_WIDTH, rightEdge } from "../src/game/joyride/course";
+import { STOCK } from "../src/game/joyride/garage";
+import type { JoyrideState, Rider, WreckKind } from "../src/game/joyride/model";
+import { newRun, STEP } from "../src/game/joyride/simulation";
+import { launch, roll, type Throw } from "../src/game/joyride/wreck";
+
+const FLIP: Throw = { along: 45, across: 6, up: 6, pitch: -3, yaw: 3, roll: 7 };
+const at = (s: number, x: number): Rider => ({
+  s, x, y: 0, speed: 0, yaw: 0, pitch: 0, roll: 0, steer: 0, active: true,
+}); // prettier-ignore
+
+/** Throw one car and let it come to rest. */
+function throwOne(kind: WreckKind, s: number, x: number, t = FLIP) {
+  const state = newRun("arcade", false, STOCK);
+  state.car.s = s;
+  const w = launch(state, kind, at(s, x), t);
+  let time = 0;
+  for (; time < 14 && !w.body.rest; time += STEP) {
+    state.elapsed += STEP;
+    roll(state, STEP);
+  }
+  return { state, w, time };
+}
+const settle = (state: JoyrideState, seconds: number) => {
+  for (let i = 0; i < seconds / STEP; i++) {
+    state.elapsed += STEP;
+    roll(state, STEP);
+  }
+};
+
+describe("wrecks", () => {
+  test("every kind of car flies, rolls over, and comes to rest on the road", () => {
+    for (const kind of ["mustang", "cruiser", "sedan", "van", "truck"] as const) {
+      const { state, w, time } = throwOne(kind, 540, 0);
+      expect(w.body.rest).toBe(true);
+      expect(time).toBeLessThan(12);
+      expect(w.body.s).toBeGreaterThan(560);
+      // Lying on one of its faces, neither floating nor sunk.
+      expect(Math.abs(w.body.p.y - w.reach.y)).toBeLessThan(0.16);
+      expect(state.takedown!.bangs.length).toBeGreaterThan(2);
+      // The same throw is the same crash.
+      expect(throwOne(kind, 540, 0).w.body.p.toArray()).toEqual(w.body.p.toArray());
+    }
+  });
+
+  test("a hard throw turns a car right over in the air", () => {
+    const up = new Vector3();
+    let lowest = 1,
+      high = 0;
+    const state = newRun("arcade", false, STOCK);
+    const w = launch(state, "cruiser", at(540, 0), FLIP);
+    for (let i = 0; i < 360; i++) {
+      state.elapsed += STEP;
+      roll(state, STEP);
+      lowest = Math.min(lowest, up.set(0, 1, 0).applyQuaternion(w.body.turn).y);
+      high = Math.max(high, w.body.p.y);
+    }
+    // It spins about a tilted axis, so the roof comes down at an angle.
+    expect(lowest).toBeLessThan(-0.6);
+    expect(high).toBeGreaterThan(2);
+  });
+
+  test("the rails hold them, on straights and through every bend", () => {
+    for (let s = 60; s < 2380; s += 97)
+      for (const side of [-1, 1]) {
+        const { w } = throwOne("cruiser", s, side * 5, { ...FLIP, across: side * 14 });
+        expect(w.x).toBeGreaterThan(-HALF_WIDTH - 0.6);
+        expect(w.x).toBeLessThan(rightEdge(w.body.s) + 0.6);
+        expect(Math.abs(w.body.p.y)).toBeLessThan(4);
+      }
+  });
+
+  test("they do not slide through a container", () => {
+    const box = CONTAINERS[0];
+    const { w } = throwOne("cruiser", box.s - 14, box.x, { ...FLIP, across: 0, up: 1 });
+    const clear =
+      Math.abs(w.body.s - box.s) >= box.length + w.reach.s - 0.1 ||
+      Math.abs(w.x - box.x) >= box.width + w.reach.x - 0.1;
+    expect(clear).toBe(true);
+  });
+
+  test("a blow never adds energy that was not there", () => {
+    const state = newRun("arcade", false, STOCK);
+    const w = launch(state, "cruiser", at(540, 0), FLIP);
+    const energy = () => w.body.v.lengthSq() / 2 + 9.81 * w.body.p.y;
+    let before = energy();
+    for (let i = 0; i < 600; i++) {
+      state.elapsed += STEP;
+      roll(state, STEP);
+      // Spin can turn back into speed at a bounce. It can never be a kick.
+      expect(energy()).toBeLessThan(before + 45);
+      before = energy();
+    }
+  });
+
+  test("they are dropped once you have left them well behind", () => {
+    const { state } = throwOne("sedan", 540, 0);
+    state.car.s += 400;
+    settle(state, 0.1);
+    expect(state.takedown!.wrecks).toHaveLength(0);
+  });
+});

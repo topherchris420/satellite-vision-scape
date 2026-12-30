@@ -16,25 +16,44 @@ import {
   YARD,
 } from "./course";
 import { airstrike, newHelicopter } from "./airstrike";
+import { combat } from "./combat";
 import { crash, hit } from "./contacts";
+import type { Build } from "./garage";
 import type { JoyrideInput, JoyrideState, Rider } from "./model";
+import { crashOut, tumbleOn } from "./pileup";
 import { conditions } from "./presentation";
 import { pursuer, pursuit } from "./pursuit";
 import { RULES, type Mode } from "./rules";
 import { restingRide, suspend } from "./ride";
+import { burst, newTakedown } from "./takedown";
 
 export const STEP = 1 / 120;
 export const LIMIT = RULES.arcade.limit;
 const BODY = 0.92;
+/** Sideways speed into a rail that takes the car off its wheels, m/s. */
+const STEEP = 9.6;
 const GRAVITY = 9.81;
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(v, hi));
 const approach = (v: number, to: number, max: number) => v + clamp(to - v, -max, max);
+
+/** The classic car. Its records depend on these numbers. */
+const CLASSIC = {
+  throttle: 10.6,
+  nitro: 24,
+  top: 61,
+  burn: 31,
+  charge: 20,
+  bend: 1.74,
+  grip: 1,
+  loose: 1,
+};
 
 function rider(s: number, x: number, speed: number): Rider {
   return { s, x, speed, y: 0, roll: 0, yaw: 0, pitch: 0, steer: 0, active: true };
 }
 
-export function newRun(mode: Mode = "arcade", helicopter = false): JoyrideState {
+/** With a build the run is a Takedown. Without one it is the classic chase. */
+export function newRun(mode: Mode = "arcade", helicopter = false, build?: Build): JoyrideState {
   const police = [-6, -13, -25, -33].map((s, i) => ({
     ...pursuer(rider(s, (i % 2 ? 1 : -1) * 3.2, 14)),
     active: i < 2,
@@ -54,6 +73,7 @@ export function newRun(mode: Mode = "arcade", helicopter = false): JoyrideState 
   ];
   return {
     mode,
+    takedown: build ? newTakedown(build) : null,
     heli: helicopter ? newHelicopter() : null,
     missiles: [],
     blasts: [],
@@ -66,7 +86,7 @@ export function newRun(mode: Mode = "arcade", helicopter = false): JoyrideState 
     lastStruck: -1,
     roughRoad: 0,
     lastRough: -1,
-    limit: RULES[mode].limit,
+    limit: build ? RULES[mode].takedown : RULES[mode].limit,
     car: rider(0, 0, 10),
     police,
     roadblocks,
@@ -153,8 +173,14 @@ function walls(state: JoyrideState, previousS: number, previousX: number) {
     state.lateral = 0;
     return;
   }
+  const game = state.takedown;
+  if (game && closing > STEEP && c.speed > 24 && state.elapsed > game.shield) {
+    crashOut(state, "wall", { across: -side * closing * 0.45, roll: side * 6 }, side, 0.7);
+    return;
+  }
   if (closing > 2.6 && (state.lastCrash < 0 || state.elapsed - state.lastCrash > 0.48)) {
-    const severity = clamp(0.07 + closing * 0.034, 0, 0.46);
+    // In Takedown a rail costs less, because the police will put you into a lot of them.
+    const severity = clamp(0.07 + closing * 0.034, 0, 0.46) * (game ? 0.5 : 1);
     crash(state, "wall", severity, clamp(closing / 13, 0.15, 1), side, 0.7);
     state.lateral = drift - side * clamp(closing * 0.3, 1.2, 3.2);
     state.shaken = Math.max(state.shaken, 0.3);
@@ -162,8 +188,8 @@ function walls(state: JoyrideState, previousS: number, previousX: number) {
     state.scraping = c.speed > 6;
     state.lateral = drift;
     // Rubbing along a rail drags you down to a crawl, but never pins you there.
-    c.speed = Math.max(0, c.speed - STEP * (3 + c.speed * 0.36));
-    state.damage = Math.min(1, state.damage + STEP * 0.05);
+    c.speed = Math.max(0, c.speed - STEP * (3 + c.speed * 0.36) * (game ? 0.6 : 1));
+    state.damage = Math.min(1, state.damage + STEP * 0.05 * (game?.tune.armour ?? 1));
   }
 }
 
@@ -172,6 +198,7 @@ function drive(state: JoyrideState, input: JoyrideInput) {
     dt = STEP,
     rules = RULES[state.mode];
   const airborne = state.airtime > 0;
+  const tune = state.takedown?.tune ?? CLASSIC;
   const throttle = clamp(Number(input.throttle), 0, 1);
   const pedal = clamp(Number(input.brake), 0, 1);
   const turn = clamp(input.steer, -1, 1);
@@ -210,7 +237,7 @@ function drive(state: JoyrideState, input: JoyrideInput) {
         state.turnLoad,
         Math.sign(steer),
         // Lifting or braking into a bend lightens the tail and brings the slide sooner.
-        dt * (4.4 + (c.speed - 29) * 0.06) * (1 + 0.35 * Math.max(0, state.transfer)),
+        dt * (4.4 + (c.speed - 29) * 0.06) * (1 + 0.35 * Math.max(0, state.transfer)) * tune.loose,
       )
     : approach(state.turnLoad, 0, dt * 9);
   const slide = load && Math.abs(state.turnLoad) >= 0.9;
@@ -229,7 +256,9 @@ function drive(state: JoyrideState, input: JoyrideInput) {
   if (!airborne) {
     // Quadratic drag gives a sustainable top speed around 152 km/h without boost.
     const engine =
-      (pedal ? 0 : nitro ? 24 : throttle * 10.6) * (1 - 0.06 * state.damage) * state.load;
+      (pedal ? 0 : nitro ? tune.nitro : throttle * tune.throttle) *
+      (1 - 0.06 * state.damage) *
+      state.load;
     const brakes = pedal * (18 + 1.5 * (surface - 1)) * (1 - 0.42 * state.lock) * state.load;
     const braking = pedal ? brakes : input.handbrake ? (locked ? 6.3 : 10) : 0;
     // Past the angle the tyres can hold, a slide only scrubs speed away.
@@ -249,16 +278,16 @@ function drive(state: JoyrideState, input: JoyrideInput) {
       engine - drag - braking,
       dt * (pedal ? 175 : nitro ? 140 : 86),
     );
-    c.speed = clamp(c.speed + dt * state.acceleration, 0, 61);
+    c.speed = clamp(c.speed + dt * state.acceleration, 0, tune.top);
     if (c.speed === 0) state.acceleration = 0;
     if (state.ramp < 0)
       c.pitch = approach(c.pitch, clamp(state.acceleration * 0.0015, -0.03, 0.022), dt * 0.22);
 
     const lateralSpeed = Math.min(12, c.speed * 0.52);
-    const bendForce = 1.74 * curvature(c.s) * c.speed ** 2;
+    const bendForce = tune.bend * curvature(c.s) * c.speed ** 2;
     // Front bite rises as the nose loads up, and goes away with the wheels locked.
     const bite = (1 + 0.1 * state.transfer) * (1 - 0.72 * state.lock);
-    const grip = (locked ? 3.8 : slide ? 4.4 : 7.5) * upset;
+    const grip = (locked ? 3.8 : slide ? 4.4 : 7.5) * upset * tune.grip;
     const sideForce = (steer * bite * lateralSpeed - state.lateral) * grip - bendForce;
     state.lateral = clamp(
       state.lateral + clamp(sideForce, -48, 48) * dt,
@@ -285,7 +314,8 @@ function drive(state: JoyrideState, input: JoyrideInput) {
     state.driftAngle *= Math.exp(-2.45 * dt);
   }
   state.nitro = clamp(
-    state.nitro + dt * (nitro ? -31 : drift ? 20 : !input.boost && c.speed > 10 ? 1.85 : 0),
+    state.nitro +
+      dt * (nitro ? -tune.burn : drift ? tune.charge : !input.boost && c.speed > 10 ? 1.85 : 0),
     0,
     100,
   );
@@ -377,6 +407,26 @@ function jump(state: JoyrideState, previousS: number) {
   }
 }
 
+/** Takedown: nitrous carries you through a roadblock. Without it the roadblock wins. */
+function breach(state: JoyrideState, unit: number) {
+  const { car: c } = state;
+  const game = state.takedown!;
+  const side = unit % 2 ? 0.5 : -0.5;
+  const through = state.boosting || state.elapsed < game.shield;
+  burst(state, Math.floor(unit / 2), c.speed, true);
+  state.cleared = false;
+  if (!through) {
+    crashOut(state, "blockade", { along: c.speed * 0.62, up: 6.5, pitch: 3.6 }, side, 1);
+    return;
+  }
+  game.breaches++;
+  game.lastBreach = state.elapsed;
+  c.speed *= 0.93;
+  state.score += 1500;
+  state.shaken = Math.max(state.shaken, 0.2);
+  hit(state, "slam", 1, side, 1);
+}
+
 function obstacles(state: JoyrideState, previousS: number) {
   const c = state.car;
   for (const panel of state.panels) {
@@ -403,6 +453,11 @@ function obstacles(state: JoyrideState, previousS: number) {
     // Each box leaves one way round, away from the fence it is parked against.
     const side = box.x > 13 ? -1 : 1;
     if (previousS <= face || state.lateral * side < -1) {
+      if (state.takedown && previousS <= face && c.speed > 18) {
+        c.s = Math.max(previousS, face);
+        crashOut(state, "container", { along: c.speed * 0.25, pitch: 3 }, -side, 1);
+        if (state.takedown.crash) return;
+      }
       if (state.elapsed - Math.max(0, state.lastCrash) > 0.48)
         crash(state, "container", 0.42, 0.85, -side, previousS <= face ? 1 : 0);
     }
@@ -419,6 +474,10 @@ function obstacles(state: JoyrideState, previousS: number) {
   for (const [i, unit] of state.roadblocks.entries()) {
     if (Math.abs(unit.s - c.s) > REACH || Math.abs(unit.x - c.x) > 2.43 + BODY) continue;
     if (!unit.active || c.y > CLEARANCE) continue;
+    if (state.takedown) {
+      breach(state, i);
+      break;
+    }
     unit.active = false;
     state.cleared = false;
     // Both cruisers give way to one blow.
@@ -467,19 +526,27 @@ function thump(state: JoyrideState, force: number, x: number, z: number) {
 export function step(state: JoyrideState, input: JoyrideInput) {
   if (state.status !== "running") return;
   const prev = state.car.s;
+  const { takedown: game, heat } = state;
   state.elapsed += STEP;
-  drive(state, input);
-  jump(state, prev);
+  // Off your wheels there is nothing to drive. The wreck goes where it goes.
+  if (game?.crash) tumbleOn(state, input, STEP);
+  else {
+    drive(state, input);
+    if (!game?.crash) jump(state, prev);
+  }
   airstrike(state, STEP);
   if (state.status !== "running") return;
-  if (state.heli) suspend(state, STEP, thump);
-  obstacles(state, prev);
-  yard(state, prev);
+  if (!game?.crash) {
+    if (state.heli) suspend(state, STEP, thump);
+    obstacles(state, prev);
+    yard(state, prev);
+  }
   // Every sector has a fresh patrol, even if the player lost the last one.
   if (sectorAt(prev) < sectorAt(state.car.s)) {
     state.heat = Math.max(state.car.s >= SECTORS[2].from ? 3.35 : 2.35, state.heat + 0.9);
   }
-  pursuit(state, STEP, hit);
+  if (game) combat(state, prev, heat, STEP);
+  else pursuit(state, STEP, hit);
   if (state.status !== "running") return;
   if (state.car.s >= LENGTH) {
     state.car.s = LENGTH;

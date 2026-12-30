@@ -71,6 +71,9 @@
     600 13px/1 system-ui,
     sans-serif;
 }
+.joy button svg {
+  flex: none;
+}
 .joy button:disabled {
   cursor: wait;
   opacity: 0.58;
@@ -189,6 +192,9 @@
 .joy-cta {
   margin: 26px 0 22px;
   gap: 22px;
+}
+.joy-cta button {
+  white-space: nowrap;
 }
 .joy-cta button:first-child {
   min-height: 54px;
@@ -309,6 +315,8 @@
   }
   .joy-cta {
     margin: 20px 0 16px;
+    gap: 14px;
+    flex-wrap: wrap;
   }
   .joy-cta button:first-child {
     min-height: 49px;
@@ -604,5 +612,345 @@
   }
   .joy-nav button[aria-expanded] svg {
     display: none;
+  }
+}
+
+/* The garage. The car is the picture; the panel stands beside it, cut to the slant of the start button. */
+.joy-restart b {
+  color: var(--acid);
+}
+.joy-garage,
+.garage-stage {
+  position: absolute;
+  inset: 0;
+}
+.garage-stage {
+  cursor: grab;
+  touch-action: none;
+}
+.garage-stage:active {
+  cursor: grabbing;
+}
+.garage-panel {
+  --slant: 46px;
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: min(47vw, 560px);
+  padding: max(20px, env(safe-area-inset-top)) max(28px, env(safe-area-inset-right))
+    max(18px, env(safe-area-inset-bottom)) calc(var(--slant) + 26px);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  background: #0a0e20f0;
+  clip-path: polygon(var(--slant) 0, 100% 0, 100% 100%, 0 100%);
+}
+.garage-panel header,
+.garage-panel footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+.garage-panel output {
+  font:
+    38px/1 JoyRace,
+    sans-serif;
+  color: var(--acid);
+}
+.garage-tabs {
+  display: flex;
+  justify-content: space-between;
+}
+.joy .garage-tabs button {
+  position: relative;
+  min-width: 0;
+  min-height: 40px;
+  padding: 0;
+  border: 0;
+  background: none;
+  border-radius: 0;
+  font:
+    24px/1 JoyRace,
+    sans-serif;
+  text-transform: uppercase;
+  color: #cfcbdc;
+}
+.joy .garage-tabs button[aria-selected="true"] {
+  color: white;
+}
+.garage-tabs button[aria-selected="true"]:after {
+  content: "";
+  position: absolute;
+  inset: auto -3px 1px;
+  height: 5px;
+  background: var(--pink);
+  clip-path: polygon(0 55%, 54% 0, 100% 30%, 98% 65%, 50% 62%, 2% 100%);
+}
+.garage-list {
+  flex: 1;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-color: #fff5 transparent;
+  scrollbar-width: thin;
+  /* Room for the focus ring and the skewed chips. */
+  margin: 0 -10px;
+  padding: 4px 10px 12px;
+}
+.garage-list fieldset {
+  border: 0;
+  margin: 0 0 24px;
+  padding: 0;
+  min-width: 0;
+}
+.garage-list legend {
+  font-size: 15px;
+  font-weight: 650;
+  margin-bottom: 10px;
+}
+.garage-chips {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(48px, 1fr));
+  gap: 9px;
+}
+.joy .garage-chips button {
+  min-width: 0;
+  height: 42px;
+  padding: 3px;
+  border-width: 2px;
+  border-color: transparent;
+  border-radius: 2px;
+  background: none;
+  transform: skew(-9deg);
+}
+.garage-chips i {
+  width: 100%;
+  height: 100%;
+  box-shadow: inset 0 0 0 1px #ffffff38;
+}
+.garage-chips i[data-none="true"] {
+  background: linear-gradient(to top right, transparent 47%, var(--pink) 48% 52%, transparent 53%);
+}
+.garage-rows {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 7px;
+}
+.joy .garage-rows button {
+  justify-content: space-between;
+  text-align: left;
+  min-height: 44px;
+  font-size: 14px;
+  border-radius: 2px;
+  border-color: #fff2;
+  background: #ffffff0f;
+}
+.joy .garage-rows small {
+  margin: 0;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.joy .garage-list button[aria-pressed="true"] {
+  color: white;
+  border-color: var(--acid);
+}
+.joy .garage-rows button[aria-pressed="true"] small {
+  color: var(--acid);
+}
+.joy .garage-list button[data-picked] {
+  border-color: var(--aqua);
+}
+.joy .garage-parts button {
+  width: 100%;
+  margin-bottom: 7px;
+  padding: 11px 14px;
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  gap: 4px 14px;
+  align-items: center;
+  text-align: left;
+  border-radius: 2px;
+  border-color: #fff2;
+  background: #ffffff0f;
+}
+.joy .garage-parts button:disabled {
+  cursor: default;
+  opacity: 1;
+}
+.garage-parts b {
+  font:
+    24px/1 JoyRace,
+    sans-serif;
+  text-transform: uppercase;
+}
+.garage-parts small {
+  grid-row: 2;
+  grid-column: 1 / -1;
+}
+.garage-parts em {
+  min-width: 62px;
+  text-align: right;
+  font-style: normal;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.garage-level {
+  display: flex;
+  gap: 4px;
+  transform: skew(-9deg);
+}
+.garage-level i {
+  width: 18px;
+  height: 11px;
+  background: #ffffff2b;
+}
+.garage-level i[data-on] {
+  background: var(--acid);
+}
+.garage-stock {
+  display: flex;
+  gap: 10px;
+  margin-top: 14px;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.garage-stock input {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin: 1px 0 0;
+  accent-color: var(--acid);
+}
+.garage-slider {
+  display: block;
+  margin-bottom: 16px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.garage-slider input {
+  display: block;
+  width: 100%;
+  height: 26px;
+  margin: 2px 0 0;
+  accent-color: var(--acid);
+}
+.garage-hue {
+  appearance: none;
+  background: var(--track) center / 100% 10px no-repeat;
+}
+.garage-hue::-webkit-slider-thumb {
+  appearance: none;
+  width: 12px;
+  height: 24px;
+  background: white;
+  border: 2px solid #0a0e20;
+  transform: skew(-9deg);
+}
+.garage-hue::-moz-range-thumb {
+  width: 9px;
+  height: 21px;
+  background: white;
+  border: 2px solid #0a0e20;
+  border-radius: 0;
+}
+.joy .garage-slider small {
+  display: flex;
+  justify-content: space-between;
+  margin: 0;
+}
+.garage-mix {
+  grid-column: 1 / -1;
+  margin-top: 8px;
+}
+.garage-plate input {
+  width: 212px;
+  max-width: 100%;
+  padding: 4px 12px 2px;
+  border: 3px solid #11182b;
+  border-radius: 6px;
+  outline: 2px solid #f4f1e6;
+  background: #f4f1e6;
+  color: #11182b;
+  font:
+    46px/1.05 JoyRace,
+    sans-serif;
+  letter-spacing: 0.06em;
+  text-align: center;
+  text-transform: uppercase;
+}
+.garage-list table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.garage-list th {
+  text-align: left;
+  font-weight: 500;
+  padding: 5px 0;
+}
+.garage-list td {
+  text-align: right;
+  font-weight: 650;
+}
+.garage-list td:last-child {
+  width: 58px;
+  color: var(--aqua);
+}
+.garage-panel footer {
+  min-height: 52px;
+}
+.joy .garage-panel p {
+  margin: 0;
+  max-width: none;
+}
+.garage-panel footer b {
+  font:
+    26px/1.05 JoyRace,
+    sans-serif;
+  text-transform: uppercase;
+}
+.joy .garage-buy {
+  flex: none;
+  min-height: 50px;
+  padding: 0 22px;
+  color: #0a0e20;
+  background: var(--acid);
+  border: 0;
+  border-radius: 1px;
+  transform: skew(-9deg);
+  font:
+    25px/1 JoyRace,
+    sans-serif;
+  text-transform: uppercase;
+}
+.joy .garage-buy:disabled {
+  cursor: not-allowed;
+}
+/* As tall as it is wide or taller, the car has the top and the panel the bottom. */
+@media (max-aspect-ratio: 23 / 20) {
+  .garage-panel {
+    --slant: 26px;
+    inset: auto 0 0;
+    width: auto;
+    height: 58%;
+    padding: calc(var(--slant) + 12px) max(16px, env(safe-area-inset-right))
+      max(12px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+    gap: 8px;
+    clip-path: polygon(0 var(--slant), 100% 0, 100% 100%, 0 100%);
+  }
+}
+@media (max-width: 480px) {
+  .joy .garage-tabs button {
+    font-size: 19px;
+  }
+}
+@media (max-height: 540px) and (orientation: landscape) {
+  .garage-panel {
+    gap: 6px;
+    padding-block: 10px;
+  }
+  .garage-panel footer {
+    min-height: 44px;
   }
 }

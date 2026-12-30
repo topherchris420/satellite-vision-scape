@@ -7,6 +7,8 @@ export type Mode = "arcade" | "expert";
 export const RULES = {
   arcade: {
     limit: 72,
+    /** Seconds to get out in Takedown, where crashing is part of it. */
+    takedown: 84,
     /** Share of grip lost in full rain, in standing water, and on yard gravel. */
     rain: 0.14,
     water: 0.24,
@@ -33,6 +35,7 @@ export const RULES = {
   },
   expert: {
     limit: 64,
+    takedown: 70,
     rain: 0.24,
     water: 0.42,
     gravel: 0.24,

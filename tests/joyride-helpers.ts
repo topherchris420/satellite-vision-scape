@@ -2,6 +2,7 @@ import { curvature, PUDDLES, RAMPS, YARD } from "../src/game/joyride/course";
 import { wayOut } from "../src/game/joyride/airstrike";
 import { holeAhead } from "../src/game/joyride/craters";
 import type { JoyrideInput, JoyrideState } from "../src/game/joyride/model";
+import { STOCK, type Build } from "../src/game/joyride/garage";
 import type { Mode } from "../src/game/joyride/rules";
 import { newRun, step } from "../src/game/joyride/simulation";
 
@@ -80,6 +81,95 @@ export function driver(p: Skill) {
 export function finish(mode: Mode, skill: Skill, watch?: (r: JoyrideState) => void) {
   const run = newRun(mode);
   const drive = driver(skill);
+  const tape: JoyrideInput[] = [];
+  while (run.status === "running") {
+    const input = drive(run);
+    tape.push(input);
+    step(run, input);
+    watch?.(run);
+  }
+  return { run, tape };
+}
+
+export interface Brawler {
+  react: number;
+  /** Goes after cruisers. Without it, only drives. */
+  fight: boolean;
+  /** Seeks the wrong side of the road when nothing is coming. */
+  bold?: boolean;
+}
+export const BRAWLER: Brawler = { react: 14, fight: true };
+
+/** Plays Takedown the way a person would: miss the traffic, line up a cruiser, turn in. */
+export function brawler(p: Brawler) {
+  const queue: JoyrideInput[] = [];
+  return (r: JoyrideState): JoyrideInput => {
+    const game = r.takedown!;
+    const { s, x, speed } = r.car;
+    const delay = p.react / 120;
+    let goal = p.bold ? -3.4 : 0,
+      hard = 0.42,
+      boost = r.nitro > 45 || r.boosting;
+    const ramp = RAMPS.find((k) => k.s >= s - 4 && k.s < s + 130);
+    const block = RAMPS.find((k) => k.blockade >= s && k.blockade < s + 90);
+    if (ramp) goal = ramp.x;
+    let blocked = false;
+    // Anything solid ahead, nearest last so that it has the final word.
+    const ahead = [
+      ...game.civilians.map((c) => ({ s: c.s, x: c.x, v: c.speed, w: 1.1, l: 3 })),
+      ...game.wrecks.map((w) => ({
+        s: w.body.s,
+        x: w.x,
+        v: w.along,
+        w: w.reach.x,
+        l: w.reach.s,
+      })),
+    ]
+      .filter((o) => {
+        const gap = o.s - s;
+        return gap > -o.l && gap / Math.max(8, speed - o.v) < 1.5 && gap < 130;
+      })
+      .sort((a, b) => b.s - a.s);
+    for (const o of ahead) {
+      if (Math.abs(o.x - goal) > o.w + 1.5) continue;
+      const lane = (way: number) => o.x + way * (o.w + 1.75);
+      const way = Math.sign(x - o.x) || (o.x > 0 ? -1 : 1);
+      goal = Math.abs(lane(way)) < 6.2 ? lane(way) : lane(-way);
+      blocked = true;
+    }
+    if (p.fight && !ramp && !blocked && r.airtime === 0) {
+      const unit = r.police
+        .filter((u) => u.active && Math.abs(u.s - s) < 3.4 && Math.abs(u.x - x) < 6)
+        .sort((a, b) => Math.abs(a.x - x) - Math.abs(b.x - x))[0];
+      if (unit) {
+        goal = unit.x + Math.sign(unit.x - x) * 2;
+        hard = 1;
+      }
+    }
+    if (block && r.airtime === 0 && Math.abs(block.x * 0.32 - x) < 5) boost = r.nitro > 0;
+    const seen = x + r.lateral * (delay + 0.06);
+    const bend = curvature(s + speed * (0.12 + delay));
+    const steer =
+      (goal - seen) * hard - r.lateral * 0.04 + (bend * speed ** 2 * 0.95) / (90 * (r.grip || 1));
+    queue.push({
+      throttle: true,
+      brake: false,
+      steer: Math.max(-1, Math.min(1, steer)),
+      boost,
+      handbrake: false,
+    });
+    return queue[Math.max(0, queue.length - 1 - p.react)];
+  };
+}
+
+export function fight(
+  mode: Mode,
+  skill: Brawler,
+  { build = STOCK, helicopter = false }: { build?: Build; helicopter?: boolean } = {},
+  watch?: (r: JoyrideState) => void,
+) {
+  const run = newRun(mode, helicopter, build);
+  const drive = brawler(skill);
   const tape: JoyrideInput[] = [];
   while (run.status === "running") {
     const input = drive(run);
