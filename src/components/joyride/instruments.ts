@@ -1,6 +1,7 @@
 import { Vector3 } from "three";
 import {
   clearanceSpeed,
+  corridor,
   heading,
   LENGTH,
   path,
@@ -12,6 +13,7 @@ import {
   YARD,
 } from "@/game/joyride/course";
 import { groundZero, wayOut } from "@/game/joyride/airstrike";
+import { GRIND_GRACE, GRIND_SPEED } from "@/game/joyride/contacts";
 import { holeAhead } from "@/game/joyride/craters";
 import type { Cut } from "@/game/joyride/director";
 import { drivetrain } from "@/game/joyride/drivetrain";
@@ -254,6 +256,17 @@ export function prompt(r: JoyrideState, slow = false): Message {
   const recent = (t: number, d: number) => t >= 0 && r.elapsed - t < d;
   const { s, x, speed } = r.car;
   const game = r.takedown;
+  if (
+    game &&
+    r.scraping &&
+    game.railTime > 0.18 &&
+    speed > GRIND_SPEED &&
+    r.elapsed > game.shield
+  ) {
+    const [left, right] = corridor(s, x);
+    const leaving = word(x - left < right - x ? 1 : -1);
+    return ["STEER " + leaving, game.railTime > GRIND_GRACE ? pink : amber, "Rail damage"];
+  }
   const won = game?.log.at(-1);
   if (won && recent(won.t, game!.crash ? 0.6 : 1.25))
     return [won.rival ? "RIVAL DOWN" : chained(won.chain), won.rival ? amber : acid, earned(won)];

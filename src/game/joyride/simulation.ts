@@ -17,7 +17,7 @@ import {
 } from "./course";
 import { airstrike, newHelicopter } from "./airstrike";
 import { combat } from "./combat";
-import { breakBoards, crash, hit } from "./contacts";
+import { breakBoards, crash, GRIND_GRACE, GRIND_SPEED, grindWear, hit } from "./contacts";
 import { flight, land } from "./flight";
 import { STOCK, type Build } from "./garage";
 import type { JoyrideInput, JoyrideState, Rider } from "./model";
@@ -260,7 +260,20 @@ function walls(state: JoyrideState, previousS: number, previousX: number) {
     // at the tyre force limit, leaving a single heavy contact to crash().
     const rub = game ? clamp((game.railTime - 0.12) / 0.25, 0, 1) : 0;
     const friction = 0.52 * clamp(closing, 0, 48 * STEP) * rub;
+    const initial = c.speed;
     c.speed = Math.max(0, c.speed - STEP * (3 + c.speed * 0.36) * (game ? 0.6 : 1) - friction);
+    if (
+      game &&
+      game.railTime > GRIND_GRACE &&
+      c.speed > GRIND_SPEED &&
+      state.elapsed > game.shield
+    ) {
+      state.damage = Math.min(1, state.damage + grindWear(initial, c.speed) * game.tune.armour);
+      if (state.damage >= 1) {
+        crashOut(state, "wall", { across: -side * 6, roll: side * 6, yaw: -side * 3 }, side, 0.85);
+        return;
+      }
+    }
     state.damage = Math.min(1, state.damage + STEP * 0.05 * (game?.tune.armour ?? 1));
   }
 }

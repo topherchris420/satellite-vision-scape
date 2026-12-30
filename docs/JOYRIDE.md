@@ -51,6 +51,8 @@ Each event separates Arcade from Expert and helicopter on from off. Combat event
 
 **Heat.** Up to four cruisers can attack, or three with the gold coupé in Duel. From four stars, heavier units join the patrol. A replacement can arrive about 2.4 seconds after a wreck.
 
+**Barriers.** In a combat event, steer off the rail as soon as the warning appears. After 0.45 seconds of continuous contact above 68 km/h the energy lost to friction wears through the bodywork. A high-speed grind can wreck the car. Armour slows the damage. The recovery shield protects you from this extra wear.
+
 ## Crash physics
 
 Road handling, take-offs, impacts and recovery share the 120 Hz step. The initial ram or launch is tuned for arcade play. Once thrown, each car has its own oriented box, mass, inertia, angular velocity and contact points. The Mustang weighs 1,650 kg, the coupé 1,560 kg, a standard cruiser 2,100 kg and a truck 8,200 kg in the simulation.

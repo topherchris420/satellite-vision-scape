@@ -1,4 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import { prompt } from "../src/components/joyride/instruments";
+import { GRIND_GRACE, grindWear } from "../src/game/joyride/contacts";
+import { corridor } from "../src/game/joyride/course";
 import { STOCK } from "../src/game/joyride/garage";
 import { crashOut } from "../src/game/joyride/pileup";
 import { ramReady, RAM_COST } from "../src/game/joyride/ram";
@@ -47,6 +50,55 @@ describe("Takedown rails", () => {
       expect(r.status).not.toBe("escaped");
       expect(fight("arcade", BRAWLER, { helicopter }).run.status).toBe("escaped");
     }
+  });
+
+  test("unsteered rail riding cannot win a full stock run, even under continuous nitrous", () => {
+    for (const mode of ["arcade", "expert"] as const)
+      for (const dry of [false, true])
+        for (const boost of [false, true]) {
+          const race = newRun(mode, false, STOCK, dry);
+          const input = { ...gas, boost };
+          while (race.status === "running") step(race, input);
+          expect(race.status).not.toBe("escaped");
+        }
+  }, 30000);
+
+  test("grinding a rail dissipates energy and armour reduces the wear after a grace period", () => {
+    expect(grindWear(28, 28)).toBe(0);
+    expect(grindWear(41, 40)).toBeGreaterThan(grindWear(21, 20));
+    const rub = (armour: number, shield: number) => {
+      const { r, game } = openRoad();
+      game.tune.armour = armour;
+      game.shield = shield;
+      Object.assign(r.car, { s: 370, x: 6.5 });
+      const push = { ...gas, steer: 1 };
+      for (let i = 0; i < 36; i++) step(r, push);
+      expect(game.railTime).toBeLessThan(GRIND_GRACE);
+      expect(prompt(r)[2] === "Rail damage").toBe(shield === 0);
+      const before = r.damage;
+      for (let i = 0; i < 44; i++) step(r, push);
+      return { before, after: r.damage };
+    };
+    const stock = rub(1, 0),
+      protectedCar = rub(1, 4),
+      plated = rub(0.56, 0);
+    expect(stock.before).toEqual(protectedCar.before);
+    expect(stock.after).toBeGreaterThan(protectedCar.after + 0.1);
+    expect(plated.after).toBeLessThan(stock.after * 0.62);
+  });
+
+  test("the divider's two faces warn in opposite directions", () => {
+    const { r, game } = openRoad();
+    r.elapsed = 8;
+    r.car.s = 1450;
+    r.scraping = true;
+    game.railTime = 0.25;
+    r.car.x = corridor(r.car.s, 0)[1];
+    expect(prompt(r)[0]).toBe("STEER LEFT");
+    r.car.x = corridor(r.car.s, 14)[0];
+    expect(prompt(r)[0]).toBe("STEER RIGHT");
+    r.scraping = false;
+    expect(prompt(r)[2]).not.toBe("Rail damage");
   });
 });
 
