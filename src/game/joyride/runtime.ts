@@ -15,7 +15,7 @@ import type { Mode } from "./rules";
 import { createScene } from "./scene";
 import type { Settings } from "./settings";
 import { DUSK, showroom, type Spot } from "./showroom";
-import { newRun, step, STEP } from "./simulation";
+import { newRun, newRush, step, STEP } from "./simulation";
 import { compositor } from "./gpu/compositor";
 import { loadSky } from "./skylight";
 
@@ -374,7 +374,10 @@ export async function createRuntime(
       if (restart) {
         report.clear();
         composite?.reset();
-        state = newRun(mode, settings.helicopter, build ?? undefined);
+        state =
+          settings.event === "rush"
+            ? newRush(mode, settings.helicopter, build ?? undefined)
+            : newRun(mode, settings.helicopter, build ?? undefined);
         frames.clear();
         shots.reset();
         recorder = ghostRecorder(mode);

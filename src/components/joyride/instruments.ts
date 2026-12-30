@@ -17,7 +17,7 @@ import type { Cut } from "@/game/joyride/director";
 import { drivetrain } from "@/game/joyride/drivetrain";
 import { FACILITY } from "@/game/joyride/facility";
 import { RAM_COST, RAM_MIN, RAM_WAIT, ramReady } from "@/game/joyride/ram";
-import type { How, JoyrideState } from "@/game/joyride/model";
+import type { How, JoyrideState, TakedownEvent } from "@/game/joyride/model";
 import { strikeClock } from "@/game/joyride/presentation";
 import type { Settings } from "@/game/joyride/settings";
 import { chain, CHAIN_WINDOW, pay } from "@/game/joyride/takedown";
@@ -239,7 +239,8 @@ export const HOWS: Record<How, string> = {
 };
 const CHAINS = ["TAKEDOWN", "DOUBLE TAKEDOWN", "TRIPLE TAKEDOWN"];
 const chained = (links: number) => CHAINS[links - 1] ?? "TAKEDOWN   ×" + links;
-const earned = (how: How, links: number) => "+$" + pay(how, links);
+const earned = ({ how, chain, bonus }: TakedownEvent) =>
+  HOWS[how] + "   +$" + pay(how, chain) + (bonus ? "   +" + bonus + " s" : "");
 
 /** `slow` is whether nitrous slows time in a crash. */
 export function prompt(r: JoyrideState, slow = false): Message {
@@ -248,7 +249,7 @@ export function prompt(r: JoyrideState, slow = false): Message {
   const game = r.takedown;
   const won = game?.log.at(-1);
   if (won && recent(won.t, game!.crash ? 0.6 : 1.25))
-    return [chained(won.chain), acid, HOWS[won.how] + "   " + earned(won.how, won.chain)];
+    return [chained(won.chain), acid, earned(won)];
   if (game?.crash)
     return ["CRASHED", pink, "Steer into a cruiser" + (slow ? ". Hold nitro to slow time" : "")];
   if (r.capture > 0.05) {
@@ -304,6 +305,7 @@ export function prompt(r: JoyrideState, slow = false): Message {
         : "MOVE " + word(line);
     return [hint + "    " + Math.ceil(ramp.s - s) + " M", cyan];
   }
+  if (game?.rush && r.elapsed < 1.5) return ["DOME RUSH", acid, "Ram a cruiser to buy time"];
   if (s > YARD.start - 45 && s < YARD.nose - 6)
     return ["YARD CUT   " + Math.ceil(YARD.nose - s) + " M", amber, "Keep right for the short way"];
   if (LENGTH - s < 240) return ["FINISH   " + Math.ceil(LENGTH - s) + " M", acid];
@@ -409,8 +411,8 @@ export function instruments(
     g.fillStyle = "#05060f";
     g.fillRect(0, 0, w, bar);
     g.fillRect(0, h - bar, w, bar);
-    const { how, chain } = r.takedown!.log.at(-1)!;
-    const title = chained(chain);
+    const won = r.takedown!.log.at(-1)!;
+    const title = chained(won.chain);
     const px = Math.min(w * 0.115, h * 0.2);
     g.save();
     g.translate(w * 0.06, h - bar - px * 0.62);
@@ -420,7 +422,7 @@ export function instruments(
     g.scale(fit, fit);
     text(title, px * 0.045, px * 0.06, px, pink, "left");
     text(title, 0, 0, px, acid, "left");
-    text(HOWS[how] + "   " + earned(how, chain), px * 0.05, px * 0.42, px * 0.34, white, "left");
+    text(earned(won), px * 0.05, px * 0.42, px * 0.34, white, "left");
     g.restore();
     return;
   }
@@ -438,15 +440,19 @@ export function instruments(
     g.fillStyle = solid;
     g.fillRect(-10, -10, 184, gap !== undefined || fps !== undefined ? 132 : 110);
   }
+  const start = r.takedown?.rush ? YARD.start : 0;
+  const progress = Math.max(0, (r.car.s - start) / (LENGTH - start));
   const t = Math.ceil(Math.max(0, r.limit - r.elapsed) * 10);
   const clock =
     Math.floor(t / 600) + ":" + String(Math.floor(t / 10) % 60).padStart(2, "0") + "." + (t % 10);
-  text(clock, 0, 30, 39, t <= 120 ? pink : white, "left");
-  text(Math.round((r.car.s / LENGTH) * 100) + "%", 164, 28, 24, acid, "right");
+  const prize = r.takedown?.log.at(-1);
+  const added = prize?.bonus && r.elapsed - prize.t < 0.85;
+  text(clock, 0, 30, 39, added ? acid : t <= (r.takedown?.rush ? 65 : 120) ? pink : white, "left");
+  text(Math.round(progress * 100) + "%", 164, 28, 24, acid, "right");
   g.fillStyle = "#fff5";
   g.fillRect(0, 38, 164, 5);
   g.fillStyle = acid;
-  g.fillRect(0, 38, (164 * r.car.s) / LENGTH, 5);
+  g.fillRect(0, 38, 164 * progress, 5);
   const downs = r.takedown?.log.length;
   text(
     downs === undefined ? "JUMPS   " + r.jumps + " / 3" : "TAKEDOWNS   " + downs,

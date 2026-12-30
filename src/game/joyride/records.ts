@@ -1,19 +1,34 @@
 import { CHALLENGES, earned, FIGHTS, type ChallengeId } from "./challenges";
 import { tuned } from "./garage";
 import type { JoyrideState } from "./model";
+import type { Settings } from "./settings";
 import type { Mode } from "./rules";
 
 /**
  * Runs that cannot be compared do not share a board: with and without the
  * helicopter, with and without the fighting, and in a stock or a changed car.
  */
-type Event = "" | "takedown." | "takedown.tuned.";
-export type Board = `${Event}${Mode}${"" | ".air"}`;
-export const boardFor = (mode: Mode, air: boolean, takedown: boolean, changed: boolean): Board =>
-  `${takedown ? (changed ? "takedown.tuned." : "takedown.") : ""}${mode}${air ? ".air" : ""}`;
-export const boardOf = (run: JoyrideState): Board =>
-  boardFor(run.mode, !!run.heli, !!run.takedown, !!run.takedown && tuned(run.takedown.build));
-export const BOARDS: Board[] = (["", "takedown.", "takedown.tuned."] as const).flatMap((event) =>
+const PREFIXES = ["", "takedown.", "takedown.tuned.", "rush.", "rush.tuned."] as const;
+export type Board = `${(typeof PREFIXES)[number]}${Mode}${"" | ".air"}`;
+export function boardFor(
+  mode: Mode,
+  air: boolean,
+  event: Settings["event"],
+  changed: boolean,
+): Board {
+  const prefix = event === "pursuit" ? "" : (`${event}.${changed ? "tuned." : ""}` as const);
+  return `${prefix}${mode}${air ? ".air" : ""}`;
+}
+export function boardOf(run: JoyrideState): Board {
+  const game = run.takedown;
+  return boardFor(
+    run.mode,
+    !!run.heli,
+    !game ? "pursuit" : game.rush ? "rush" : "takedown",
+    !!game && tuned(game.build),
+  );
+}
+export const BOARDS: Board[] = PREFIXES.flatMap((event) =>
   (["", ".air"] as const).flatMap((air) =>
     (["arcade", "expert"] as const).map((mode): Board => `${event}${mode}${air}`),
   ),

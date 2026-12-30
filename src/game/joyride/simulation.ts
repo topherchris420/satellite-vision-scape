@@ -18,7 +18,7 @@ import {
 import { airstrike, newHelicopter } from "./airstrike";
 import { combat } from "./combat";
 import { crash, hit } from "./contacts";
-import type { Build } from "./garage";
+import { STOCK, type Build } from "./garage";
 import type { JoyrideInput, JoyrideState, Rider } from "./model";
 import { crashOut, tumbleOn } from "./pileup";
 import { conditions } from "./presentation";
@@ -27,6 +27,7 @@ import { ramSpeed, tapRam } from "./ram";
 import { RULES, type Mode } from "./rules";
 import { restingRide, suspend } from "./ride";
 import { burst, newTakedown } from "./takedown";
+import { wakeTraffic } from "./traffic";
 
 export const STEP = 1 / 120;
 export const LIMIT = RULES.arcade.limit;
@@ -153,6 +154,35 @@ export function newRun(mode: Mode = "arcade", helicopter = false, build?: Build)
     yard: "none",
     lastYard: -1,
   };
+}
+
+/** Start at 144 km/h as the gantries open onto the historical skyline.
+ * All positions remain on the original course, including the ghost, yards,
+ * route markers and air patrol. Only the race clock starts here. */
+export function newRush(mode: Mode = "arcade", helicopter = false, build: Build = STOCK) {
+  const run = newRun(mode, helicopter, build);
+  const game = run.takedown!;
+  game.rush = true;
+  run.limit = RULES[mode].rush;
+  run.car.s = YARD.start;
+  run.car.speed = 40;
+  run.heat = 3.65;
+  run.stars = 3;
+  if (run.heli) run.heli.s += run.car.s;
+  // Leave the yard lane open. The two flankers wind up at different times.
+  const pack = [
+    { s: 0.8, x: -3.25, rest: 0.58 },
+    { s: 3.5, x: 3.45, rest: 1.64 },
+    { s: -8, x: -1.4, rest: 1.1 },
+  ];
+  for (const [i, { s, x, rest }] of pack.entries()) {
+    Object.assign(run.police[i], { active: true, s: run.car.s + s, x, speed: run.car.speed });
+    game.units[i].rest = rest;
+  }
+  // No teleporting cars on a bumper, no virtual time step of length zero.
+  while (game.met < game.road.length && game.road[game.met].s < run.car.s + 55) game.met++;
+  wakeTraffic(run);
+  return run;
 }
 
 /** The rails give at a shallow angle and bite at a steep one. */

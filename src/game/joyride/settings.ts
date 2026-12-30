@@ -3,10 +3,10 @@ import type { Mode } from "./rules";
 export const GRAPHICS = ["auto", "light", "full"] as const;
 export const MOTION = ["full", "reduced"] as const;
 
-export const EVENTS = ["takedown", "pursuit"] as const;
+export const EVENTS = ["takedown", "rush", "pursuit"] as const;
 
 export interface Settings {
-  /** Fight the patrol, or only outrun it. */
+  /** Full chase, rolling sprint or classic escape. */
   event: (typeof EVENTS)[number];
   mode: Mode;
   /** Leave the upgrades in the garage, and race on the stock car's board. */

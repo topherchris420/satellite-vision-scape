@@ -90,6 +90,11 @@ const EVENTS: { event: Settings["event"]; name: string; text: string }[] = [
     text: "Wreck the patrol for money and nitrous. Traffic is on the road.",
   },
   {
+    event: "rush",
+    name: "Dome Rush",
+    text: "Start at 144 km/h beside the domes. Takedowns buy time.",
+  },
+  {
     event: "pursuit",
     name: "Pursuit",
     text: "The classic chase. Outrun them and jump the roadblocks.",
@@ -100,7 +105,7 @@ const buildFor = ({ event, stock }: Settings, garage: Owned) =>
   event === "pursuit" ? null : stock ? STOCK : garage.build;
 const boardIn = (settings: Settings, garage: Owned) => {
   const build = buildFor(settings, garage);
-  return boardFor(settings.mode, settings.helicopter, !!build, !!build && tuned(build));
+  return boardFor(settings.mode, settings.helicopter, settings.event, !!build && tuned(build));
 };
 interface Outcome {
   run: JoyrideState;
@@ -178,8 +183,9 @@ export function Joyride() {
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const result = outcome?.run ?? null;
   const { sound, music, mode, helicopter, event } = settings;
-  const fighting = event === "takedown";
-  const limit = RULES[mode][fighting ? "takedown" : "limit"];
+  const fighting = event !== "pursuit";
+  const clock = event === "pursuit" ? "limit" : event;
+  const limit = RULES[mode][clock];
   const graphics = settings.graphics + (settings.webgpu ? "-gpu" : "-gl");
   const best = records[boardIn(settings, garage)];
 
@@ -365,6 +371,9 @@ export function Joyride() {
             count(state.takedown.crashes, "crash", "crashes") +
             " · "
           : "") +
+        (state.takedown?.rush
+          ? "Dome Rush · " + Math.ceil(Math.max(0, state.limit - state.elapsed)) + " s left · "
+          : "") +
         view;
       if (stats.current && stats.current.value !== value) stats.current.value = value;
       if (state.status === "running") return;
@@ -546,8 +555,7 @@ export function Joyride() {
             onChange={() => change("mode", m.mode)}
           />
           <span>
-            <b>{m.name}</b> {RULES[m.mode][fighting ? "takedown" : "limit"]} s
-            <small>{m.text}</small>
+            <b>{m.name}</b> {RULES[m.mode][clock]} s<small>{m.text}</small>
           </span>
         </label>
       ))}
@@ -679,12 +687,19 @@ export function Joyride() {
               ) : (
                 <>
                   <h2>
-                    {fighting ? "Wreck the patrol" : "Three roadblocks"}. {limit} seconds.
+                    {event === "rush"
+                      ? "1.13 km to escape"
+                      : fighting
+                        ? "Wreck the patrol"
+                        : "Three roadblocks"}
+                    . {limit} seconds.
                   </h2>
                   <p>
                     {fighting
                       ? (touch ? "Tap Ram" : pad ? "Flick the right stick" : "Tap Q or E") +
-                        " to hit left or right. Counter a flashing cruiser for extra cash. Every takedown refills nitro."
+                        (event === "rush"
+                          ? " to ram. Earn 3 s for a takedown, 4 s for counters or revenge, 1 s for pile-ups. Bank up to 20 s."
+                          : " to hit left or right. Counter a flashing cruiser for extra cash. Every takedown refills nitro.")
                       : "Slide hard turns to refill nitrous, then boost over the cruisers. When one lines up beside you, brake or swerve."}
                   </p>
                 </>
@@ -720,9 +735,11 @@ export function Joyride() {
                           ? "Resume"
                           : result
                             ? "Run it back"
-                            : fighting
-                              ? "Start takedown"
-                              : "Start pursuit"}
+                            : event === "rush"
+                              ? "Start Dome Rush"
+                              : fighting
+                                ? "Start takedown"
+                                : "Start pursuit"}
                       <ChevronRight />
                     </button>
                     {!paused && (
@@ -824,7 +841,9 @@ function Summary({ outcome: { run, previous, paid } }: { outcome: Outcome }) {
         {run.status === "busted"
           ? "They boxed you in. Take the open side, or use nitrous to break through."
           : run.status === "timeout"
-            ? "Time ran out. Save a boost for the straights."
+            ? game?.rush
+              ? "Time ran out. Hit a cruiser as its warning flashes to earn four seconds."
+              : "Time ran out. Save a boost for the straights."
             : run.status === "wrecked"
               ? game
                 ? "The car has taken all it can. Armour from the garage buys more hits."
@@ -840,6 +859,7 @@ function Summary({ outcome: { run, previous, paid } }: { outcome: Outcome }) {
       {game && (
         <p>
           <b>${paid.toLocaleString("en-US")} earned</b>
+          {game.rush && <> · Dome Rush +{run.limit - RULES[run.mode].rush} s</>}
           <br />
           Best chain {game.bestChain} · Near misses {game.nearMisses} · Oncoming{" "}
           {Math.floor(game.oncoming)} m · Crashes {game.crashes}

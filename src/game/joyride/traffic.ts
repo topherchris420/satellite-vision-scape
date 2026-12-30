@@ -76,14 +76,19 @@ function clearAhead(state: JoyrideState, c: Civilian, look: number): number {
   return room;
 }
 
-export function traffic(state: JoyrideState, dt: number) {
+/** Also used to populate the road on the first frame of a rolling start. */
+export function wakeTraffic(state: JoyrideState) {
   const game = state.takedown!;
   const { car } = state;
   while (game.met < game.road.length && game.road[game.met].s < car.s + WAKE)
     game.civilians.push({ ...game.road[game.met++] });
   if (game.civilians.some((c) => c.s < car.s - 70))
     game.civilians = game.civilians.filter((c) => c.s >= car.s - 70);
+}
 
+export function traffic(state: JoyrideState, dt: number) {
+  wakeTraffic(state);
+  const game = state.takedown!;
   for (const c of game.civilians) {
     const way = c.yaw ? -1 : 1;
     const pace = Math.abs(c.speed);

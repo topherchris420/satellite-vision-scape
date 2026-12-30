@@ -207,9 +207,13 @@ export interface TakedownEvent {
   chain: number;
   points: number;
   wreck: number;
+  /** Seconds earned on this takedown, for the sprint HUD and timing. */
+  bonus?: number;
 }
 
 export interface Takedown {
+  /** The rolling-start sprint beside the radomes. */
+  rush: boolean;
   build: Build;
   tune: Tune;
   units: Unit[];

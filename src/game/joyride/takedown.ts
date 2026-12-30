@@ -1,6 +1,7 @@
 import { mulberry32 } from "@/lib/freeroam/rng";
 import { tune, type Build } from "./garage";
 import type { Civilian, How, JoyrideState, Takedown, Unit, Wreck } from "./model";
+import { RULES } from "./rules";
 import { layOut } from "./traffic";
 import { launch, type Throw } from "./wreck";
 
@@ -12,6 +13,11 @@ export const YOURS = 3.2;
 export const HEAVY_AT = 4;
 export const POINTS = 1000;
 export const PAY = 150;
+/** Reward deliberate hits. Secondary pile-ups pay less, and the close of
+ * the course is finite even if a player turns around to farm the patrol. */
+export const RUSH_BANK = 20;
+export const rushPrize = (how: How) =>
+  how === "pileup" ? 1 : how === "counter" || how === "revenge" ? 4 : 3;
 
 /** What a takedown pays. What you did yourself is worth more than what followed from it. */
 export const worth = (how: How) =>
@@ -28,6 +34,7 @@ export const freshUnit = (heavy = false): Unit => ({
 
 export function newTakedown(build: Build): Takedown {
   return {
+    rush: false,
     build: { ...build },
     tune: tune(build),
     units: Array.from({ length: 4 }, () => freshUnit()),
@@ -102,7 +109,11 @@ export function fell(
   game.chain = links;
   game.bestChain = Math.max(game.bestChain, links);
   game.cash += pay(how, links);
-  game.log.push({ t: state.elapsed, how, chain: links, points, wreck: w.id });
+  const bonus = game.rush
+    ? Math.min(rushPrize(how), Math.max(0, RULES[state.mode].rush + RUSH_BANK - state.limit))
+    : 0;
+  game.log.push({ t: state.elapsed, how, chain: links, points, wreck: w.id, bonus });
+  state.limit += bonus;
   state.score += points;
   state.nitro = 100;
   state.heat += 0.4;
