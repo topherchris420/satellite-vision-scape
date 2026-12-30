@@ -177,7 +177,7 @@ async function prepare(
       const reset = stream.collect(r, body, lite, calm, options.flashing);
       const dt = reset ? 0 : Math.max(0, Math.min(0.25, r.elapsed - last));
       last = r.elapsed;
-      const wet = conditions(options.hour ?? last, r.car.s).rain;
+      const wet = conditions(options.hour ?? last, r.car.s, r.takedown?.dry).rain;
       clip.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).toArray(uniforms);
       inverse
         .copy(camera.matrixWorld)

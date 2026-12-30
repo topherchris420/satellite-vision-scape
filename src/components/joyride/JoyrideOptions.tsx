@@ -185,6 +185,20 @@ export function JoyrideOptions({
         disabled={running}
         note="WebGPU adds depth-tested sparks, glass, spray and impact light over the WebGL 2 scene. Falls back automatically."
       />
+      {settings.event !== "pursuit" && (
+        <Choice
+          legend="Weather"
+          name="dry"
+          value={settings.dry}
+          options={[
+            [false, "Rain"],
+            [true, "Dry"],
+          ]}
+          change={change}
+          disabled={running}
+          note="A dry road gives both cars more grip. Weather conditions have separate records, medals and ghosts."
+        />
+      )}
       <Choice
         legend="Police helicopter"
         name="helicopter"

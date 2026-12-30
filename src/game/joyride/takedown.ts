@@ -32,8 +32,9 @@ export const freshUnit = (heavy = false): Unit => ({
   rest: 0,
 });
 
-export function newTakedown(build: Build): Takedown {
+export function newTakedown(build: Build, dry = false): Takedown {
   return {
+    dry,
     rush: false,
     duel: null,
     railTime: 0,

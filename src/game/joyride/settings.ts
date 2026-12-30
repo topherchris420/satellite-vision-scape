@@ -9,6 +9,8 @@ export interface Settings {
   /** Full chase, rolling sprint, head-to-head race or classic escape. */
   event: (typeof EVENTS)[number];
   mode: Mode;
+  /** Dry asphalt with clear visibility in combat events. */
+  dry: boolean;
   /** Leave the upgrades in the garage, and race on the stock car's board. */
   stock: boolean;
   /** Air One and its missiles, on their own record board. Off is the classic course. */
@@ -43,6 +45,7 @@ export function defaults(reducedMotion = false): Settings {
   return {
     event: "takedown",
     mode: "arcade",
+    dry: false,
     stock: false,
     helicopter: true,
     graphics: "auto",
@@ -67,6 +70,7 @@ export function defaults(reducedMotion = false): Settings {
 const allowed: { [K in keyof Settings]: readonly Settings[K][] } = {
   event: EVENTS,
   mode: ["arcade", "expert"],
+  dry: [true, false],
   stock: [true, false],
   helicopter: [true, false],
   graphics: GRAPHICS,

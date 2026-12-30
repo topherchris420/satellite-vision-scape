@@ -6,7 +6,7 @@
   background:
     linear-gradient(90deg, #060719f2, #0a081ddb 25%, #0b081f77 39%, transparent 59%),
     linear-gradient(0deg, #08081df5, #09082399 10%, transparent 28%, transparent 80%, #09071c5c),
-    url("/assets/joyride/rush.webp") 68% 54% / cover;
+    var(--event-picture) 68% 54% / cover;
 }
 .joy-start .joy-content {
   width: min(440px, 39vw);
@@ -161,6 +161,20 @@
 .joy-air span {
   gap: 10px;
   border-radius: 6px;
+}
+.joy-rules:has(.joy-weather) .joy-select {
+  flex: 1.58;
+}
+.joy-air.joy-weather {
+  flex: 0.82;
+}
+.joy-weather span {
+  gap: 6px;
+}
+.joy-rules .joy-weather input:checked + span {
+  color: #ffdd75;
+  background: #3c250ee8;
+  border-color: #ffcf48;
 }
 .joy-air i {
   flex-shrink: 0;
@@ -335,7 +349,7 @@
     background:
       linear-gradient(180deg, #09071c85, transparent 22%, transparent 66%, #09071c) top/100%
         var(--photo) no-repeat,
-      url("/assets/joyride/rush.webp") 89% top / auto var(--photo) no-repeat,
+      var(--event-picture) 89% top / auto var(--photo) no-repeat,
       #09071c;
   }
   .joy-start .joy-content {
@@ -433,6 +447,13 @@
   }
 }
 @media (max-width: 360px) {
+  .joy-rules:has(.joy-weather) {
+    gap: 5px;
+    font-size: 11px;
+  }
+  .joy-rules:has(.joy-weather) .joy-air span {
+    gap: 3px;
+  }
   .joy-start .joy-nav {
     gap: 3px;
   }
@@ -467,7 +488,7 @@
     background:
       linear-gradient(90deg, #09071cf9, #09071ccd 39%, transparent 78%),
       linear-gradient(0deg, #09071ccf, transparent 21%),
-      url("/assets/joyride/rush.webp") 68% center/cover;
+      var(--event-picture) 68% center/cover;
   }
   .joy-start .joy-content {
     width: min(385px, 60vw);

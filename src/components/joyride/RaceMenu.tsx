@@ -1,4 +1,4 @@
-import { AlarmClock, Clock3, Flag, Siren, Zap } from "lucide-react";
+import { AlarmClock, Clock3, CloudRain, Flag, Siren, Sun, Zap } from "lucide-react";
 import { LENGTH, path, RAMPS, YARD } from "@/game/joyride/course";
 import { FACILITY } from "@/game/joyride/facility";
 import { RULES } from "@/game/joyride/rules";
@@ -17,14 +17,21 @@ const events = [
   { id: "duel", label: "Duel", icon: Flag },
   { id: "pursuit", label: "Pursuit", icon: Siren },
 ] as const;
-const driving = [
-  {
-    id: "arcade",
-    label: "Arcade",
-    note: "Anti-lock brakes, stability control and longer warnings",
-  },
-  { id: "expert", label: "Expert", note: "No assists, less grip in rain and shorter warnings" },
-] as const;
+const driving = (dry: boolean) =>
+  [
+    {
+      id: "arcade",
+      label: "Arcade",
+      note: "Anti-lock brakes, stability control and longer warnings",
+    },
+    {
+      id: "expert",
+      label: "Expert",
+      note: dry
+        ? "No assists and shorter warnings"
+        : "No assists, less grip in rain and shorter warnings",
+    },
+  ] as const;
 
 export function Events({ settings, change }: Selection) {
   return (
@@ -50,11 +57,13 @@ export function Events({ settings, change }: Selection) {
 }
 
 export function Difficulty({ settings, change }: Selection) {
+  const weather = settings.event !== "pursuit";
+  const clear = weather && settings.dry;
   return (
     <div className="joy-rules">
       <fieldset className="joy-select">
         <legend>Driving</legend>
-        {driving.map(({ id, label, note }) => (
+        {driving(clear).map(({ id, label, note }) => (
           <label key={id} title={note}>
             <input
               type="radio"
@@ -74,14 +83,37 @@ export function Difficulty({ settings, change }: Selection) {
       >
         <input
           type="checkbox"
+          aria-label="Police helicopter"
           checked={settings.helicopter}
           aria-description="Dodge missiles and avoid the craters they leave."
           onChange={(e) => change("helicopter", e.target.checked)}
         />
         <span>
-          Police helicopter <i aria-hidden />
+          {weather ? "Air One" : "Police helicopter"} <i aria-hidden />
         </span>
       </label>
+      {weather && (
+        <label
+          className="joy-air joy-weather"
+          title={
+            clear
+              ? "Dry road and clear sky. Switch to rain."
+              : "Storm and standing water. Switch to dry roads."
+          }
+        >
+          <input
+            type="checkbox"
+            aria-label="Dry weather"
+            aria-description="Clear skies and more grip. Dry races keep their own times, medals and ghosts."
+            checked={settings.dry}
+            onChange={(e) => change("dry", e.target.checked)}
+          />
+          <span>
+            {clear ? <Sun size={16} aria-hidden /> : <CloudRain size={16} aria-hidden />}
+            {clear ? "Dry" : "Rain"}
+          </span>
+        </label>
+      )}
     </div>
   );
 }

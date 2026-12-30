@@ -54,7 +54,7 @@ export function driveRival(state: JoyrideState, dt: number) {
   const expert = state.mode === "expert";
   const ramp = RAMPS.find((a) => a.s - r.s < 93 && a.s >= r.s);
   const bend = curvature(r.s + 22);
-  const water = waterAt(r.s, r.x);
+  const water = game.dry ? 0 : waterAt(r.s, r.x);
   const grip = 1 - 0.32 * water;
   if (race.airtime > 0) {
     r.roll *= Math.exp(-1.2 * dt);

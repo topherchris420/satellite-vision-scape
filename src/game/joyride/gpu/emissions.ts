@@ -163,7 +163,9 @@ export class Emissions {
         this.burst(at(Math.sign(r.car.x) * 1.1, 0.42, 0.7), impulse, STEEL, 0.39, frames * 16);
       }
       if (!game?.crash && !r.airtime && r.car.speed > 16) {
-        const wet = clamp(Math.max(r.water, (conditions(t, r.car.s).rain - 0.48) * 1.5));
+        const wet = clamp(
+          Math.max(r.water, (conditions(t, r.car.s, r.takedown?.dry).rain - 0.48) * 1.5),
+        );
         const gravel = r.roughRoad > 0.3 || r.yard === "in";
         if (gravel || wet > 0.05) {
           impulse.copy(drift).multiplyScalar(0.29);

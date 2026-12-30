@@ -320,7 +320,11 @@ export function prompt(r: JoyrideState, slow = false): Message {
   if (recent(r.lastTag, 0.65)) return ["SIDESWIPE", pink];
   const sector = sectorAt(s);
   if (sector && s - SECTORS[sector].from < 105)
-    return [SECTORS[sector].name.toUpperCase(), white, "Act " + (sector + 1) + " of 3"];
+    return [
+      game?.dry && sector === 2 ? "LAST STRETCH" : SECTORS[sector].name.toUpperCase(),
+      white,
+      "Act " + (sector + 1) + " of 3",
+    ];
   if (r.boosting) return ["NITRO", cyan];
   if (r.stars === 0) return ["LOST THE TAIL", acid];
   if (r.elapsed < 3) return [game ? "WRECK THE PATROL" : "LOSE THE TAIL", acid];

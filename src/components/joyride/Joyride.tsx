@@ -82,7 +82,13 @@ const buildFor = ({ event, stock }: Settings, garage: Owned) =>
   event === "pursuit" ? null : stock ? STOCK : garage.build;
 const boardIn = (settings: Settings, garage: Owned) => {
   const build = buildFor(settings, garage);
-  return boardFor(settings.mode, settings.helicopter, settings.event, !!build && tuned(build));
+  return boardFor(
+    settings.mode,
+    settings.helicopter,
+    settings.event,
+    !!build && tuned(build),
+    settings.dry,
+  );
 };
 interface Outcome {
   run: JoyrideState;
@@ -659,6 +665,7 @@ export function Joyride() {
       ) : (
         <section
           ref={menu}
+          data-event={event}
           className={
             "joy-menu " + (paused || result ? "joy-overlay" : startMenu ? "joy-start" : "")
           }

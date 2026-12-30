@@ -55,7 +55,12 @@ function rider(s: number, x: number, speed: number): Rider {
 }
 
 /** With a build the run is a Takedown. Without one it is the classic chase. */
-export function newRun(mode: Mode = "arcade", helicopter = false, build?: Build): JoyrideState {
+export function newRun(
+  mode: Mode = "arcade",
+  helicopter = false,
+  build?: Build,
+  dry = false,
+): JoyrideState {
   const police = [-6, -13, -25, -33].map((s, i) => ({
     ...pursuer(rider(s, (i % 2 ? 1 : -1) * 3.2, 14)),
     active: i < 2,
@@ -75,7 +80,7 @@ export function newRun(mode: Mode = "arcade", helicopter = false, build?: Build)
   ];
   return {
     mode,
-    takedown: build ? newTakedown(build) : null,
+    takedown: build ? newTakedown(build, dry) : null,
     heli: helicopter ? newHelicopter() : null,
     missiles: [],
     blasts: [],
@@ -157,8 +162,13 @@ export function newRun(mode: Mode = "arcade", helicopter = false, build?: Build)
 }
 
 /** A rolling start with the gold coupé. Both drivers get the entire course. */
-export function newDuel(mode: Mode = "arcade", helicopter = false, build: Build = STOCK) {
-  const run = newRun(mode, helicopter, build);
+export function newDuel(
+  mode: Mode = "arcade",
+  helicopter = false,
+  build: Build = STOCK,
+  dry = false,
+) {
+  const run = newRun(mode, helicopter, build, dry);
   const game = run.takedown!;
   game.duel = {
     wreck: null,
@@ -180,8 +190,13 @@ export function newDuel(mode: Mode = "arcade", helicopter = false, build: Build 
 /** Start at 144 km/h as the gantries open onto the historical skyline.
  * All positions remain on the original course, including the ghost, yards,
  * route markers and air patrol. Only the race clock starts here. */
-export function newRush(mode: Mode = "arcade", helicopter = false, build: Build = STOCK) {
-  const run = newRun(mode, helicopter, build);
+export function newRush(
+  mode: Mode = "arcade",
+  helicopter = false,
+  build: Build = STOCK,
+  dry = false,
+) {
+  const run = newRun(mode, helicopter, build, dry);
   const game = run.takedown!;
   game.rush = true;
   run.limit = RULES[mode].rush;
@@ -261,10 +276,10 @@ function drive(state: JoyrideState, input: JoyrideInput) {
   const turn = clamp(input.steer, -1, 1);
 
   // What the tyres have to work with. Rain follows the race clock, water and gravel the road.
-  state.water = airborne ? 0 : waterAt(c.s, c.x);
+  state.water = airborne || state.takedown?.dry ? 0 : waterAt(c.s, c.x);
   const gravel = !airborne && inYard(c.s, c.x);
   state.shaken = Math.max(0, state.shaken - dt);
-  const { rain } = conditions(state.elapsed, c.s);
+  const { rain } = conditions(state.elapsed, c.s, state.takedown?.dry);
   // Broken road is loose, and a tyre with no weight on it holds nothing at all.
   const surface =
     (1 - rules.rain * rain - rules.water * state.water - (gravel ? rules.gravel : 0)) *

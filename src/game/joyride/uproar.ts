@@ -164,7 +164,7 @@ export class Uproar {
       });
     }
 
-    const weather = conditions(r.elapsed, car.s);
+    const weather = conditions(r.elapsed, car.s, r.takedown?.dry);
     const gravel = r.yard === "in" || r.roughRoad > 0.2;
     const sliding = Math.max(
       drifting ? 1 : 0,

@@ -479,7 +479,7 @@ export async function createRuntime(
         composite?.reset();
         const start =
           settings.event === "rush" ? newRush : settings.event === "duel" ? newDuel : newRun;
-        state = start(mode, settings.helicopter, build ?? undefined);
+        state = start(mode, settings.helicopter, build ?? undefined, settings.dry);
         frames.clear();
         shots.reset();
         recorder = ghostRecorder(mode);

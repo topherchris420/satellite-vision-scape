@@ -23,7 +23,9 @@ In **Dome Rush** a takedown adds three seconds, a counter or revenge hit adds fo
 
 In **Duel** the rival picks gaps in traffic, avoids wrecks, aims for ramps and spends its own nitrous. It can attack you as you draw level. Its acceleration never scales with your lead. Both cars can land on one another. A wrecked opponent keeps moving and can cross the finish while tumbling. It recovers after 2.4 seconds close to its wreck, with 1.4 seconds of protection. If both cars finish on the same simulation step, their crossing times are interpolated.
 
-Each event separates Arcade from Expert and helicopter on from off. Combat events also separate stock from tuned cars. That makes 28 local boards, each with its own medals, time, score and ghost. Takedown's new traffic, scoring and clock start fresh times, scores and ghosts. Earlier Takedown medals carry over and the old saves remain intact. Pursuit keeps legacy results and storage keys. `tests/joyride-classic.test.ts` checks its simulation against recorded outcomes.
+**Rain or Dry.** Switch conditions beside Air One in the three combat events. Dry roads have full asphalt grip and no standing water. There is no rain, lightning or thunder. The clear sky, reflected light, distant dust haze and dry tarmac give a longer view of the domes and ridges. Gravel and craters still cost grip. Pursuit always uses its original storm.
+
+Each event separates Arcade from Expert and helicopter on from off. Combat events also separate stock from tuned cars and dry from wet conditions. That makes 52 local boards, each with its own medals, time, score and ghost. Takedown's new traffic, scoring and clock start fresh times, scores and ghosts. Earlier Takedown medals carry over and the old saves remain intact. Pursuit keeps legacy results and storage keys. `tests/joyride-classic.test.ts` checks its simulation against recorded outcomes.
 
 ## Driving and fighting
 
@@ -94,7 +96,7 @@ After a nearby takedown or your own crash, open **Crash replay** on the pause or
 | --- | --- | --- | --- |
 | Open country | 0 m | Slide 40 m through the first bend, then the first gap | A safe line, or the slide for 1,500 points |
 | Maintenance yard | 830 m | The offset second gap | The road, or a narrow yard between two containers |
-| Storm front | 1,660 m | The longest gap, out of reach without nitrous | Spend the tank on the straights, or save it |
+| Storm front (Last stretch in the dry) | 1,660 m | The longest gap, out of reach without nitrous | Spend the tank on the straights, or save it |
 
 The yard is on the inside of a right-hand bend, so it is shorter. In scripted test runs a clean cut gains about a tenth of a second, 1,500 points and 30% nitrous. Clipping a container costs about three quarters of a second.
 
@@ -154,7 +156,7 @@ The scene pass encodes view depth in the alpha channel. The GPU copies that surf
 
 | | Full | Light |
 | --- | --- | --- |
-| Sky | Photographed HDRI, also used to light the cars | The same |
+| Sky | Photographed storm HDRI or a procedural clear sky, also used to light the cars | The same |
 | Road | Procedural noise, normal, roughness and wear maps, craters | The same |
 | Reflections in the road | A mirrored view of the scene and the cars, smeared towards you as a wet surface does | Signs, lamps and tail lights only |
 | Reflections in the paint | Sky, street lamps, neon signs, tunnel ribs, rail and road | Sky only |
@@ -168,7 +170,7 @@ The scene pass encodes view depth in the alpha channel. The GPU copies that surf
 | Smoke, fire and debris | Yes | Fewer |
 | Color grade | Yes | The same |
 
-On both paths:
+In dry weather the renderer skips the road mirror pass, and the cars reflect the clear sky. Both paths also include the following details.
 
 - **Contact with the road.** The wheels stay on the ground while the body moves on its springs, drop into holes, and hang in the air. A dark patch worked out from the car's floor and tyres lies under each vehicle.
 - **Dirt.** Spray builds up low on the body and behind each wheel, cut by rain runs. It is made of round drops in three sizes, computed per pixel, so it holds up close and fades to a tint from afar.

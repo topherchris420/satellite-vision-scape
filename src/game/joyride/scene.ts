@@ -45,24 +45,26 @@ export function createScene(
   const sky = sunsetSky(tile, photo);
   const ridges = ranges(tile, lite);
   world.add(sky, ridges);
-  // Capture the opening light once. Modulate its intensity as dusk advances.
-  let environment: T.WebGLRenderTarget | null = null;
-  if (
+  // Convolve each sky only once. Clear air gets its own sun and horizon
+  // in the chrome. The storm sky must never show in dry bodywork.
+  const canProbe =
     renderer.extensions.has("EXT_color_buffer_float") ||
-    renderer.extensions.has("EXT_color_buffer_half_float")
-  ) {
+    renderer.extensions.has("EXT_color_buffer_half_float");
+  function probe(source: T.Scene) {
+    if (!canProbe) return null;
     const skyCube = new T.WebGLCubeRenderTarget(lite ? 32 : 128, { type: T.HalfFloatType });
     const pmrem = new T.PMREMGenerator(renderer);
     try {
-      new T.CubeCamera(0.1, 1400, skyCube).update(renderer, scene);
-      // Own the convolved target explicitly, including on repeated trips.
-      environment = pmrem.fromCubemap(skyCube.texture);
-      scene.environment = environment.texture;
+      new T.CubeCamera(0.1, 1400, skyCube).update(renderer, source);
+      return pmrem.fromCubemap(skyCube.texture);
     } finally {
       pmrem.dispose();
       skyCube.dispose();
     }
   }
+  const environment = probe(scene);
+  let clearLight: T.WebGLRenderTarget | null = null;
+  scene.environment = environment?.texture ?? null;
   scene.environmentIntensity = 1.06;
   scene.fog = new T.FogExp2(0xee9f78, 0.007);
   const sun = new T.DirectionalLight(0xffc487, 4.15);
@@ -81,7 +83,8 @@ export function createScene(
   const haze = scene.fog;
   sky.material.uniforms.haze.value = haze.color;
   const sunset = new T.Color(0xcf9c86),
-    twilight = new T.Color(0x1c3a4c);
+    twilight = new T.Color(0x1c3a4c),
+    clear = new T.Color(0xe2bb96);
   const rain = rainfall(lite);
   const stock = lite ? null : film(renderer, light);
   const optics = stock ? null : lens(lite);
@@ -203,24 +206,34 @@ export function createScene(
     if (disposed) return;
     const { car, elapsed } = state;
     const { s } = car;
-    const weather = conditions(hour ?? elapsed, s);
+    const dry = !!state.takedown?.dry;
+    const weather = conditions(hour ?? elapsed, s, dry);
     // A strike lifts the whole sky at once. With flashing off, only the far
     // bolt shows, and the light on the road never changes.
     const strike = bolt.update(state, flashing);
     const night = weather.night * (1 - 0.4 * strike);
     haze.density = weather.mist;
     haze.color.copy(sunset).lerp(twilight, Math.pow(weather.night, 0.38));
+    if (dry) haze.color.copy(clear);
     if (strike > 0) haze.color.lerp(glare, 0.42 * strike);
-    sun.intensity = 3.85 - 3.32 * night;
+    sun.intensity = dry ? 4.34 : 3.85 - 3.32 * night;
     fill.intensity = 1.06 - 0.5 * night;
     rim.intensity = 0.9 + 0.45 * night + 3.4 * strike;
-    scene.environmentIntensity = 1 - 0.64 * night;
+    scene.environmentIntensity = dry ? 0.78 : 1 - 0.64 * night;
     ridges.material.uniforms.haze.value.copy(haze.color);
     ridges.material.uniforms.night.value = night;
     materials.panel.userData.night.value = night;
     scrub.update(s, reduced ? 0 : elapsed);
     sky.material.uniforms.weather.value.set(reduced ? 0 : elapsed, weather.rain, night);
     sky.material.uniforms.gone.value = weather.night;
+    if (dry && !clearLight && canProbe) {
+      const openSky = new T.Scene();
+      const hills = ridges.clone();
+      hills.position.set(0, 0, 0);
+      openSky.add(sky.clone(), hills);
+      clearLight = probe(openSky);
+    }
+    scene.environment = (dry ? clearLight : environment)?.texture ?? null;
     const asphalt = road.material.uniforms;
     asphalt.storm.value.set(weather.rain, night, haze.density);
     asphalt.haze.value.copy(haze.color);
@@ -262,7 +275,7 @@ export function createScene(
     dirt.position.set(camera.position.x, -0.04, camera.position.z);
     scene.updateMatrixWorld();
     submit?.(frustum, camera.position);
-    if (target) {
+    if (target && !dry) {
       mirror.projectionMatrix.copy(camera.projectionMatrix);
       mirror.projectionMatrixInverse.copy(camera.projectionMatrixInverse);
       mirror.matrix.copy(reflectY).multiply(camera.matrixWorld).multiply(reflectY);
@@ -314,6 +327,7 @@ export function createScene(
     photo?.dispose();
     target?.dispose();
     environment?.dispose();
+    clearLight?.dispose();
     tile.dispose();
     detail.dispose();
     chunks.length = 0;

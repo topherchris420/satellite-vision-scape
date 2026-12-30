@@ -240,6 +240,8 @@ export interface Duel extends Flight {
 }
 
 export interface Takedown {
+  /** Dry race conditions belong to the recorded run. */
+  dry: boolean;
   /** The rolling-start sprint beside the radomes. */
   rush: boolean;
   duel: Duel | null;

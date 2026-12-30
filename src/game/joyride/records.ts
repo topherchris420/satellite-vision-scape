@@ -17,15 +17,19 @@ const PREFIXES = [
   "duel.",
   "duel.tuned.",
 ] as const;
-export type Board = `${(typeof PREFIXES)[number]}${Mode}${"" | ".air"}`;
+type Course = (typeof PREFIXES)[number];
+type Surface = Course | `dry.${Exclude<Course, "">}`;
+export type Board = `${Surface}${Mode}${"" | ".air"}`;
 export function boardFor(
   mode: Mode,
   air: boolean,
   event: Settings["event"],
   changed: boolean,
+  dry = false,
 ): Board {
   const prefix = event === "pursuit" ? "" : (`${event}.${changed ? "tuned." : ""}` as const);
-  return `${prefix}${mode}${air ? ".air" : ""}`;
+  const surface: Surface = prefix && dry ? `dry.${prefix}` : prefix;
+  return `${surface}${mode}${air ? ".air" : ""}`;
 }
 export function boardOf(run: JoyrideState): Board {
   const game = run.takedown;
@@ -34,9 +38,12 @@ export function boardOf(run: JoyrideState): Board {
     !!run.heli,
     !game ? "pursuit" : game.rush ? "rush" : game.duel ? "duel" : "takedown",
     !!game && tuned(game.build),
+    game?.dry,
   );
 }
-export const BOARDS: Board[] = PREFIXES.flatMap((event) =>
+const SURFACES: Surface[] = [...PREFIXES];
+for (const prefix of PREFIXES) if (prefix) SURFACES.push(`dry.${prefix}`);
+export const BOARDS: Board[] = SURFACES.flatMap((event) =>
   (["", ".air"] as const).flatMap((air) =>
     (["arcade", "expert"] as const).map((mode): Board => `${event}${mode}${air}`),
   ),

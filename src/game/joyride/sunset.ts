@@ -58,6 +58,27 @@ export function sunsetSky(tile: T.Texture, photo: T.Texture | null = null) {
      uniform sampler2D noiseMap,photoMap;
      varying vec3 vWorld;
      ${DECODE_SKY}
+     // High blue sky through a warm layer of dust. The sun has a visible
+     // diameter of just over half a degree. Keep the forward scattering
+     // separate so the disc and cast shadows agree on the light direction.
+     vec3 clearSky(vec3 v){
+       float y=max(0.,v.y), mu=dot(v,dir), r=length(v-dir);
+       vec3 zenith=vec3(.032,.126,.39);
+       float air=exp(-y*6.7);
+       vec3 horizon=mix(vec3(.58,.68,.72),vec3(1.01,.54,.295),pow(max(mu,0.),5.));
+       vec3 light=mix(zenith,horizon,air)*(.8+.2*mu*mu);
+       // High, stretched wisps blown across the sun.
+       vec2 uv=v.xz/max(.045,y+.07)*vec2(.003,.011)+weather.x*vec2(.00031,.00017);
+       float ice=texture2D(noiseMap,uv).b+.53*texture2D(noiseMap,uv*2.4).r;
+       float cirrus=smoothstep(.91,1.23,ice)*smoothstep(.04,.27,y);
+       light=mix(light,vec3(.98,.81,.67),cirrus*.34);
+       float scatter=.009/pow(.019+max(0.,1.-mu),1.12);
+       light+=vec3(1.,.63,.28)*(scatter+2.66*exp(-r*58.));
+       float edge=max(.0006,fwidth(r)*.62);
+       light+=vec3(46.,38.,25.)*(1.-smoothstep(.0047-edge,.0047+edge,r));
+       light=mix(light,haze,.77*exp(-y*29.));
+       return mix(vec3(.118,.053,.027),light,smoothstep(-.095,.0,v.y));
+     }
      void main() {
        vec3 v=normalize(vWorld);
        float night=weather.z;
@@ -109,6 +130,7 @@ export function sunsetSky(tile: T.Texture, photo: T.Texture | null = null) {
        c+=vec3(3.9,3.,2.)*(1.-smoothstep(.027,.032,r))*(1.-night);
        if(h<0.)c=mix(vec3(.028,.027,.043),c,smoothstep(-.08,.0,h));
        #endif
+       if(weather.y==0.) c=clearSky(v);
        gl_FragColor=vec4(c,1.);
        #include <colorspace_fragment>
      }`,
@@ -479,6 +501,16 @@ export function asphalt(
        #endif
        float rough=clamp(relief.a-.21*tread+.28*dust+.5*max(thrown,bury),.27,.98);
        float shine=max(0.,dot(reflect(-sun,normal),eye));
+       if(storm.x==0.){
+         // Dust settles along the shoulders. The wheel paths polish the
+         // bitumen just enough for a broad glint, never a second wet image.
+         float edgeDust=smoothstep(5.7,8.3,x+.7*(n.r-.5));
+         float gritSun=(.12+.88*grit)*sunny;
+         col*=vec3(.82,.84,.91);
+         col+=warm*.58+vec3(1.,.68,.42)*gritSun*pow(shine,19.)*(.135-.088*rough);
+         col+=vec3(.12,.043,.012)*edgeDust*(.22+.78*k.b);
+         col+=col*flares(ground,normal,.53+.53*grit);
+       } else {
        col+=vec3(1.,.54,.22)*pow(shine,mix(123.,16.,rough))*(1.-rough)*.7*sunny;
        #ifdef SOFT_SHADOW
          // Low sun on a wet road: a long broken track of gold towards the light.
@@ -536,6 +568,7 @@ export function asphalt(
        #endif
        vec3 glow=astern<0.?headTint*2.1*dip:vec3(1.,.012,.016)*(.8+.75*storm.y+lamps.z*2.3);
        col+=glow*smoothstep(.12,.5,abs(astern))*reds*wet*(.45+grit)/(1.+max(0.,chassis.y));
+       }
        float fog=1.-exp(-storm.z*storm.z*depth*depth);
        col=mix(col,haze,fog);
        gl_FragColor=vec4(col,1.);
