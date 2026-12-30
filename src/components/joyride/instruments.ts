@@ -413,16 +413,28 @@ export function instruments(
     g.fillRect(0, h - bar, w, bar);
     const won = r.takedown!.log.at(-1)!;
     const title = chained(won.chain);
-    const px = Math.min(w * 0.115, h * 0.2);
+    // Leave the impact in view and keep both lines clear of the pedals.
+    const reserved = touch ? (short ? 94 : w <= 560 ? 166 : 126) : bar + 14;
+    const px = Math.min(96, w * 0.09, h * (touch ? 0.12 : 0.145));
+    const sub = Math.max(16, px * 0.39);
+    const reward = earned(won);
     g.save();
-    g.translate(w * 0.06, h - bar - px * 0.62);
+    g.translate(w * 0.055, h - reserved - sub * 1.3);
     g.transform(1, -0.05, -0.16, 1, 0, 0);
     g.font = px + "px JoyRace, sans-serif";
-    const fit = Math.min(1, (w * 0.84) / g.measureText(title).width);
+    const wide = g.measureText(title).width;
+    g.font = sub + "px JoyRace, sans-serif";
+    const band = g.measureText(reward).width + sub * 0.95;
+    const fit = Math.min(1, (w * 0.85) / Math.max(wide, band));
     g.scale(fit, fit);
+    g.fillStyle = solid;
+    g.fillRect(0, sub * 0.22, band, sub * 1.32);
+    g.shadowColor = "#080618cd";
+    g.shadowBlur = px * 0.12;
     text(title, px * 0.045, px * 0.06, px, pink, "left");
+    g.shadowBlur = 0;
     text(title, 0, 0, px, acid, "left");
-    text(earned(won), px * 0.05, px * 0.42, px * 0.34, white, "left");
+    text(reward, sub * 0.45, sub * 1.24, sub, white, "left");
     g.restore();
     return;
   }
@@ -524,7 +536,7 @@ export function instruments(
   const game = r.takedown;
   const ramKey = (side: number) =>
     touch ? "RAM " + word(side) : pad ? "RS " + word(side) : side < 0 ? "Q" : "E";
-  const buttons = touch ? "RAM" : pad ? "RS" : "Q / E";
+  const buttons = touch ? "READY" : pad ? "RS" : "Q / E";
   const ready = ramReady(r);
   if (game) {
     const links = chain(r);

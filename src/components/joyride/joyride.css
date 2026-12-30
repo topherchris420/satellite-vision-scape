@@ -433,6 +433,9 @@
 }
 
 @media (max-width: 400px) {
+  .joy-brawl button:last-child svg {
+    display: none;
+  }
   .joy-nav a,
   .joy-nav button {
     min-width: 34px;
