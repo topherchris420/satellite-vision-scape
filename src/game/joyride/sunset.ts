@@ -525,7 +525,7 @@ export function asphalt(
        vec2 d=vec2(abs(lit.x)-${metres(STREET.lamp.x)},mod(lit.y+${metres(STREET.lamp.gap / 2)},${metres(STREET.lamp.gap)})-${metres(STREET.lamp.gap / 2)})*vec2(.88,.103);
        vec3 lamp=lit.x>0.?vec3(.62,.80,1.):vec3(1.,.42,.12);
        vec2 signAt=p+ray*${metres(STREET.fin.y)}+jitter*vec2(1.2,7.);
-       vec2 sd=vec2(abs(signAt.x)-${metres(STREET.fin.x)},mod(signAt.y,${metres(STREET.fin.gap)})-${metres(STREET.fin.first)})*vec2(.74,.087);
+       vec2 sd=vec2(abs(signAt.x)-${metres(STREET.fin.x)},mod(signAt.y+${metres(STREET.fin.gap / 2 - STREET.fin.first)},${metres(STREET.fin.gap)})-${metres(STREET.fin.gap / 2)})*vec2(.74,.087);
        vec3 signCol=vec3(1.,.80,.52);
        float energy=wet*fresnel*(.42+grit*.86);
        col+=energy*(lamp/(1.+dot(d,d)*3.5)+signCol*1.35/(1.+dot(sd,sd)*3.));

@@ -69,6 +69,8 @@ function write(key: string, value: string) {
   }
 }
 
+const count = (n: number, one: string, many: string) => n + " " + (n === 1 ? one : many);
+
 const MODES: { mode: Mode; name: string; text: string }[] = [
   {
     mode: "arcade",
@@ -340,7 +342,10 @@ export function Joyride() {
         Math.floor(state.driftPoints) +
         " drift points · " +
         (state.takedown
-          ? state.takedown.log.length + " takedowns · " + state.takedown.crashes + " crashes · "
+          ? count(state.takedown.log.length, "takedown", "takedowns") +
+            " · " +
+            count(state.takedown.crashes, "crash", "crashes") +
+            " · "
           : "") +
         view;
       if (stats.current && stats.current.value !== value) stats.current.value = value;
@@ -362,6 +367,10 @@ export function Joyride() {
     function fail() {
       if (!alive) return;
       runtime.current?.pause();
+      // The message is on the menu, so nothing may stand in front of it.
+      panel.current = false;
+      setOptions(false);
+      setInGarage(false);
       show("error");
     }
     surface.addEventListener("webglcontextlost", fail);
