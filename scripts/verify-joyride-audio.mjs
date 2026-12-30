@@ -68,6 +68,64 @@ try {
       rate + " Hz. Near peak at " + l[0].peak + " samples, far peak at " + r[0].peak + ".",
     );
   }
+  const shower = await page.evaluate(async () => {
+    const { prepareRain, rainOnCar } = await import("/src/game/joyride/sound/rain.ts");
+    const { Soundstage } = await import("/src/game/joyride/sound/mixer.ts");
+    const { newRun } = await import("/src/game/joyride/simulation.ts");
+    const { cockpitEye } = await import("/src/game/joyride/mounted.ts");
+    const { path } = await import("/src/game/joyride/course.ts");
+    const ctx = new OfflineAudioContext(2, 48000, 48000);
+    const stage = new Soundstage(ctx, ctx.destination);
+    try {
+      prepareRain();
+      const render = rainOnCar();
+      const r = newRun();
+      r.car.speed = 42;
+      const car = { position: path(0), quaternion: { x: 0, y: 1, z: 0, w: 0 } };
+      const camera = {
+        position: cockpitEye.clone().applyQuaternion(car.quaternion),
+        quaternion: { x: 0, y: 0, z: 0, w: 1 },
+      };
+      await stage.prepare();
+      stage.begin(r, camera, 1 / 60, "Cockpit", 1, car);
+      // A worker prepares these samples. No waveform generation on the
+      // first game frame in a browser that supports background workers.
+      ctx.createBuffer = () => {
+        throw Error("Rain worker failed");
+      };
+      render(stage, r, car, 0, 1);
+      if (stage.count) throw Error("Rain on a dry course");
+      for (let i = 0; i < 400 && !stage.count; i++) {
+        render(stage, r, car, 0.84, 1);
+        if (!stage.count) await new Promise((resolve) => setTimeout(resolve, 25));
+      }
+      stage.end();
+      const signal = await ctx.startRendering();
+      const l = signal.getChannelData(0),
+        rch = signal.getChannelData(1);
+      let a = 0,
+        b = 0,
+        product = 0;
+      for (let i = 0; i < l.length; i++) {
+        a += l[i] * l[i];
+        b += rch[i] * rch[i];
+        product += l[i] * rch[i];
+      }
+      return {
+        sources: stage.count,
+        renderer: stage.renderer,
+        energy: [a, b],
+        correlation: product / Math.sqrt(a * b),
+      };
+    } finally {
+      stage.dispose();
+    }
+  });
+  assert.equal(shower.renderer, "KEMAR");
+  assert.equal(shower.sources, 3);
+  assert(shower.energy.every((n) => n > 0.01));
+  assert(Math.abs(shower.correlation) < 0.9);
+  console.log("Three independent wet cockpit sources, silent when dry.");
   const probe = async () =>
     page.evaluate(async () => {
       const { Soundstage } = await import("/src/game/joyride/sound/mixer.ts");
