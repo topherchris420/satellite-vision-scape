@@ -5,6 +5,7 @@ import { STOCK } from "../src/game/joyride/garage";
 import { newRun } from "../src/game/joyride/simulation";
 import { launch } from "../src/game/joyride/wreck";
 import { sphereImage } from "../src/game/joyride/sound/reflections";
+import { bankWave } from "../src/game/joyride/sound/voices";
 import {
   CAPACITY,
   decodeFilters,
@@ -247,6 +248,46 @@ describe("direct headphone rendering", () => {
 });
 
 describe("the scene at the two ears", () => {
+  test("independent cross-plane banks combine to four evenly spaced firings per revolution", () => {
+    const a = bankWave(-1),
+      b = bankWave(1);
+    expect(Math.hypot(a.real[3], a.imag[3])).toBeGreaterThan(2);
+    for (let k = 1; k < a.real.length; k++) {
+      const full = Math.hypot(a.real[k] + b.real[k], a.imag[k] + b.imag[k]);
+      // Two turns per cycle. The two sides reinforce the 8th harmonic
+      // and its multiples, and cancel the intervening half orders.
+      if (k % 8 === 0) expect(full).toBeGreaterThan(0.35);
+      else expect(full).toBeLessThan(1e-5);
+    }
+  });
+
+  test("the outlet shades the high end behind it, and the road mirrors its angle", () => {
+    const room = new Acoustics(),
+      source = new Motion(),
+      d = new Ray(),
+      road = new Ray();
+    const send = { level: 1, radius: 10, axis: new Vector3(0, 1, 0), bounce: true };
+    source.move(new Vector3(0, 1, 0), 0, true);
+    room.begin(
+      newRun(),
+      { position: new Vector3(0, 3, 0), quaternion: new Quaternion() },
+      0,
+      "Chase",
+    );
+    room.paths(source, send, d, road, new Ray());
+    const direct = d.gain,
+      echo = road.gain;
+    expect(d.cutoff).toBeGreaterThan(15000);
+    expect(road.cutoff).toBeLessThan(1700);
+    send.axis.negate();
+    room.paths(source, send, d, road, new Ray());
+    expect(d.gain).toBeLessThan(direct);
+    expect(d.gain).toBeGreaterThan(direct * 0.6);
+    expect(road.gain).toBeGreaterThan(echo);
+    expect(d.cutoff).toBeLessThan(1700);
+    expect(road.cutoff).toBeGreaterThan(5000);
+  });
+
   test("a grazing wreck filters just the obscured ear, which swaps as the head turns", () => {
     const state = newRun("arcade", false, STOCK);
     const { body } = launch(state, "sedan", state.car, {

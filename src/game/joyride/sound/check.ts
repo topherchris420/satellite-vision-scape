@@ -10,7 +10,6 @@ export type Listening = { renderer: string; cue: string; elapsed: number };
 type Preferences = Pick<Settings, "audioMode" | "headSize">;
 const car = { level: 1, radius: 10, bounce: true };
 const sirenSend = { ...car, radius: 17 };
-const engine = powertrain(true);
 const yelp = siren(1);
 const scene = { car: { s: 640 }, water: 0.42, takedown: null };
 
@@ -94,6 +93,8 @@ export function listen(
 
 /** Advance the test on the audio clock. Also used for offline output checks. */
 export function driveBy(stage: Soundstage, buffer: AudioBuffer) {
+  let now = 0;
+  const banks = ([-1, 1] as const).map((side) => ({ side, engine: powertrain(side, () => now) }));
   const motor = passing(buffer);
   const rotor = aircraftSound(buffer);
   const camera = {
@@ -123,12 +124,15 @@ export function driveBy(stage: Soundstage, buffer: AudioBuffer) {
         cutoff: 1380,
         pace: 1,
       });
-      stage.loop("exhaust", at(-3.25, 0.4, z - 3.25), car, engine, {
-        hz: 76 + 5 * time,
-        gain: 0.25,
-        cutoff: 1610,
-        pace: 1,
-      });
+      now = stage.ctx.currentTime + 0.009;
+      for (const { side, engine } of banks)
+        stage.loop("exhaust" + side, at(-3.25 + side * 0.627, 0.29, z - 3.25), car, engine, {
+          hz: 76 + 5 * time,
+          gain: 0.18,
+          cutoff: 1610,
+          pace: 1,
+          at: now,
+        });
     }
     if (time >= 3.15 && time < 6.7) {
       const z = (4.9 - time) * 43;

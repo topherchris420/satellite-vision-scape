@@ -5,7 +5,7 @@ import type { Soundstage, Voice } from "./mixer";
 /** All layers here terminate at one mono inlet. Gains ramp on the audio
  * clock. The stage owns node lifetime and adds travel time and both ears. */
 type Units = { hz: number; gain: number; cutoff: number; pace: number };
-type Motor = Units & { clip?: AudioBuffer };
+type Motor = Units & { clip?: AudioBuffer; at?: number };
 type Rolling = Units & { slip: number };
 type Sweep = Units & { rate: number };
 type Horn = { big: boolean; honk: boolean };
@@ -18,12 +18,12 @@ function level(v: Voice, initial = 0) {
   return g;
 }
 
-function oscillator(v: Voice, type: OscillatorType, hz: number, dest: AudioNode) {
+function oscillator(v: Voice, type: OscillatorType, hz: number, dest: AudioNode, start = 0) {
   const o = v.keep(v.ctx.createOscillator());
   o.type = type;
   o.frequency.value = hz;
   o.connect(dest);
-  o.start();
+  o.start(start);
   return o;
 }
 
@@ -46,29 +46,44 @@ function noise(v: Voice, buffer: AudioBuffer, dest: AudioNode, seed = 0) {
   return source;
 }
 
-/** Revolutions of the crank, with a strong fourth order from eight cylinders
- * firing over two turns. Two distinct harmonic balances for intake and exhaust. */
-export const powertrain = (exhaust: boolean) => (v: Voice) => {
+/** Pressure pulses of a cross-plane V8 over two crank revolutions. The
+ * gaps in one pipe are 180°, 270°, 180°, 90°. The opposite bank fires in
+ * the gaps. Heard together they reinforce the fourth engine order. */
+export function bankWave(side: -1 | 1) {
+  const real = new Float32Array(49),
+    imag = new Float32Array(49);
+  const fires = side < 0 ? [0, 2, 5, 7] : [1, 3, 4, 6];
+  for (let k = 1; k < real.length; k++) {
+    const envelope = (1 + 0.56 * Math.exp(-0.5 * ((k - 8) / 2) ** 2)) / (1 + (k / 12) ** 2);
+    for (const n of fires) {
+      const a = (Math.PI * k * n) / 4;
+      real[k] += envelope * Math.cos(a);
+      imag[k] += envelope * Math.sin(a);
+    }
+  }
+  return { real, imag };
+}
+
+const banks = [bankWave(-1), bankWave(1)];
+const induction = new Float32Array([
+  0, 0.08, 0.28, 0.11, 0.52, 0.32, 0.39, 0.14, 0.7, 0.26, 0.13, 0.14, 0.37, 0.11, 0.12, 0.17, 0.22,
+]);
+/** The two pipes start on the same audio-clock sample and follow the same
+ * crank speed. Propagation to the listener happens later, independently. */
+export const powertrain = (bank: -1 | 0 | 1, clock?: () => number) => (v: Voice) => {
   const volume = level(v);
   const f = filter(v, "lowpass", 650, 0.6, volume);
-  const crank = oscillator(v, "sine", 38, f);
-  const spectrum = exhaust
-    ? [
-        0, 0.22, 0.62, 0.34, 1, 0.25, 0.34, 0.087, 0.28, 0.11, 0.08, 0.08, 0.13, 0.06, 0.04, 0.03,
-        0.09,
-      ]
-    : [
-        0, 0.08, 0.28, 0.11, 0.52, 0.32, 0.39, 0.14, 0.7, 0.26, 0.13, 0.14, 0.37, 0.11, 0.12, 0.17,
-        0.22,
-      ];
-  crank.setPeriodicWave(
-    v.ctx.createPeriodicWave(new Float32Array(spectrum.length), new Float32Array(spectrum)),
-  );
+  const start = clock?.() ?? v.ctx.currentTime;
+  const crank = oscillator(v, "sine", bank ? 19 : 38, f, start);
+  const wave = bank
+    ? banks[bank > 0 ? 1 : 0]
+    : { real: new Float32Array(induction.length), imag: induction };
+  crank.setPeriodicWave(v.ctx.createPeriodicWave(wave.real, wave.imag));
   let sample: AudioBufferSourceNode | undefined;
   const recorded = level(v);
-  return ({ hz, gain, cutoff, pace, clip }: Motor) => {
-    const now = v.ctx.currentTime;
-    follow(crank.frequency, hz * pace, now);
+  return ({ hz, gain, cutoff, pace, clip, at }: Motor) => {
+    const now = at ?? v.ctx.currentTime;
+    follow(crank.frequency, hz * pace * (bank ? 0.5 : 1), now);
     follow(volume.gain, gain, now);
     follow(f.frequency, cutoff, now);
     if (clip && !sample) {
@@ -78,12 +93,47 @@ export const powertrain = (exhaust: boolean) => (v: Voice) => {
       sample.loopStart = 0.25;
       sample.loopEnd = 0.85;
       sample.connect(recorded);
-      sample.start(0, 0.25);
+      sample.start(now, 0.25);
     }
     if (sample) {
       follow(sample.playbackRate, (0.32 + hz * 0.0114) * pace, now);
-      follow(recorded.gain, gain * 1.65, now);
+      follow(recorded.gain, gain * 1.32, now);
     }
+  };
+};
+
+/** Combustion, the boost valve and its continuing jet all leave the same
+ * opening. Their common input uses one direct path and one pair of echoes. */
+export const tailpipe = (side: -1 | 1, buffer: AudioBuffer, clock: () => number) => (v: Voice) => {
+  const engine = powertrain(side, clock)(v);
+  const volume = level(v),
+    valve = level(v);
+  const hiss = noise(v, buffer, filter(v, "bandpass", 1850, 0.64, volume));
+  let shot: AudioBufferSourceNode | undefined;
+  let opened = false;
+  return (p: Motor & { boosting: boolean; boost?: AudioBuffer; share: number }) => {
+    engine(p);
+    const t = p.at ?? v.ctx.currentTime;
+    follow(volume.gain, p.boosting ? 0.26 * p.share : 0, t, 0.022);
+    follow(valve.gain, p.boosting ? 0.72 * p.share : 0, t, 0.015);
+    follow(hiss.playbackRate, p.pace, t);
+    if (!p.boosting) opened = false;
+    if (p.boosting && p.boost && !opened) {
+      opened = true;
+      if (shot) shot.stop(t);
+      const source = v.keep(v.ctx.createBufferSource());
+      source.buffer = p.boost;
+      source.connect(valve);
+      source.onended = () => {
+        source.disconnect();
+        const i = v.nodes.indexOf(source);
+        if (i >= 0) v.nodes.splice(i, 1);
+        if (shot === source) shot = undefined;
+      };
+      source.start(t);
+      shot = source;
+    }
+    if (shot) follow(shot.playbackRate, p.pace, t);
   };
 };
 
@@ -221,26 +271,13 @@ export function aircraftSound(buffer: AudioBuffer) {
   };
 }
 
-/** Moving exhaust and missile noise. */
+/** A missile in flight. */
 export const jet = (buffer: AudioBuffer) => (v: Voice) => {
   const volume = level(v);
   const hiss = noise(v, buffer, filter(v, "bandpass", 1850, 0.64, volume));
-  let sample: AudioBufferSourceNode | undefined;
-  const boost = level(v);
-  return ({ pace, gain, clip }: { pace: number; gain: number; clip?: AudioBuffer }) => {
-    const t = v.ctx.currentTime;
-    follow(volume.gain, gain, t);
-    follow(hiss.playbackRate, pace, t);
-    if (clip && !sample) {
-      sample = v.keep(v.ctx.createBufferSource());
-      sample.buffer = clip;
-      sample.connect(boost);
-      sample.start();
-    }
-    if (sample) {
-      follow(sample.playbackRate, pace, t);
-      follow(boost.gain, 0.72, t);
-    }
+  return ({ pace, gain }: { pace: number; gain: number }) => {
+    follow(volume.gain, gain, v.ctx.currentTime);
+    follow(hiss.playbackRate, pace, v.ctx.currentTime);
   };
 };
 

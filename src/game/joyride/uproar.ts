@@ -2,6 +2,7 @@ import { Vector3, type Object3D, type PerspectiveCamera } from "three";
 import { WHEEL } from "../vehicles/mustang/body";
 import { heading, path } from "./course";
 import { drivetrain } from "./drivetrain";
+import type { Outlet } from "./exhaust";
 import type { JoyrideState, Vec } from "./model";
 import { conditions, strikeClock } from "./presentation";
 import { Soundstage } from "./sound/mixer";
@@ -16,6 +17,7 @@ import {
   ping,
   powertrain,
   siren,
+  tailpipe,
   tyre,
   wind,
 } from "./sound/voices";
@@ -23,10 +25,10 @@ import {
 export interface Emitters {
   patrol: (Object3D | null)[];
   aircraft: Object3D;
+  readonly exhaust: readonly Outlet[];
 }
 
-const intake = powertrain(false),
-  exhaust = powertrain(true);
+const intake = powertrain(0);
 const sirens = Array.from({ length: 4 }, (_, i) => siren(i));
 const at = new Vector3();
 const contact = (body: Object3D, right: number, y: number, front: number) =>
@@ -52,6 +54,8 @@ export class Uproar {
   private readonly hiss;
   private readonly rotors;
   private readonly jet;
+  private readonly banks;
+  private crankTime = 0;
 
   constructor(
     readonly stage: Soundstage,
@@ -63,6 +67,11 @@ export class Uproar {
     this.hiss = wind(noise);
     this.rotors = aircraftSound(noise);
     this.jet = jet(noise);
+    this.banks = ([-1, 1] as const).map((side) => ({
+      side,
+      sound: tailpipe(side, noise, () => this.crankTime),
+      tips: [0, 1].map(() => ({ ...motor, axis: new Vector3() })),
+    }));
   }
 
   reset() {
@@ -114,19 +123,30 @@ export class Uproar {
       cutoff: 630 + 1850 * rpm + 630 * load,
       pace,
     });
-    stage.loop("exhaust", contact(body, 0, 0.34, -2.13), motor, exhaust, {
-      hz,
-      gain,
-      cutoff: 310 + 770 * rpm + 820 * load,
-      pace,
-      clip: clips.motor,
-    });
+    this.crankTime = stage.ctx.currentTime + 0.009;
+    const share = 0.5 / this.emitters.exhaust.length;
+    for (const { side, sound, tips } of this.banks) {
+      for (const [i, [x, y, z, turn]] of this.emitters.exhaust.entries()) {
+        const send = tips[i];
+        send.axis.set(side * Math.sin(turn), 0, -Math.cos(turn)).applyQuaternion(body.quaternion);
+        stage.loop("exhaust" + side + "." + i, contact(body, -side * x, y, z), send, sound, {
+          hz,
+          gain: gain * share * 1.35,
+          cutoff: 310 + 770 * rpm + 820 * load,
+          pace,
+          clip: clips.motor,
+          at: this.crankTime,
+          boosting,
+          boost: clips.boost,
+          share,
+        });
+      }
+    }
     if (shifted && !thrown)
-      stage.once(at, ground, 0.3, (v) => {
+      stage.once(contact(body, 0, 0.35, 0.26), ground, 0.3, (v) => {
         ping(v, shifted > 0 ? 113 : 168, 51, 0.16, 0.23);
         burst(v, noise, 1340, 270, 0.23, 0.002, 0.12);
       });
-    if (boosting) stage.loop("boost", at, motor, this.jet, { gain: 0.2, clip: clips.boost, pace });
     const ram = r.takedown?.ram;
     if (ram && ram.fired > this.ram) {
       this.ram = ram.fired;

@@ -206,7 +206,7 @@ async function driver(
     return car.root;
   };
   const paint = () => (car.root.getObjectByName("body") as PaintedBody).material[0].color;
-  return { update, dress, paint, teach: street?.teach, root: car.root };
+  return { update, dress, paint, teach: street?.teach, root: car.root, boost };
 }
 
 /** Build the game's response unit once. The pool shares all its meshes and lamp materials. */
@@ -377,7 +377,13 @@ export async function createActors(
     scene.add(art.root);
     return {
       dress: player.dress,
-      emitters: { patrol: chase.audible, aircraft: air.ship },
+      emitters: {
+        patrol: chase.audible,
+        aircraft: air.ship,
+        get exhaust() {
+          return player.boost.nozzles;
+        },
+      },
       update(
         state: JoyrideState,
         dt: number,

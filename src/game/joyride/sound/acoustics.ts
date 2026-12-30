@@ -104,6 +104,8 @@ export interface Send {
   /** The engine and chassis couple to the cabin more strongly than outside sources. */
   own?: boolean;
   bounce?: boolean;
+  /** Unit radiation axis for a directional emitter such as an open exhaust. */
+  axis?: Vector3;
 }
 
 const near = new Vector3();
@@ -251,13 +253,30 @@ export class Acoustics {
     return false;
   }
 
-  private trace(to: Ray, p: Vector3, v: Vector3, send: Send, attenuation: number, cutoff: number) {
+  private trace(
+    to: Ray,
+    p: Vector3,
+    v: Vector3,
+    send: Send,
+    attenuation: number,
+    cutoff: number,
+    plane?: Vector3,
+  ) {
     direction.subVectors(p, this.listener.position);
     const seconds = flight(direction, v);
     direction.addScaledVector(v, -seconds);
     const distance = seconds * SOUND_SPEED;
     if (distance < 1e-4) direction.set(0, 0, -1);
     direction.normalize();
+    if (send.axis) {
+      // A mirror source also mirrors its radiation pattern. Keep the
+      // long-wave rumble around the pipe and shade the hiss behind it.
+      let cosine = -direction.dot(send.axis);
+      if (plane) cosine += 2 * direction.dot(plane) * send.axis.dot(plane);
+      const facing = clamp((1 + cosine) * 0.5, 0, 1);
+      attenuation *= 0.68 + 0.32 * facing;
+      cutoff = Math.min(cutoff, 1580 + 18200 * facing * facing);
+    }
     to.derivative = slope(direction, v, this.listener.velocity);
     to.local.copy(direction).applyQuaternion(this.inverse);
     to.distance = distance;
@@ -298,13 +317,14 @@ export class Acoustics {
         send,
         covered ? gain * 0.3 : gain,
         covered ? 940 : 5700 + 3200 * this.wet,
+        up,
       );
     }
     if (this.rib && p.y < 7 && eye.y < STREET.rib.top && direct.distance < 35) {
       mirror.copy(p).y = 2 * STREET.rib.top - p.y;
       reflected.copy(v).y = -v.y;
       structure.surface = 1;
-      this.trace(structure, mirror, reflected, send, 0.27, 7500);
+      this.trace(structure, mirror, reflected, send, 0.27, 7500, up);
       return;
     }
     if (this.shell < 0) return;
@@ -326,7 +346,7 @@ export class Acoustics {
     mirror.copy(p).addScaledVector(axis, -2 * gap);
     reflected.copy(v).addScaledVector(axis, -2 * axis.dot(v));
     structure.surface = this.shell + 3;
-    this.trace(structure, mirror, reflected, send, 0.67 * spread, 5100);
+    this.trace(structure, mirror, reflected, send, 0.67 * spread, 5100, axis);
     if (structure.distance > SOUND_SPEED * 0.6) structure.gain = 0;
   }
 }
