@@ -14,22 +14,23 @@ try {
   page.on("pageerror", (e) => errors.push(e.message));
   await page.goto(new URL("/assets/joyride/CREDITS.md", origin).href);
   const results = await page.evaluate(async () => {
-    const { measuredNode, weights } = await import("/src/game/joyride/sound/hrtf.ts");
+    const { measuredNode, weights, CAPACITY, STRIDE, PATHS } =
+      await import("/src/game/joyride/sound/hrtf.ts");
     const results = [];
     for (const rate of [44100, 48000, 96000]) {
       const ctx = new OfflineAudioContext(2, 4096, rate);
       const node = await measuredNode(ctx, new AbortController().signal);
       if (!node) throw Error("AudioWorklet unavailable. Use localhost or HTTPS.");
-      const packet = new Float32Array(32 * 32);
+      const packet = new Float32Array(CAPACITY * PATHS * STRIDE);
       for (const side of [0, 1]) {
         const input = ctx.createBuffer(1, 4096, rate);
         input.getChannelData(0)[side * 2048] = 1;
         const feed = ctx.createBufferSource();
         feed.buffer = input;
-        const slot = side * 31;
+        const slot = side * (CAPACITY - 1);
         feed.connect(node, 0, slot);
         feed.start();
-        const at = slot * 32;
+        const at = slot * PATHS * STRIDE;
         packet.set([slot + 1, 96, 0, 0, 1, 1, 1, 0], at);
         weights(packet, at + 8, { x: side ? 1 : -1, y: 0, z: 0 });
       }

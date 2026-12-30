@@ -1,11 +1,15 @@
 import { describe, expect, test } from "bun:test";
 import { Quaternion, Vector3 } from "three";
 import { path } from "../src/game/joyride/course";
+import { STOCK } from "../src/game/joyride/garage";
 import { newRun } from "../src/game/joyride/simulation";
+import { launch } from "../src/game/joyride/wreck";
+import { sphereImage } from "../src/game/joyride/sound/reflections";
 import {
   CAPACITY,
   decodeFilters,
   DIRECTIONS,
+  PATHS,
   STRIDE,
   weights,
 } from "../src/game/joyride/sound/hrtf";
@@ -31,14 +35,16 @@ function kernel(rate = 48000) {
     inputs(): number;
     outputs(): number;
     controls(): number;
+    fields(): number;
     filters(): number;
     mix(n: number, dirty: number): void;
   };
   k.init(taps, rate);
+  expect(k.fields()).toBe(PATHS * STRIDE);
   const floats = (ptr: number, n: number) => new Float32Array(k.memory.buffer, ptr, n);
   floats(k.filters(), filters.length).set(filters);
   const input = floats(k.inputs(), CAPACITY * 128),
-    controls = floats(k.controls(), CAPACITY * 2 * STRIDE);
+    controls = floats(k.controls(), CAPACITY * PATHS * STRIDE);
   const left = floats(k.outputs(), 128),
     right = floats(k.outputs() + 512, 128);
   return { input, controls, left, right, mix: k.mix };
@@ -117,13 +123,48 @@ describe("direct headphone rendering", () => {
     const { input, controls, left, right, mix } = kernel();
     for (let i = 0; i < 511; i++) mix(128, 0);
     set(controls, -1, 0, 182);
-    set(controls, 1, 31 * STRIDE * 2, 182, 32);
+    set(controls, 1, 31 * STRIDE * PATHS, 182, 32);
     input[0] = input[31 * 128] = 1;
     mix(128, 1);
     input.fill(0);
     mix(128, 0);
     expect(power(left)).toBeGreaterThan(1);
     expect(left).toEqual(right);
+  });
+
+  test("all three paths have separate filters and staggered onsets in the last inlet", () => {
+    const { input, controls, left, right, mix } = kernel();
+    const last = (CAPACITY - 1) * STRIDE * PATHS;
+    set(controls, -1, last, 50, 32);
+    set(controls, 1, last + STRIDE, 434, 32);
+    set(controls, 0, last + 2 * STRIDE, 818, 32);
+    input[(CAPACITY - 1) * 128] = 1;
+    mix(128, 1);
+    const first = left.slice();
+    input.fill(0);
+    for (let i = 0; i < 3; i++) mix(128, 0);
+    expect(right).toEqual(first);
+    for (let i = 0; i < 3; i++) mix(128, 0);
+    expect(power(left)).toBeGreaterThan(0.1);
+    expect(left).toEqual(right);
+  });
+
+  test("a culled reflection fades down for one quantum and leaves no unfiltered tail", () => {
+    const { input, controls, left, mix } = kernel();
+    input.fill(1, 0, 128);
+    set(controls, 0);
+    controls[4] = controls[5] = 0;
+    set(controls, 0, STRIDE, 50);
+    for (let i = 0; i < 4; i++) mix(128, i === 0 ? 1 : 0);
+    const before = left[127];
+    controls[STRIDE] = 0;
+    mix(128, 1);
+    expect(before).toBeGreaterThan(0.7);
+    expect(left[0]).toBeCloseTo(before * (127 / 128), 5);
+    expect(left[63]).toBeCloseTo(before * 0.5, 5);
+    expect(left[127]).toBe(0);
+    mix(128, 0);
+    expect(power(left)).toBe(0);
   });
 
   test("moving delay alone produces the expected Doppler pitch, with no runaway extrapolation", () => {
@@ -165,6 +206,56 @@ describe("direct headphone rendering", () => {
 });
 
 describe("the scene at the two ears", () => {
+  test("radome specular rays obey equal angles, reciprocity, curvature loss and shadow", () => {
+    const eye = new Vector3(10.45, 0.1, 0);
+    const src = new Vector3(21, 12, 34);
+    const centre = new Vector3(),
+      point = new Vector3(),
+      normal = new Vector3();
+    const gain = sphereImage(eye, src, centre, 10, point, normal);
+    const a = point.clone().sub(eye).normalize().reflect(normal);
+    const b = src.clone().sub(point).normalize();
+    expect(a.distanceTo(b)).toBeLessThan(0.001);
+    expect(point.length()).toBeCloseTo(10, 7);
+    expect(gain).toBeGreaterThan(0);
+    expect(gain).toBeLessThan(1);
+    const first = point.clone();
+    expect(sphereImage(src, eye, centre, 10, point, normal)).toBeCloseTo(gain, 4);
+    expect(first.distanceTo(point)).toBeLessThan(0.001);
+    expect(sphereImage(eye, new Vector3(-60, 0, 1), centre, 10, point, normal)).toBe(0);
+    expect(sphereImage(eye, new Vector3(2, 0, 0), centre, 10, point, normal)).toBe(0);
+    expect(
+      sphereImage(new Vector3(20, 0, 0), new Vector3(20, 0, 0), centre, 10, point, normal),
+    ).toBeCloseTo(0.5);
+  });
+
+  test("a tumbling wreck acts as an oriented screen, never muffling its own emission", () => {
+    const state = newRun("arcade", false, STOCK);
+    const { body } = launch(state, "sedan", state.car, {
+      along: 0,
+      across: 0,
+      up: 0,
+      yaw: 0,
+      pitch: 0,
+      roll: 0,
+    });
+    body.p.set(0, 1, 0);
+    const room = new Acoustics(),
+      source = new Motion(),
+      d = new Ray();
+    const camera = { position: new Vector3(-5, 2.5, 0), quaternion: new Quaternion() };
+    function listen(p: Vector3) {
+      room.begin(state, camera, 0.016, "Chase");
+      source.move(p, 0, true);
+      room.paths(source, { level: 1, radius: 10 }, d, new Ray(), new Ray());
+      return d.cutoff;
+    }
+    const other = new Vector3(5, 2.5, 0);
+    expect(listen(other)).toBeGreaterThan(10000);
+    body.turn.setFromAxisAngle(new Vector3(1, 0, 0), Math.PI / 2);
+    expect(listen(other)).toBe(1150);
+    expect(listen(body.p)).toBeGreaterThan(10000);
+  });
   test("retarded position and slope include both velocities, without a derivative across a cut", () => {
     const distance = new Vector3(34.3, 0, 0),
       car = new Vector3(-46, 0, 0);
@@ -185,6 +276,7 @@ describe("the scene at the two ears", () => {
     const room = new Acoustics(),
       source = new Motion(),
       direct = new Ray(),
+      road = new Ray(),
       image = new Ray();
     const send = { level: 1, radius: 10, bounce: true };
     function hear(s: number, view: string) {
@@ -192,13 +284,14 @@ describe("the scene at the two ears", () => {
       path(s, 0, 2, camera.position);
       source.move(path(s, -5, 1), 0, true);
       room.begin(r, camera, 0.016, view);
-      room.paths(source, send, direct, image);
+      room.paths(source, send, direct, road, image);
     }
     hear(0, "Chase");
     expect(direct.local.x).toBeLessThan(0);
-    expect(image.gain).toBeGreaterThan(0);
-    expect(image.delay).toBeGreaterThan(direct.delay);
-    expect(image.local.y).toBeLessThan(0);
+    expect(road.gain).toBeGreaterThan(0);
+    expect(road.delay).toBeGreaterThan(direct.delay);
+    expect(road.local.y).toBeLessThan(0);
+    expect(image.gain).toBe(0);
     const before = room.cut;
     camera.quaternion.setFromAxisAngle(new Vector3(0, 1, 0), Math.PI);
     hear(0, "Rear");
@@ -207,6 +300,9 @@ describe("the scene at the two ears", () => {
     hear(640, "Chase");
     expect(image.local.y).toBeGreaterThan(0);
     expect(image.surface).toBe(1);
+    expect(road.gain).toBeGreaterThan(0);
+    expect(road.local.y).toBeLessThan(0);
+    expect(image.delay).toBeGreaterThan(road.delay);
   });
 
   test("yard containers filter sound through the box and leave a clear path over it", () => {
@@ -219,7 +315,7 @@ describe("the scene at the two ears", () => {
     const listen = (height: number) => {
       room.begin(r, { position: path(1450, 6, height), quaternion: new Quaternion() }, 0, "Chase");
       source.move(path(1450, 15, height), 0, true);
-      room.paths(source, { level: 1, radius: 10 }, d, i);
+      room.paths(source, { level: 1, radius: 10 }, d, i, new Ray());
     };
     listen(1);
     expect(d.cutoff).toBe(1150);

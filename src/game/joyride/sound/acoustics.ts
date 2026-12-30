@@ -4,6 +4,7 @@ import { CONTAINERS, GATES, heading, path, STREET } from "../course";
 import { FACILITY } from "../facility";
 import type { JoyrideState, Vec } from "../model";
 import { weights } from "./hrtf";
+import { sphereImage } from "./reflections";
 
 export const SOUND_SPEED = 343;
 const clamp = (a: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, a));
@@ -53,27 +54,23 @@ export function slope(ray: Vector3, v: Vector3, eye: Vector3) {
 
 interface Block {
   p: Vector3;
-  cos: number;
-  sin: number;
-  width: number;
-  length: number;
-  height: number;
+  inverse: Quaternion;
+  half: Vector3;
 }
+const up = new Vector3(0, 1, 0),
+  origin = new Vector3(),
+  delta = new Vector3(),
+  emitted = new Vector3();
 const blocks = CONTAINERS.map((box) => ({
-  p: path(box.s, box.x),
-  cos: Math.cos(heading(box.s)),
-  sin: Math.sin(heading(box.s)),
-  width: box.width,
-  length: box.length,
-  height: 2.6,
+  p: path(box.s, box.x, 1.3),
+  inverse: new Quaternion().setFromAxisAngle(up, heading(box.s)),
+  half: new Vector3(box.width, 1.3, box.length),
 }));
 
 /** Segment vs oriented box. A source mounted on the vehicle is not behind it. */
 function masks(b: Block, ear: Vector3, src: Vector3) {
-  const x = ear.x - b.p.x,
-    z = ear.z - b.p.z;
-  const dx = src.x - ear.x,
-    dz = src.z - ear.z;
+  origin.subVectors(ear, b.p).applyQuaternion(b.inverse);
+  delta.subVectors(src, ear).applyQuaternion(b.inverse);
   let enter = 0,
     leave = 1;
   const slab = (a: number, d: number, half: number) => {
@@ -85,9 +82,9 @@ function masks(b: Block, ear: Vector3, src: Vector3) {
     return leave > enter;
   };
   return (
-    slab(x * b.cos + z * b.sin, dx * b.cos + dz * b.sin, b.width) &&
-    slab(z * b.cos - x * b.sin, dz * b.cos - dx * b.sin, b.length) &&
-    slab(ear.y - b.p.y - b.height / 2, src.y - ear.y, b.height / 2) &&
+    slab(origin.x, delta.x, b.half.x) &&
+    slab(origin.y, delta.y, b.half.y) &&
+    slab(origin.z, delta.z, b.half.z) &&
     enter > 0.001 &&
     leave < 0.999
   );
@@ -148,6 +145,14 @@ export class Acoustics {
   cut = 0;
   private view = "";
 
+  private box() {
+    return (this.vehicles[this.count++] ??= {
+      p: new Vector3(),
+      inverse: new Quaternion(),
+      half: new Vector3(),
+    });
+  }
+
   begin(
     state: JoyrideState,
     camera: Pick<PerspectiveCamera, "position" | "quaternion">,
@@ -162,22 +167,19 @@ export class Acoustics {
     this.count = 0;
     for (const c of state.takedown?.civilians ?? []) {
       if (c.kind === "sedan" || Math.abs(c.s - state.car.s) > 95) continue;
-      const b = (this.vehicles[this.count] ??= {
-        p: new Vector3(),
-        width: 0,
-        length: 0,
-        height: 0,
-        cos: 0,
-        sin: 0,
-      });
-      this.count++;
-      path(c.s, c.x, c.y, b.p);
-      const a = heading(c.s) + c.yaw;
-      b.cos = Math.cos(a);
-      b.sin = Math.sin(a);
-      b.width = c.kind === "truck" ? 1.2 : 1;
-      b.length = c.kind === "truck" ? 3.9 : 2.6;
-      b.height = c.kind === "truck" ? 3.1 : 2.1;
+      const b = this.box();
+      const truck = c.kind === "truck";
+      b.half.set(truck ? 1.2 : 1, truck ? 1.5 : 1, truck ? 3.9 : 2.6);
+      path(c.s, c.x, c.y + (truck ? 1.68 : 1.12), b.p);
+      b.inverse.setFromAxisAngle(up, heading(c.s) + c.yaw);
+    }
+    // The same centre, half extents and orientation as the crash solver.
+    for (const { body } of state.takedown?.wrecks ?? []) {
+      if (body.p.distanceToSquared(camera.position) > 95 ** 2) continue;
+      const b = this.box();
+      b.p.copy(body.p);
+      b.inverse.copy(body.turn).invert();
+      b.half.copy(body.half);
     }
     // Reflect the closest loud arrivals from the same shells seen on screen.
     this.shell = -1;
@@ -222,57 +224,57 @@ export class Acoustics {
     );
   }
 
-  paths(motion: Motion, send: Send, direct: Ray, reflection: Ray) {
+  paths(motion: Motion, send: Send, direct: Ray, road: Ray, structure: Ray) {
     const { position: p, velocity: v } = motion;
     const covered = this.blocked(p);
     this.trace(direct, p, v, send, covered ? 0.42 : 1, covered ? 1150 : 20500);
-    reflection.gain = 0;
+    road.gain = structure.gain = 0;
     if (!send.bounce || direct.gain < 0.018) return;
-    // One dominant first-order image per emitter, independently localised.
-    // The canopy is sparse metal, the wet road stronger at grazing incidence.
     const eye = this.listener.position;
-    if (this.rib && p.y < 7 && direct.distance < 35) {
+    // The road remains audible through every gate. Grazing incidence
+    // strengthens the return, especially on wet asphalt.
+    if (p.y > 0.05 && eye.y > 0.1) {
+      mirror.copy(p).y = -p.y;
+      reflected.copy(v).y = -v.y;
+      const angle = 1 - (p.y + eye.y) / Math.max(0.15, eye.distanceTo(mirror));
+      const gain = 0.15 + 0.12 * angle + 0.16 * this.wet;
+      road.surface = 2;
+      this.trace(
+        road,
+        mirror,
+        reflected,
+        send,
+        covered ? gain * 0.3 : gain,
+        covered ? 940 : 5700 + 3200 * this.wet,
+      );
+    }
+    if (this.rib && p.y < 7 && eye.y < STREET.rib.top && direct.distance < 35) {
       mirror.copy(p).y = 2 * STREET.rib.top - p.y;
       reflected.copy(v).y = -v.y;
-      reflection.surface = 1;
-      this.trace(reflection, mirror, reflected, send, 0.29, 7500);
+      structure.surface = 1;
+      this.trace(structure, mirror, reflected, send, 0.27, 7500);
       return;
     }
-    if (this.shell >= 0) {
-      const { centre, radius } = shells[this.shell];
-      // Local tangent plane at the bisector of source and receiver. A convex
-      // shell spreads the return, so it is quieter than a flat wall.
-      axis
-        .subVectors(eye, centre)
-        .normalize()
-        .add(point.subVectors(p, centre).normalize())
-        .normalize();
-      point.copy(centre).addScaledVector(axis, radius);
-      const gap = axis.dot(p) - axis.dot(point);
-      if (
-        gap > 0 &&
-        gap < 92 &&
-        axis.dot(eye) > axis.dot(point) &&
-        point.y >= RADOME.plinthHeight
-      ) {
-        mirror.copy(p).addScaledVector(axis, -2 * gap);
-        reflected.copy(v).addScaledVector(axis, -2 * axis.dot(v));
-        reflection.surface = this.shell + 3;
-        this.trace(
-          reflection,
-          mirror,
-          reflected,
-          send,
-          0.45 * Math.sqrt(radius / (radius + gap)),
-          5100,
-        );
-        return;
-      }
+    if (this.shell < 0) return;
+    const { centre, radius } = shells[this.shell];
+    if (p.distanceTo(centre) - radius > 92) return;
+    // Refine the point with the emitter's position at emission time, not
+    // its position when the wave reaches the moving camera.
+    emitted.copy(p);
+    let spread = sphereImage(eye, emitted, centre, radius, point, axis);
+    if (!spread) return;
+    if (v.lengthSq() > 0.04) {
+      const leg = eye.distanceTo(point) / SOUND_SPEED;
+      const duration = leg + flight(rel.subVectors(p, point).addScaledVector(v, -leg), v);
+      emitted.addScaledVector(v, -duration);
+      spread = sphereImage(eye, emitted, centre, radius, point, axis);
     }
-    if (p.y < 0.15 || eye.y < 0.1) return;
-    mirror.copy(p).y = -p.y;
-    reflected.copy(v).y = -v.y;
-    reflection.surface = 2;
-    this.trace(reflection, mirror, reflected, send, 0.2 + 0.17 * this.wet, 5700 + 3200 * this.wet);
+    if (!spread || point.y < RADOME.plinthHeight || this.blocked(point)) return;
+    const gap = axis.dot(p) - axis.dot(point);
+    mirror.copy(p).addScaledVector(axis, -2 * gap);
+    reflected.copy(v).addScaledVector(axis, -2 * axis.dot(v));
+    structure.surface = this.shell + 3;
+    this.trace(structure, mirror, reflected, send, 0.67 * spread, 5100);
+    if (structure.distance > SOUND_SPEED * 0.6) structure.gain = 0;
   }
 }

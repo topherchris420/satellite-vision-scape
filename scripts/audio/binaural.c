@@ -4,6 +4,7 @@
 
 #define API(name) __attribute__((export_name(#name)))
 #define VOICES 32
+#define PATHS 3
 #define BLOCK 128
 #define RING 65536
 #define MASK (RING-1)
@@ -11,10 +12,10 @@
 #define DIRS 710
 #define FIELDS 16
 
-// Two independently filtered paths per mono source: direct and first reflection.
+// Each mono emitter feeds a direct path, road image and structure image.
 static float ir[DIRS * (1 + 2 * TAPS)];
 static float in[VOICES][BLOCK], out[2][BLOCK];
-static float ctl[2*VOICES][FIELDS];
+static float ctl[PATHS*VOICES][FIELDS];
 static float history[VOICES][RING];
 static unsigned cursor, age[VOICES], source[VOICES];
 static int length;
@@ -25,16 +26,17 @@ typedef struct {
 } Ear;
 typedef struct {
     unsigned id, cut;
-    float shape[8], itd, pole, gain[2], slope;
+    float shape[8], itd, offset, pole, gain[2], slope, correction;
     int prediction;
     Ear ear[2];
 } Ray;
-static Ray rays[2*VOICES];
+static Ray rays[PATHS*VOICES];
 
 API(inputs) float *inputs(void) { return &in[0][0]; }
 API(outputs) float *outputs(void) { return &out[0][0]; }
 API(filters) float *filters(void) { return ir; }
 API(controls) float *controls(void) { return &ctl[0][0]; }
+API(fields) int fields(void) { return PATHS*FIELDS; }
 API(init) void init(int taps, float sampleRate) {
     length = taps;
     rate = sampleRate;
@@ -96,13 +98,16 @@ static void convolve(float *y, const float *x, const float *h, int n) {
     }
 }
 
-static void render(int slot, int n, int update) {
+static void render(int slot, int voice, int n, int update) {
     const float *p=ctl[slot];
     Ray *r=&rays[slot];
     unsigned id=(unsigned)p[0];
-    if(!id) { r->id=0; return; }
-    int start=id != r->id;
-    int moved=start || r->cut!=(unsigned)p[7];
+    if(!id && !r->id) return;
+    // A path leaving the audible set gets one final fade, never a step to zero.
+    int end=!id;
+    if(end) update=0;
+    int start=id && id != r->id;
+    int moved=start || (!end && r->cut!=(unsigned)p[7]);
     int changed=start;
     const float *bank[4];
     if(update || start) {
@@ -123,38 +128,47 @@ static void render(int slot, int n, int update) {
             }
         }
     }
-    float slope = r->prediction > 0 ? r->slope : 0;
+    // Control packets arrive at display rate, quantised to audio blocks. Steer
+    // the common read head gently over 32 ms instead of stepping the pitch on
+    // every packet. Interaural changes (including head turns) stay fast.
+    float delta=p[1]-0.5f*(r->ear[0].delay+r->ear[1].delay);
+    int jump=moved || (update && __builtin_fabsf(delta)>0.022f*rate);
+    if (jump) r->correction=0;
+    else if (update) r->correction=max(-0.05f,min(0.05f,delta/(0.032f*rate)));
+    float slope = r->prediction > 0 ? r->slope+r->correction : 0;
     if (r->prediction>0) r->prediction-=n;
+    float offset=end ? r->offset : 0.5f*r->itd*p[6];
+    float targetPole=end ? r->pole : p[3];
     float step=1.f/n;
     for(int e=0;e<2;e++) {
         Ear *ear=&r->ear[e];
         float *stream=ear->samples+length;
-        float gain=p[4+e];
-        float goal = max(3, min(RING-BLOCK-4, p[1] + (e ? 0.5f : -0.5f)*r->itd*p[6]));
+        float gain=end ? 0 : p[4+e];
+        float sign=e ? 1 : -1;
+        float goal = max(3, min(RING-BLOCK-4, p[1] + sign*offset));
         if(start) {
             ear->delay=goal;
             ear->low=0;
             for(int i=0;i<length;i++) ear->samples[i]=0;
         }
-        float old=ear->delay, d=old, delta=goal-old;
+        float old=ear->delay, d=old;
         // For cuts, splice two read heads. Never accelerate through the space
         // between cameras. For motion, the slope of time-of-flight IS Doppler.
-        int jump=moved || (update && __builtin_fabsf(delta)>0.022f*rate);
         if(jump) d=goal;
-        float chase=update && !jump ? delta*step*0.45f : 0;
-        float increment=max(-0.65f,min(0.65f,slope+max(-0.08f,min(0.08f,chase))));
+        float turn=jump ? 0 : sign*(offset-r->offset)*step;
+        float increment=max(-0.9f,min(0.9f,slope+turn));
         float low=ear->low;
-        const float *ring=history[slot>>1];
+        const float *ring=history[voice];
         for(int i=0;i<n;i++) {
             unsigned t=cursor+i;
-            unsigned valid=age[slot>>1]+i+1;
+            unsigned valid=age[voice]+i+1;
             float x=sample(ring,t,valid,d);
             float blend=(i+1)*step;
             if(jump && !start) {
                 float prev=sample(ring,t,valid,old);
                 x=prev+(x-prev)*blend;
             }
-            float pole=start ? p[3] : r->pole+(p[3]-r->pole)*blend;
+            float pole=start ? targetPole : r->pole+(targetPole-r->pole)*blend;
             low=x+pole*(low-x);
             stream[i]=low;
             d=max(3,min(RING-BLOCK-4,d+increment));
@@ -167,7 +181,7 @@ static void render(int slot, int n, int update) {
             interpolate(ear->kernel,bank,p+12,e);
         }
         convolve(now,stream,ear->kernel,n);
-        float before=start ? gain : r->gain[e];
+        float before=start ? (age[voice] ? 0 : gain) : r->gain[e];
         for(int i=0;i<n;i++) {
             float mix=(i+1)*step;
             float v=changed && !start ? was[i]+(now[i]-was[i])*mix : now[i];
@@ -178,23 +192,23 @@ static void render(int slot, int n, int update) {
     }
     r->id=id;
     r->cut=(unsigned)p[7];
-    r->pole=p[3];
+    r->pole=targetPole;
+    r->offset=offset;
 }
 
 API(mix) void mix(int n, int update) {
     if(length<4 || length>TAPS || n<1 || n>BLOCK) return;
     for(int i=0;i<n;i++) out[0][i]=out[1][i]=0;
     for(int k=0;k<VOICES;k++) {
-        unsigned id=(unsigned)ctl[2*k][0];
+        unsigned id=(unsigned)ctl[PATHS*k][0];
         if(source[k]!=id) {
             source[k]=id;
             age[k]=0;
-            rays[2*k].id=rays[2*k+1].id=0;
+            for(int j=0;j<PATHS;j++) rays[PATHS*k+j].id=0;
         }
         if(!id) continue;
         for(int i=0;i<n;i++) history[k][(cursor+i)&MASK]=in[k][i];
-        render(2*k,n,update);
-        render(2*k+1,n,update);
+        for(int j=0;j<PATHS;j++) render(PATHS*k+j,k,n,update);
         if(age[k]<RING) age[k]+=n;
     }
     cursor+=n;

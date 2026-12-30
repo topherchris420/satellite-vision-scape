@@ -7,6 +7,8 @@ export const DIRECTIONS = 710;
 const RATE = 48000;
 const TAPS = 128;
 export const CAPACITY = 32;
+/** Direct, road and one nearby structure. These share a single emission history. */
+export const PATHS = 3;
 export const STRIDE = 16;
 
 /** Relative to the ears, +X is right, +Y up and -Z ahead. SOFA angles increase to the left. */
@@ -102,6 +104,6 @@ export async function measuredNode(ctx: BaseAudioContext, signal: AbortSignal) {
     channelCount: 1,
     channelCountMode: "explicit",
     outputChannelCount: [2],
-    processorOptions: { module, ...bank },
+    processorOptions: { module, ...bank, voices: CAPACITY, fields: STRIDE * PATHS },
   });
 }

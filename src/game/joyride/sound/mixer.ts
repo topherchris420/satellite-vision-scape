@@ -2,7 +2,7 @@ import type { PerspectiveCamera } from "three";
 import type { JoyrideState, Vec } from "../model";
 import type { Settings } from "../settings";
 import { Acoustics, Motion, Ray, type Send } from "./acoustics";
-import { CAPACITY, measuredNode, STRIDE } from "./hrtf";
+import { CAPACITY, measuredNode, PATHS, STRIDE } from "./hrtf";
 
 /** One physical source. Oscillators at the same contact may share its inlet.
  * Nothing at a different position enters this signal before the ears. */
@@ -10,13 +10,20 @@ export class Voice {
   readonly input: GainNode;
   readonly motion = new Motion();
   readonly direct = new Ray();
-  readonly image = new Ray();
+  readonly road = new Ray();
+  readonly structure = new Ray();
+  readonly returns = [
+    { ray: this.road, index: 1, voice: this },
+    { ray: this.structure, index: 2, voice: this },
+  ];
+  jumps = 0;
   readonly nodes: AudioScheduledSourceNode[] = [];
   native?: ReturnType<typeof nativePath>;
   // A loop name is always paired with the same factory.
   update?: (params: never) => void;
   seen = true;
   expires = Infinity;
+  stops = Infinity;
   retired = false;
 
   constructor(
@@ -37,8 +44,16 @@ export class Voice {
     if (this.retired) return;
     const now = this.ctx.currentTime;
     this.input.gain.setTargetAtTime(0, now, 0.012);
-    this.expires = now + 0.06 + this.direct.delay;
+    this.stops = now + 0.06;
+    this.expires = this.stops + this.tail();
     this.retired = true;
+  }
+  tail() {
+    return Math.max(
+      this.direct.delay,
+      this.road.gain ? this.road.delay : 0,
+      this.structure.gain ? this.structure.delay : 0,
+    );
   }
   dispose() {
     for (const node of this.nodes) {
@@ -107,7 +122,8 @@ const glide = 0.014;
 export class Soundstage {
   private readonly slots: (Voice | undefined)[] = Array(CAPACITY);
   private readonly live = new Map<string, Voice>();
-  private readonly params = new Float32Array(CAPACITY * 2 * STRIDE);
+  private readonly params = new Float32Array(CAPACITY * PATHS * STRIDE);
+  private readonly returns: Voice["returns"] = [];
   private readonly field = new Acoustics();
   private readonly native: GainNode;
   private readonly measured: GainNode;
@@ -187,7 +203,7 @@ export class Soundstage {
         v.native = nativePath(this.ctx, this.native, this.mode !== "speakers");
         v.input.connect(v.native.input);
       }
-      if (v.direct.delay > 0) v.native.place(v.direct, this.field.cut);
+      if (v.direct.delay > 0) v.native.place(v.direct, this.field.cut + v.jumps);
     }
   }
   private route() {
@@ -260,7 +276,7 @@ export class Soundstage {
       this.live.set(name, v);
     }
     v.seen = true;
-    v.motion.move(p, this.dt);
+    if (v.motion.move(p, this.dt)) v.jumps++;
     const update = v.update as (values: T) => void;
     update(params);
   }
@@ -271,9 +287,9 @@ export class Soundstage {
     const v = this.acquire(send, true);
     if (!v) return;
     v.motion.move(p, 0, true);
+    v.stops = this.ctx.currentTime + seconds;
     v.expires =
-      this.ctx.currentTime +
-      seconds +
+      v.stops +
       Math.min(0.6, 0.08 + this.field.listener.position.distanceTo(v.motion.position) / 300);
     play(v);
   }
@@ -299,30 +315,38 @@ export class Soundstage {
     }
     this.next = now + 1 / 120;
     this.params.fill(0);
+    this.returns.length = 0;
+    const rate = this.ctx.sampleRate;
+    // Time-domain convolution costs roughly four times as much at 96 kHz.
+    // Always localise every direct arrival. Cull the quietest echoes first.
+    let budget = rate > 64000 ? 40 : 64;
     for (const v of this.slots) {
       if (!v) continue;
-      const { direct, image, motion, send } = v;
-      this.field.paths(motion, send, direct, image);
+      const { direct, road, structure, motion, send } = v;
+      this.field.paths(motion, send, direct, road, structure);
+      if (v.stops !== Infinity) v.expires = Math.max(v.expires, v.stops + 0.008 + v.tail());
+      const cut = this.field.cut + v.jumps;
       if (v.native) {
         if (this.active && now > this.discard) {
           v.input.disconnect(v.native.input);
           v.native.dispose();
           v.native = undefined;
-        } else v.native.place(direct, this.field.cut);
+        } else v.native.place(direct, cut);
       }
       if (this.routed) {
-        const at = v.slot * 2 * STRIDE;
-        direct.write(this.params, at, v.serial, this.field.cut, this.ctx.sampleRate, this.head);
-        if (image.gain > 0.001)
-          image.write(
-            this.params,
-            at + STRIDE,
-            v.serial,
-            this.field.cut,
-            this.ctx.sampleRate,
-            this.head,
-          );
+        const at = v.slot * PATHS * STRIDE;
+        direct.write(this.params, at, v.serial, cut, rate, this.head);
+        budget--;
+        for (const echo of v.returns) {
+          if (echo.ray.gain > 0.002) this.returns.push(echo);
+        }
       }
+    }
+    if (this.returns.length > budget) this.returns.sort((a, b) => b.ray.gain - a.ray.gain);
+    for (let i = 0; i < Math.min(budget, this.returns.length); i++) {
+      const { ray, index, voice } = this.returns[i];
+      const at = (voice.slot * PATHS + index) * STRIDE;
+      ray.write(this.params, at, voice.serial, this.field.cut + voice.jumps, rate, this.head);
     }
     // Copy the compact control packet. No source audio crosses the main thread.
     if (this.routed) this.worklet!.port.postMessage(this.params);
@@ -332,6 +356,7 @@ export class Soundstage {
     this.next = 0;
     for (const v of this.slots) if (v) this.free(v);
     this.live.clear();
+    this.returns.length = 0;
     this.params.fill(0);
     this.worklet?.port.postMessage(this.params);
   }

@@ -1,16 +1,18 @@
 // One mono input per source, with independent direct and reflected HRIRs.
 // No promises, fetch, console or per-quantum allocation on the normal 128-frame path.
 class JoyrideEars extends AudioWorkletProcessor {
-  constructor({ processorOptions: { module, filters, taps } }) {
+  constructor({ processorOptions: { module, filters, taps, voices, fields } }) {
     super();
     this.kernel = new WebAssembly.Instance(module).exports;
+    if (this.kernel.fields() !== fields) throw new Error("Incompatible Joyride spatial kernel");
     const { memory, inputs, outputs, controls } = this.kernel;
     const floats = (ptr, size) => new Float32Array(memory.buffer, ptr, size);
     this.kernel.init(taps, sampleRate);
     floats(this.kernel.filters(), filters.length).set(filters);
-    this.sources = Array.from({ length: 32 }, (_, i) => floats(inputs() + 512 * i, 128));
+    this.fields = fields;
+    this.sources = Array.from({ length: voices }, (_, i) => floats(inputs() + 512 * i, 128));
     this.output = [floats(outputs(), 128), floats(outputs() + 512, 128)];
-    this.params = floats(controls(), 32 * 2 * 16);
+    this.params = floats(controls(), voices * fields);
     this.dirty = false;
     this.alive = true;
     let first = true;
@@ -32,8 +34,8 @@ class JoyrideEars extends AudioWorkletProcessor {
     const pair = outputs[0];
     for (let pos = 0; pos < pair[0].length; pos += 128) {
       const n = Math.min(128, pair[0].length - pos);
-      for (let i = 0; i < 32; i++) {
-        if (!this.params[32 * i]) continue;
+      for (let i = 0; i < this.sources.length; i++) {
+        if (!this.params[this.fields * i]) continue;
         const input = inputs[i][0];
         const source = this.sources[i];
         if (!input) source.fill(0);
