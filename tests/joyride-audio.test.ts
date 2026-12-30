@@ -1,0 +1,231 @@
+import { describe, expect, test } from "bun:test";
+import { Quaternion, Vector3 } from "three";
+import { path } from "../src/game/joyride/course";
+import { newRun } from "../src/game/joyride/simulation";
+import {
+  CAPACITY,
+  decodeFilters,
+  DIRECTIONS,
+  STRIDE,
+  weights,
+} from "../src/game/joyride/sound/hrtf";
+import {
+  Acoustics,
+  flight,
+  Motion,
+  Ray,
+  slope,
+  SOUND_SPEED,
+} from "../src/game/joyride/sound/acoustics";
+
+const read = (name: string) =>
+  Bun.file(new URL("../public/assets/joyride/" + name, import.meta.url)).arrayBuffer();
+const packed = await read("kemar.bin");
+const module = await WebAssembly.compile(await read("binaural.wasm"));
+
+function kernel(rate = 48000) {
+  const { filters, taps } = decodeFilters(packed, rate);
+  const k = new WebAssembly.Instance(module).exports as {
+    memory: WebAssembly.Memory;
+    init(taps: number, rate: number): void;
+    inputs(): number;
+    outputs(): number;
+    controls(): number;
+    filters(): number;
+    mix(n: number, dirty: number): void;
+  };
+  k.init(taps, rate);
+  const floats = (ptr: number, n: number) => new Float32Array(k.memory.buffer, ptr, n);
+  floats(k.filters(), filters.length).set(filters);
+  const input = floats(k.inputs(), CAPACITY * 128),
+    controls = floats(k.controls(), CAPACITY * 2 * STRIDE);
+  const left = floats(k.outputs(), 128),
+    right = floats(k.outputs() + 512, 128);
+  return { input, controls, left, right, mix: k.mix };
+}
+
+const power = (a: Float32Array) => a.reduce((s, v) => s + v * v, 0);
+const peak = (a: Float32Array) => a.indexOf(Math.max(...a));
+function set(a: Float32Array, x: number, offset = 0, delay = 50, id = 1) {
+  a.set([id, delay, 0, 0, 1, 1, 1, 0], offset);
+  weights(a, offset + 8, { x, y: 0, z: x ? 0 : -1 });
+}
+
+describe("direct headphone rendering", () => {
+  test("the grid wraps to the front, covers the pole and never indexes outside the bank", () => {
+    const a = new Float32Array(8);
+    for (let i = -180; i <= 180; i += 3) {
+      const angle = (i * Math.PI) / 180;
+      for (let j = -90; j <= 90; j += 5) {
+        const el = (j * Math.PI) / 180;
+        weights(a, 0, {
+          x: Math.sin(angle) * Math.cos(el),
+          y: Math.sin(el),
+          z: -Math.cos(angle) * Math.cos(el),
+        });
+        expect(a.subarray(0, 4).every((n) => n >= 0 && n < DIRECTIONS && Number.isInteger(n))).toBe(
+          true,
+        );
+        expect(a.subarray(4).reduce((s, v) => s + v, 0)).toBeCloseTo(1, 5);
+        expect(Math.min(...a)).toBeGreaterThanOrEqual(0);
+        if (j === 90) expect(a[2]).toBe(709);
+      }
+    }
+    weights(a, 0, { x: 0, y: 0, z: -1 });
+    expect(a[0]).toBe(260);
+    expect(a[4]).toBe(1);
+    weights(a, 0, { x: 0.00000001, y: 0, z: -1 });
+    expect(a[1]).toBe(260);
+    expect(a[5]).toBeCloseTo(1);
+    expect(() => decodeFilters(new ArrayBuffer(123), 48000)).toThrow();
+    expect(() => decodeFilters(packed, 192000)).toThrow();
+  });
+
+  for (const rate of [32000, 44100, 48000, 96000])
+    test("subsample delays and ear levels at " + rate + " Hz", () => {
+      const { input, controls, left, right, mix } = kernel(rate);
+      set(controls, -1);
+      input[0] = 1;
+      mix(128, 1);
+      const difference = ((peak(right) - peak(left)) * 48000) / rate;
+      expect(Math.abs(difference - 34)).toBeLessThan(3);
+      expect(power(left)).toBeGreaterThan(power(right) * 8);
+      expect(power(right)).toBeGreaterThan(0.01);
+      const before = left.slice();
+      set(controls, 1, 0, 50, 2);
+      mix(128, 1);
+      expect(right).toEqual(before);
+    });
+
+  test("a reflection has a distinct direction and travel time, and an evicted slot has no tail", () => {
+    const { input, controls, left, right, mix } = kernel();
+    set(controls, -1);
+    set(controls, 1, STRIDE, 434);
+    input[0] = 1;
+    mix(128, 1);
+    const first = left.slice();
+    input.fill(0);
+    for (let i = 0; i < 3; i++) mix(128, 0);
+    expect(right).toEqual(first);
+    set(controls, -1, 0, 562, 2);
+    controls[STRIDE] = 0;
+    mix(128, 1);
+    expect(power(left) + power(right)).toBe(0);
+  });
+
+  test("simultaneous independent slots add after filtering, including across ring wrap", () => {
+    const { input, controls, left, right, mix } = kernel();
+    for (let i = 0; i < 511; i++) mix(128, 0);
+    set(controls, -1, 0, 182);
+    set(controls, 1, 31 * STRIDE * 2, 182, 32);
+    input[0] = input[31 * 128] = 1;
+    mix(128, 1);
+    input.fill(0);
+    mix(128, 0);
+    expect(power(left)).toBeGreaterThan(1);
+    expect(left).toEqual(right);
+  });
+
+  test("moving delay alone produces the expected Doppler pitch, with no runaway extrapolation", () => {
+    const { input, controls, left, mix } = kernel();
+    const pitch = 1000;
+    set(controls, 0, 0, 450);
+    controls[2] = -0.1;
+    const samples: number[] = [];
+    for (let j = 0; j < 50; j++) {
+      for (let i = 0; i < 128; i++)
+        input[i] = Math.sin((2 * Math.PI * pitch * (128 * j + i)) / 48000);
+      mix(128, Number(j === 0));
+      samples.push(...left);
+    }
+    const frequency = (start: number, end: number) => {
+      const zeros: number[] = [];
+      for (let i = start; i < end; i++) if (samples[i - 1] < 0 && samples[i] >= 0) zeros.push(i);
+      return (48000 * (zeros.length - 1)) / (zeros.at(-1)! - zeros[0]);
+    };
+    expect(Math.abs(frequency(650, 2350) - 1100)).toBeLessThan(2);
+    expect(Math.abs(frequency(2900, 6300) - 1000)).toBeLessThan(1);
+  });
+
+  test("front/back and overhead pinna cues survive interpolation, even at equal distances", () => {
+    const { input, controls, left, mix } = kernel();
+    input[0] = 1;
+    const view = (y: number, z: number, id: number) => {
+      set(controls, 0, 0, 12, id);
+      weights(controls, 8, { x: 0, y, z });
+      mix(128, 1);
+      return left.slice();
+    };
+    const front = view(0, -1, 1),
+      back = view(0, 1, 2),
+      above = view(1, 0, 3);
+    expect(power(front.map((v, i) => v - back[i]))).toBeGreaterThan(0.1);
+    expect(power(front.map((v, i) => v - above[i]))).toBeGreaterThan(0.1);
+  });
+});
+
+describe("the scene at the two ears", () => {
+  test("retarded position and slope include both velocities, without a derivative across a cut", () => {
+    const distance = new Vector3(34.3, 0, 0),
+      car = new Vector3(-46, 0, 0);
+    expect(flight(distance, car)).toBeCloseTo(34.3 / (SOUND_SPEED - 46), 8);
+    expect(slope(distance.normalize(), car, car)).toBeCloseTo(0);
+    expect(slope(distance, car, new Vector3(24, 0, 0))).toBeCloseTo(-70 / 297);
+    const motion = new Motion();
+    motion.move(car, 0);
+    motion.move(new Vector3(-45, 0, 0), 0.02);
+    expect(motion.velocity.x).toBeGreaterThan(25);
+    expect(motion.move(distance, 0.02)).toBe(true);
+    expect(motion.velocity.length()).toBe(0);
+  });
+
+  test("turning the camera reverses left and right, the road and a gate return from opposite elevations", () => {
+    const r = newRun();
+    const camera = { position: path(0, 0, 2), quaternion: new Quaternion() };
+    const room = new Acoustics(),
+      source = new Motion(),
+      direct = new Ray(),
+      image = new Ray();
+    const send = { level: 1, radius: 10, bounce: true };
+    function hear(s: number, view: string) {
+      r.car.s = s;
+      path(s, 0, 2, camera.position);
+      source.move(path(s, -5, 1), 0, true);
+      room.begin(r, camera, 0.016, view);
+      room.paths(source, send, direct, image);
+    }
+    hear(0, "Chase");
+    expect(direct.local.x).toBeLessThan(0);
+    expect(image.gain).toBeGreaterThan(0);
+    expect(image.delay).toBeGreaterThan(direct.delay);
+    expect(image.local.y).toBeLessThan(0);
+    const before = room.cut;
+    camera.quaternion.setFromAxisAngle(new Vector3(0, 1, 0), Math.PI);
+    hear(0, "Rear");
+    expect(room.cut).toBeGreaterThan(before);
+    expect(direct.local.x).toBeGreaterThan(0);
+    hear(640, "Chase");
+    expect(image.local.y).toBeGreaterThan(0);
+    expect(image.surface).toBe(1);
+  });
+
+  test("yard containers filter sound through the box and leave a clear path over it", () => {
+    const r = newRun();
+    r.car.s = 1450;
+    const room = new Acoustics(),
+      source = new Motion(),
+      d = new Ray(),
+      i = new Ray();
+    const listen = (height: number) => {
+      room.begin(r, { position: path(1450, 6, height), quaternion: new Quaternion() }, 0, "Chase");
+      source.move(path(1450, 15, height), 0, true);
+      room.paths(source, { level: 1, radius: 10 }, d, i);
+    };
+    listen(1);
+    expect(d.cutoff).toBe(1150);
+    const blocked = d.gain;
+    listen(4);
+    expect(d.cutoff).toBeGreaterThan(10000);
+    expect(d.gain).toBeGreaterThan(2 * blocked);
+  });
+});

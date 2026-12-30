@@ -689,6 +689,8 @@ export function Joyride() {
                   {performance.p95 > 1000 ? ">1000" : performance.p95} ms
                   <br />
                   {performance.graphics} · Last frame {performance.width} × {performance.height}
+                  <br />
+                  {performance.audio}
                 </div>
               )}
               <div className="joy-cta">

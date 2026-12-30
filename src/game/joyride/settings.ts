@@ -32,6 +32,9 @@ export interface Settings {
   ghost: boolean;
   sound: boolean;
   music: boolean;
+  audioMode: "measured" | "native" | "speakers";
+  /** Interaural delay relative to the measuring head. */
+  headSize: 0.92 | 1 | 1.08;
 }
 
 /** A first visit follows the system's own preferences. */
@@ -54,6 +57,8 @@ export function defaults(reducedMotion = false): Settings {
     ghost: true,
     sound: true,
     music: true,
+    audioMode: "measured",
+    headSize: 1,
   };
 }
 
@@ -75,6 +80,8 @@ const allowed: { [K in keyof Settings]: readonly Settings[K][] } = {
   ghost: [true, false],
   sound: [true, false],
   music: [true, false],
+  audioMode: ["measured", "native", "speakers"],
+  headSize: [0.92, 1, 1.08],
 };
 
 /** Keep each saved choice that still exists. Ignore the rest, one by one. */

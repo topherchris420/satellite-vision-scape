@@ -74,6 +74,32 @@ export function JoyrideOptions({
     <div className="joy-content joy-options">
       <h2>Options</h2>
       <Choice
+        legend="Spatial sound"
+        name="audioMode"
+        value={settings.audioMode}
+        options={[
+          ["measured", "Headphones"],
+          ["native", "Browser HRTF"],
+          ["speakers", "Speakers"],
+        ]}
+        change={change}
+        note="Headphones uses measured ear responses for each source. Turn off virtual surround on your device. Browser HRTF is the lighter fallback."
+      />
+      {settings.audioMode === "measured" && (
+        <Choice
+          legend="Head size"
+          name="headSize"
+          value={settings.headSize}
+          options={[
+            [0.92, "Small"],
+            [1, "Standard"],
+            [1.08, "Large"],
+          ]}
+          change={change}
+          note="Changes the timing between ears. Pick the setting that makes passing cars easiest to locate."
+        />
+      )}
+      <Choice
         legend="Graphics"
         name="graphics"
         value={settings.graphics}

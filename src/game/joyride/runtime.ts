@@ -151,6 +151,7 @@ export async function createRuntime(canvas: HTMLCanvasElement, hooks: Hooks, ini
     camera.updateProjectionMatrix();
     world.strain(budget.pixels / (ceiling * settings.resolution ** 2));
     world.render(camera, state, { ...choice, focus }, actors.submit, actors.movers);
+    if (running) audio.update(state, lapse, dt, camera, body, cut ?? (rear ? "Rear" : VIEWS[view]));
   }
 
   /** The garage: the parked car, and whatever is on it. */
@@ -235,7 +236,6 @@ export async function createRuntime(canvas: HTMLCanvasElement, hooks: Hooks, ini
     }
     try {
       render(frames.at(state, accumulator / STEP), dt * pace, dt);
-      audio.update(state, dt * pace, pace);
       jolt();
       const gap = settings.ghost ? rival?.gap(state.car.s, state.elapsed) : undefined;
       hooks.present(state, rear ? "Rear" : VIEWS[view], budget.fps, gap, shots.cut);
@@ -262,6 +262,7 @@ export async function createRuntime(canvas: HTMLCanvasElement, hooks: Hooks, ini
 
   audio.setSound(settings.sound);
   audio.setMusic(settings.music);
+  audio.configure(settings);
   // Compile the shaders behind the starting screen, before starting the clock.
   try {
     render(state, 0, 0);
@@ -281,6 +282,7 @@ export async function createRuntime(canvas: HTMLCanvasElement, hooks: Hooks, ini
           width: canvas.width,
           height: canvas.height,
           graphics: (lite ? "Light" : "Full") + (software ? " (software)" : ""),
+          audio: audio.report(),
         }
       );
     },
@@ -290,6 +292,7 @@ export async function createRuntime(canvas: HTMLCanvasElement, hooks: Hooks, ini
       budget.limit(ceiling * next.resolution ** 2);
       audio.setSound(next.sound);
       audio.setMusic(next.music);
+      audio.configure(next);
     },
     /** What the car wears. The ram bar is the only upgrade that shows. */
     dress(look: Look, build: Build = STOCK) {

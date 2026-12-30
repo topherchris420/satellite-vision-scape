@@ -1,128 +1,318 @@
-import type { JoyrideState } from "./model";
+import { Vector3, type Object3D, type PerspectiveCamera } from "three";
+import { WHEEL } from "../vehicles/mustang/body";
+import { heading, path } from "./course";
+import { drivetrain } from "./drivetrain";
+import type { JoyrideState, Vec } from "./model";
+import { conditions, strikeClock } from "./presentation";
+import { Soundstage } from "./sound/mixer";
+import {
+  blast,
+  blades,
+  burst,
+  crush,
+  horn,
+  jet,
+  passing,
+  ping,
+  powertrain,
+  siren,
+  tyre,
+  wind,
+} from "./sound/voices";
 
-/** What the mixer lends: filtered noise, a pitched note and a blow on steel. */
-export interface Kit {
-  ctx: AudioContext;
-  bus: AudioNode;
-  rush(from: number, to: number, peak: number, attack: number, length: number, delay?: number): void;
-  note(frequency: number, peak: number, length: number, type?: OscillatorType): void;
-  strike(speed: number): void;
-  explosion(gap: number, direct: boolean): void;
-} // prettier-ignore
+const intake = powertrain(false),
+  exhaust = powertrain(true);
+const sirens = Array.from({ length: 4 }, (_, i) => siren(i));
+const at = new Vector3();
+const contact = (body: Object3D, right: number, y: number, front: number) =>
+  at.set(-right, y, front).applyQuaternion(body.quaternion).add(body.position);
+const ground = { radius: 10, level: 1, own: true };
+const motor = { ...ground, bounce: true };
+const outside = { radius: 15, level: 1, bounce: true };
 
-/** The sound of a fight: metal, glass, horns, and the drop as time slows. */
-export function uproar() {
-  let bangs = 0,
-    wins = 0,
-    near = 0,
-    wrecks = 0,
-    crashed = false,
-    ready = 0,
-    slow = 1;
-  const honked = new Set<number>();
-  function reset() {
-    bangs = wins = near = wrecks = ready = 0;
-    crashed = false;
-    slow = 1;
-    honked.clear();
+/** Everything tied to a point in the world. Only the radio, music, lock and
+ * score cues bypass this stage. Positions come from the interpolated frame. */
+export class Uproar {
+  private readonly gears = drivetrain();
+  private readonly hornUntil = new Map<number, number>();
+  private readonly strike = strikeClock();
+  private bangs = 0;
+  private hit = 0;
+  private blasts = 0;
+  private made = 0;
+  private lastStrike = -1;
+  private ram = -9;
+  private readonly wheel;
+  private readonly pass;
+  private readonly hiss;
+  private readonly rotors;
+  private readonly jet;
+
+  constructor(
+    readonly stage: Soundstage,
+    private readonly noise: AudioBuffer,
+  ) {
+    this.wheel = tyre(noise);
+    this.pass = passing(noise);
+    this.hiss = wind(noise);
+    this.rotors = blades(noise);
+    this.jet = jet(noise);
   }
 
-  /** A low note sliding from one pitch to another: felt before it is heard. */
-  function slide({ ctx, bus }: Kit, from: number, to: number, peak: number, length: number) {
-    const now = ctx.currentTime;
-    const tone = ctx.createOscillator();
-    const level = ctx.createGain();
-    tone.frequency.setValueAtTime(from, now);
-    tone.frequency.exponentialRampToValueAtTime(to, now + length * 0.8);
-    level.gain.setValueAtTime(0.0001, now);
-    level.gain.exponentialRampToValueAtTime(peak, now + 0.012);
-    level.gain.exponentialRampToValueAtTime(0.0001, now + length);
-    tone.connect(level).connect(bus);
-    tone.onended = () => level.disconnect();
-    tone.start(now);
-    tone.stop(now + length + 0.05);
+  reset() {
+    this.stage.reset();
+    this.bangs = this.hit = this.blasts = this.made = 0;
+    this.lastStrike = -1;
+    this.ram = -9;
+    this.gears.reset();
+    this.hornUntil.clear();
   }
 
-  /** Two notes that do not quite agree, bent as the car goes by. */
-  function horn({ ctx, bus }: Kit, big: boolean, closing: number, pan: number) {
-    const now = ctx.currentTime;
-    const level = ctx.createGain();
-    const side = ctx.createStereoPanner();
-    side.pan.value = pan;
-    const length = 0.75;
-    level.gain.setValueAtTime(0.0001, now);
-    level.gain.exponentialRampToValueAtTime(0.07, now + 0.03);
-    level.gain.setValueAtTime(0.07, now + length * 0.6);
-    level.gain.exponentialRampToValueAtTime(0.0001, now + length);
-    level.connect(side).connect(bus);
-    const bend = 1 + Math.min(0.2, closing / 343);
-    for (const f of big ? [196, 233] : [392, 494]) {
-      const tone = ctx.createOscillator();
-      tone.type = "sawtooth";
-      tone.frequency.setValueAtTime(f * bend, now);
-      tone.frequency.setTargetAtTime(f / bend, now + length * 0.55, 0.07);
-      tone.connect(level);
-      tone.start(now);
-      tone.stop(now + length + 0.05);
-      if (f < 200 || f === 392) tone.onended = () => side.disconnect();
+  private own(
+    r: JoyrideState,
+    dt: number,
+    pace: number,
+    body: Object3D,
+    clips: { motor?: AudioBuffer; boost?: AudioBuffer },
+  ) {
+    const { car, braking, boosting, drifting, water, lock } = r;
+    const { stage, noise } = this;
+    const speed = Math.abs(car.speed);
+    const air = r.airtime > 0;
+    const pedal = boosting
+      ? 1
+      : air
+        ? 0.4
+        : braking
+          ? 0
+          : 0.72 * Math.max(0, Math.min(1, (r.acceleration + 9) / 14));
+    const { rpm, load, shifted } = this.gears.update(dt, speed, pedal, air, Number(drifting));
+    const thrown = r.takedown?.crash;
+    const hz = 12.5 + 96 * rpm,
+      gain = (thrown ? 0.22 : 1) * (0.095 + 0.195 * load);
+    stage.loop("intake", contact(body, 0, 0.78, 1.31), motor, intake, {
+      hz,
+      gain: gain * 0.55,
+      cutoff: 630 + 1850 * rpm + 630 * load,
+      pace,
+    });
+    stage.loop("exhaust", contact(body, 0, 0.34, -2.13), motor, exhaust, {
+      hz,
+      gain,
+      cutoff: 310 + 770 * rpm + 820 * load,
+      pace,
+      clip: clips.motor,
+    });
+    if (shifted && !thrown)
+      stage.once(at, ground, 0.3, (v) => {
+        ping(v, shifted > 0 ? 113 : 168, 51, 0.16, 0.23);
+        burst(v, noise, 1340, 270, 0.23, 0.002, 0.12);
+      });
+    if (boosting) stage.loop("boost", at, motor, this.jet, { gain: 0.2, clip: clips.boost, pace });
+    const ram = r.takedown?.ram;
+    if (ram && ram.fired > this.ram) {
+      this.ram = ram.fired;
+      stage.once(contact(body, ram.side * 0.92, 0.3, -1.3), motor, 0.36, (v) => {
+        burst(v, noise, 4600, 500, 0.36, 0.014, 0.32);
+        ping(v, 139, 42, 0.17, 0.22);
+      });
+    }
+
+    const weather = conditions(r.elapsed, car.s);
+    const gravel = r.yard === "in" || r.roughRoad > 0.2;
+    const sliding = Math.max(
+      drifting ? 1 : 0,
+      braking ? Math.min(0.62, speed / 40) : 0,
+      lock,
+      r.shaken > 0 ? 0.5 : 0,
+    );
+    for (let i = 0; i < 4; i++) {
+      const front = i < 2,
+        side = i % 2 ? 1 : -1;
+      const p = contact(body, side * WHEEL.track, 0.17, front ? WHEEL.frontX : WHEEL.rearX);
+      const pressure = Math.max(0.3, 1 + r.transfer * (front ? 0.36 : -0.36) - side * car.roll * 3);
+      const roll = thrown || air ? 0 : Math.min(1, speed / 38) * pressure;
+      const slip = sliding * roll * (1 - water * 0.68) * (front && drifting ? 0.52 : 1);
+      stage.loop("tyre" + i, p, ground, this.wheel, {
+        hz: 740 + 160 * slip + i * 47 + speed * 2,
+        gain: roll * (0.026 + 0.046 * weather.rain + 0.088 * water) + slip * 0.089,
+        slip: slip * (gravel ? 0.004 : 0.022),
+        cutoff: gravel ? 520 : 750 + i * 56 + slip * 560 + water * 1300,
+        pace,
+      });
+    }
+    for (const side of [-1, 1]) {
+      stage.loop("wind" + side, contact(body, side, 1.12, 0.34), ground, this.hiss, {
+        gain: 0.014 + Math.min(0.11, speed * 0.0018) + 0.025 * weather.rain,
+        cutoff: 290 + speed * 13 + weather.rain * 760,
+        pace,
+      });
+    }
+    if (r.scraping || r.damage > 0.55)
+      stage.loop("scrape", contact(body, Math.sign(car.x) * 0.94, 0.44, 1.3), motor, this.hiss, {
+        gain: r.scraping ? 0.29 : 0.04,
+        cutoff: r.scraping ? 2400 : 6100,
+        pace,
+      });
+  }
+
+  private fleet(r: JoyrideState, pace: number) {
+    const { stage } = this;
+    for (const [i, u] of r.police.entries()) {
+      if (!u.active || Math.abs(u.s - r.car.s) > 140) continue;
+      const heavy = r.takedown?.units[i]?.heavy;
+      stage.loop(
+        "siren" + i,
+        path(u.s, u.x, u.y + 1.98, at),
+        { ...outside, radius: 25 },
+        sirens[i],
+        {
+          hz: (heavy ? 735 : 875) + i * 49,
+          rate: 0.38 + i * 0.19 + r.stars * 0.075 + u.tell ** 3 * 3.4,
+          cutoff: 245 + i * 9,
+          gain: (0.037 + 0.011 * r.stars + 0.042 * u.tell) / Math.sqrt(Math.max(1, r.stars)),
+          pace,
+        },
+      );
+      stage.loop("patrol" + i, path(u.s + 1.34, u.x, u.y + 0.72, at), outside, this.pass, {
+        hz: (heavy ? 54 : 71) + u.speed * 1.82,
+        gain: 0.079 + 0.036 * u.tell,
+        cutoff: 540 + u.speed * 12,
+        pace,
+      });
+    }
+    for (const c of r.takedown?.civilians ?? []) {
+      const ahead = c.s - r.car.s;
+      if (ahead > 88 || ahead < -58) continue;
+      const big = c.kind === "truck",
+        s = Math.abs(c.speed);
+      const p = path(c.s + (c.yaw ? -1.34 : 1.34), c.x, c.y + 0.72, at);
+      stage.loop("traffic" + c.id, p, { ...outside, radius: 9, bounce: big }, this.pass, {
+        hz: (big ? 47 : 75) + s * (big ? 1.5 : 2.5) + (c.id % 7),
+        gain: (big ? 0.142 : 0.072) + s * 0.001,
+        cutoff: 310 + 22 * s,
+        pace,
+      });
+      if (
+        c.yaw &&
+        ahead >= 0 &&
+        ahead < 45 &&
+        Math.abs(c.x - r.car.x) < 3.5 &&
+        !this.hornUntil.has(c.id) &&
+        !r.takedown!.crash
+      )
+        this.hornUntil.set(c.id, r.elapsed + 0.79);
+      const until = this.hornUntil.get(c.id);
+      if (until && r.elapsed < until + 0.16)
+        stage.loop("horn" + c.id, path(c.s - 2, c.x, 1.2, at), outside, horn, {
+          big,
+          honk: r.elapsed < until,
+        });
     }
   }
 
-  return {
-    reset,
-    update(state: JoyrideState, kit: Kit, pace: number) {
-      const game = state.takedown;
-      if (!game) return;
-      const { car, elapsed } = state;
-      const { currentTime: now } = kit.ctx;
-      // Metal, as loud as it is close. A pile-up is many of these: keep them apart.
-      for (; bangs < game.bangs.length; bangs++) {
-        const b = game.bangs[bangs];
-        const from = game.wrecks.find((w) => Math.hypot(w.body.p.x - b.p.x, w.body.p.z - b.p.z) < 5);
-        const gap = from ? Math.hypot(from.body.s - car.s, from.x - car.x) : 60;
-        const loud = b.force / (1 + (gap / 26) ** 2);
-        if (loud < 0.05 || now < ready) continue;
-        ready = now + 0.045;
-        kit.strike(4 + 26 * loud);
-        if (loud > 0.3) kit.rush(5200, 2400, 0.09 * loud, 0.01, 0.55, 0.03);
-      } // prettier-ignore
-      for (const w of game.wrecks) {
-        if (w.id < wrecks) continue;
-        wrecks = w.id + 1;
-        if (w.burning) kit.explosion(Math.hypot(w.body.s - car.s, w.x - car.x), false);
+  private airborne(r: JoyrideState, pace: number) {
+    const { stage, noise } = this;
+    const h = r.heli;
+    if (h && Math.abs(h.s - r.car.s) < 210) {
+      stage.loop("rotor", path(h.s, h.x, h.y + 1.6, at), { ...outside, radius: 35 }, this.rotors, {
+        hz: 11 + h.speed * 0.018,
+        gain: 0.19,
+        cutoff: 315 + 2 * h.speed,
+        pace,
+      });
+    }
+    for (const m of r.missiles)
+      stage.loop("rocket" + m.id, m.p, { ...outside, radius: 16 }, this.jet, { gain: 0.54, pace });
+    for (; this.blasts < r.blasts.length; this.blasts++) {
+      const b = r.blasts[this.blasts];
+      stage.once(path(b.s, b.x, b.y, at), { ...outside, radius: 28 }, 1.86, (v) => blast(v, noise));
+    }
+    const { index } = this.strike(r);
+    if (index > this.lastStrike) {
+      path(r.car.s, 0, 80, at);
+      const angle = heading(r.car.s) + (index % 2 ? 0.34 : -0.42);
+      at.x += 620 * Math.sin(angle);
+      at.z -= 620 * Math.cos(angle);
+      // The bolt is outside the 600 ms moving delay line. Schedule the rest.
+      stage.once(at, { radius: 650, level: 1 }, 4.16, (v) => {
+        const delay = 620 / 343 - 0.6;
+        burst(v, noise, 1600, 95, 0.72, 0.018, 1.35, delay);
+        burst(v, noise, 430, 72, 0.62, 0.24, 2.65, delay + 0.14);
+      });
+    }
+    this.lastStrike = index;
+  }
+
+  private debris(r: JoyrideState, body: Object3D, pace: number, camera: PerspectiveCamera) {
+    const { stage, noise } = this;
+    const game = r.takedown;
+    for (; this.hit < r.impacts.length; this.hit++) {
+      const i = r.impacts[this.hit];
+      const material =
+        i.kind === "barricade"
+          ? "wood"
+          : i.kind === "crater" || i.kind === "landing"
+            ? "road"
+            : "steel";
+      const p = contact(body, 0.94 * i.x, material === "road" ? 0.1 : 0.52, i.z * 2.12);
+      stage.once(p, { ...motor, level: 0.48 + 0.52 * i.force }, 0.92, (v) =>
+        crush(v, noise, i.force, material, pace),
+      );
+    }
+    if (!game) return;
+    for (const w of game.wrecks) {
+      const p = w.body.p;
+      if (w.id >= this.made) {
+        this.made = w.id + 1;
+        if (w.burning) stage.once(p, outside, 1.85, (v) => blast(v, noise));
+        else stage.once(p, outside, 0.87, (v) => crush(v, noise, 0.58, "steel", pace));
       }
-      if (game.log.length > wins) {
-        const { chain, how } = game.log.at(-1)!;
-        wins = game.log.length;
-        // Each link of a chain is a step higher.
-        const root = 55 * 2 ** (Math.min(chain - 1, 7) / 12);
-        slide(kit, root * 3, root * 0.8, how === "pileup" ? 0.3 : 0.6, 0.9);
-        for (const [i, step] of [1, 1.5, 2].entries())
-          kit.note(root * 4 * step, 0.05 - i * 0.008, 0.32 + i * 0.1, "sawtooth");
-        kit.rush(300, 4200, 0.12, 0.16, 0.2);
+      if (p.distanceToSquared(camera.position) > 65 ** 2) continue;
+      const speed = w.body.v.length();
+      const dragging = p.y - w.reach.y < 0.12 && speed > 3;
+      if (dragging || w.burning || (r.elapsed - w.born < 3 && !w.body.rest))
+        stage.loop("wreck" + w.id, p, { radius: 10, level: 1 }, this.hiss, {
+          gain: dragging ? Math.min(0.38, speed * 0.012) : w.burning ? 0.22 : 0.04,
+          cutoff: dragging ? 1280 + speed * 30 : w.burning ? 275 : 3200,
+          pace,
+        });
+    }
+    // Never gate the entire pile-up by the time of a single nearby bang.
+    for (; this.bangs < game.bangs.length; this.bangs++) {
+      const b = game.bangs[this.bangs];
+      if (b.force < 0.11 || at.copy(b.p).distanceToSquared(camera.position) > 86 ** 2) continue;
+      stage.once(b.p, { ...outside, level: 0.22 + 0.47 * b.force }, 0.93, (v) =>
+        crush(v, noise, b.force, "steel", pace),
+      );
+      if (b.pair && b.force > 0.7) {
+        // A piece of glass lands away from the primary sheet-metal sound.
+        at.copy(b.p).addScaledVector(b.v, 0.16);
+        at.x += 1.5 * Math.sin(this.bangs * 8);
+        at.y = 0.08;
+        stage.once(at, { radius: 8, level: 1 }, 0.72, (v) => {
+          burst(v, noise, 6300, 3300, 0.16, 0.004, 0.32, 0.16, "bandpass");
+          ping(v, 3890, 3270, 0.024, 0.27, 0.23);
+        });
       }
-      if (!!game.crash !== crashed) {
-        crashed = !!game.crash;
-        if (crashed) {
-          slide(kit, 130, 24, 0.85, 1.4);
-          kit.rush(6000, 140, 0.55, 0.004, 1.3);
-          kit.rush(5400, 7200, 0.14, 0.02, 0.9, 0.06);
-        } else kit.rush(260, 2600, 0.16, 0.3, 0.42);
-      }
-      if (game.nearMisses > near) kit.rush(420, 1900, 0.3, 0.07, 0.24);
-      near = game.nearMisses;
-      // The drop into slow motion, once each time.
-      if (pace < 0.5 && slow >= 0.5) kit.rush(2400, 90, 0.2, 0.05, 0.7);
-      slow = pace;
-      // An oncoming driver sees you before you reach them.
-      for (const c of game.civilians) {
-        const ahead = c.s - car.s;
-        if (c.speed > 0 || ahead < 0 || ahead > 62 || Math.abs(c.x - car.x) > 2.9) continue;
-        if (honked.has(c.id) || game.crash) continue;
-        honked.add(c.id);
-        horn(kit, c.kind === "truck", car.speed - c.speed, Math.max(-0.7, Math.min(0.7, (c.x - car.x) * 0.3)));
-      } // prettier-ignore
-      if (elapsed < 0.1) honked.clear();
-    },
-  };
+    }
+  }
+
+  update(
+    r: JoyrideState,
+    lapse: number,
+    dt: number,
+    camera: PerspectiveCamera,
+    body: Object3D,
+    view: string,
+    clips: { motor?: AudioBuffer; boost?: AudioBuffer },
+  ) {
+    const pace = dt > 0 ? 0.48 + (0.52 * lapse) / dt : 1;
+    this.stage.begin(r, camera, dt, view);
+    this.own(r, lapse, pace, body, clips);
+    this.fleet(r, pace);
+    this.airborne(r, pace);
+    this.debris(r, body, pace, camera);
+    this.stage.end();
+  }
 }

@@ -155,7 +155,7 @@ export class GameAudio {
   }
 
   /** Create (or resume) the audio graph. Must run inside a user gesture. */
-  unlock(): void {
+  unlock({ busesOnly = false } = {}): void {
     if (this.ctx) {
       if (this.ctx.state === "suspended") void this.ctx.resume();
       return;
@@ -197,6 +197,13 @@ export class GameAudio {
       data[i] = (seed / 2147483647) * 2 - 1;
     }
 
+    // Joyride attaches its own independently positioned engine, tyres and
+    // wind. Don't also play a second, centred set of vehicle loops.
+    if (busesOnly) {
+      for (const fn of this.unlockListeners) fn();
+      this.unlockListeners.clear();
+      return;
+    }
     // Engine: sawtooth + sub square through a lowpass, plus diesel clatter.
     const low = ctx.createOscillator();
     low.type = "sawtooth";
