@@ -121,17 +121,29 @@ export function fell(
 }
 
 /** A car from the traffic is hit. It keeps whatever it was doing, off its wheels. */
-export function scatter(state: JoyrideState, c: Civilian, t: Throw, yours: boolean): Wreck {
+export function scatter(
+  state: JoyrideState,
+  c: Civilian,
+  t: Throw,
+  yours: boolean,
+  credit = state.elapsed + 3.5,
+): Wreck {
   const game = state.takedown!;
   game.civilians = game.civilians.filter((o) => o !== c);
   return launch(state, c.kind, c, t, {
     tint: c.tint,
-    credit: yours ? state.elapsed + 3.5 : 0,
+    credit: yours ? credit : 0,
   });
 }
 
 /** The roadblock's cruisers, thrown by whatever came through. */
-export function burst(state: JoyrideState, index: number, along: number, yours: boolean) {
+export function burst(
+  state: JoyrideState,
+  index: number,
+  along: number,
+  yours: boolean,
+  credit = state.elapsed + 4,
+) {
   let count = 0;
   for (const side of [0, 1]) {
     const unit = state.roadblocks[index * 2 + side];
@@ -151,7 +163,7 @@ export function burst(state: JoyrideState, index: number, along: number, yours: 
         yaw: way * 3.4,
         roll: way * 4.2,
       },
-      { credit: yours ? state.elapsed + 4 : 0 },
+      { credit: yours ? credit : 0 },
     ).burning = side === 0;
   }
   return count;

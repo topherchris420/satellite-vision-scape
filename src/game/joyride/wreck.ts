@@ -203,6 +203,80 @@ export function roll(state: JoyrideState, dt: number): number {
   return knock;
 }
 
+type Hit = NonNullable<ReturnType<typeof collide>>;
+const upright: Lump = {
+  p: new Vector3(),
+  v: new Vector3(),
+  spin: new Vector3(),
+  turn: new Quaternion(),
+  half: new Vector3(),
+  s: 0,
+  still: 0,
+  anchor: new Vector3(),
+  rest: false,
+};
+
+/** A loose car can catch a moving wheel or the roof of a truck. Resolve the
+ * actual boxes before deciding which vehicles will stay on their wheels.
+ * The vehicle keeps its share of the axial and angular impulse if it rolls. */
+export function strikeVehicle(w: Wreck, r: Rider & { lateral: number }, kind: WreckKind) {
+  if (Math.abs(r.s - w.body.s) > 14 || Math.abs(r.x - w.x) > 10) return null;
+  const { half, lift, mass } = CARS[kind];
+  const a = heading(r.s),
+    sin = Math.sin(a),
+    cos = Math.cos(a);
+  const { p, v, spin, turn } = upright;
+  upright.half.copy(half);
+  upright.s = r.s;
+  turn.setFromEuler(euler.set(-r.pitch, Math.PI - a - r.yaw, r.roll, "YXZ"));
+  path(r.s, r.x, r.y, p);
+  p.add(ay.set(0, lift, 0).applyQuaternion(turn));
+  before.copy(p);
+  roadVector(r.s, r.speed, r.lateral, 0, v);
+  spin.set(0, 0, 0);
+  const hit = collide(w.body, CARS[w.kind].mass, upright, mass);
+  if (!hit) return null;
+  w.body.spin.clampLength(0, SPIN);
+  measure(w);
+  // Project only the positional correction back onto the driven lane.
+  // Keeping the original lift separate prevents a pitched car creeping.
+  const dx = p.x - before.x,
+    dz = p.z - before.z;
+  r.s += sin * dx - cos * dz;
+  r.x = Math.max(-EDGE, Math.min(EDGE, r.x + cos * dx + sin * dz));
+  const motion: Throw = {
+    along: sin * v.x - cos * v.z,
+    across: cos * v.x + sin * v.z,
+    up: v.y,
+    pitch: cos * spin.x + sin * spin.z,
+    yaw: -spin.y,
+    roll: sin * spin.x - cos * spin.z,
+  };
+  return { hit, motion, change: hit.impulse / mass };
+}
+
+/** A contact patch can survive several ticks. Count the impact once for
+ * audio, body damage and the energy readout. Copy the borrowed vectors. */
+export function recordImpact(state: JoyrideState, a: Wreck, b: Wreck, hit: Hit) {
+  const game = state.takedown!;
+  const { elapsed } = state;
+  for (let k = game.bangs.length - 1; k >= 0 && elapsed - game.bangs[k].t < 0.12; k--) {
+    const pair = game.bangs[k].pair;
+    if (pair?.[0] === a.id && pair[1] === b.id) return;
+  }
+  const { at, velocity, energy } = hit;
+  game.collisions++;
+  game.biggestHit = Math.max(game.biggestHit, energy);
+  game.bangs.push({
+    t: elapsed,
+    p: { x: at.x, y: at.y, z: at.z },
+    v: { x: velocity.x, y: velocity.y, z: velocity.z },
+    force: Math.min(1, Math.sqrt(energy / 145000)),
+    pair: [a.id, b.id],
+    joules: energy,
+  });
+}
+
 /** A real secondary impact can pass credit along, never extend its deadline. */
 export function pile(state: JoyrideState) {
   const { elapsed } = state;
@@ -229,27 +303,7 @@ export function pile(state: JoyrideState) {
         a.credit = Math.max(a.credit, until);
         b.credit = Math.max(b.credit, until);
       }
-      // One patch can remain in contact for several steps. Count the hit once.
-      let repeat = false;
-      for (let k = game.bangs.length - 1; k >= 0 && elapsed - game.bangs[k].t < 0.12; k--) {
-        const pair = game.bangs[k].pair;
-        if (pair?.[0] === a.id && pair[1] === b.id) {
-          repeat = true;
-          break;
-        }
-      }
-      if (repeat) continue;
-      const { at, velocity, energy } = hit;
-      game.collisions++;
-      game.biggestHit = Math.max(game.biggestHit, energy);
-      game.bangs.push({
-        t: elapsed,
-        p: { x: at.x, y: at.y, z: at.z },
-        v: { x: velocity.x, y: velocity.y, z: velocity.z },
-        force: Math.min(1, Math.sqrt(energy / 145000)),
-        pair: [a.id, b.id],
-        joules: energy,
-      });
+      recordImpact(state, a, b, hit);
     }
   }
   return knock;
