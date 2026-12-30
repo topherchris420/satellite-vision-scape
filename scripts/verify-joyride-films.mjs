@@ -36,7 +36,9 @@ try {
       assert.equal(await page.locator(".jr-caption a").getAttribute("href"), await player.getAttribute("src"));
       assert.equal(await page.locator('a[href="/joyride"]').count(), 1);
       assert.equal(requests.length, 0, "A film downloaded before play");
-      const button = page.locator(".jr-picture button");
+      // Keyboard events, unlike clicks, can reach the server-rendered
+      // poster before React has attached the play handler.
+      const button = page.locator(".jr-picture button:enabled");
       if (width < 900) await button.tap();
       else await button.press("Enter");
       await page.waitForFunction(() => document.querySelector("video").currentTime > 0.1);

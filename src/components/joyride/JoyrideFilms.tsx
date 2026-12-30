@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { ArrowLeft, ArrowUpRight, Play } from "lucide-react";
 import rush from "../../../docs/media/pine-gap-joyride-dome-rush.mp4?url";
 import rushPoster from "../../../docs/media/pine-gap-joyride-dome-rush.jpg?url";
@@ -70,14 +70,14 @@ export function JoyrideFilmLinks() {
 type Film = (typeof films)[number];
 
 function Screening({ film }: { film: Film }) {
-  const video = useRef<HTMLVideoElement>(null);
+  const [player, setPlayer] = useState<HTMLVideoElement | null>(null);
   const [started, setStarted] = useState(false);
   const [failed, setFailed] = useState(false);
   return (
     <section className="jr-screen" aria-label={film.title}>
       <div className="jr-picture">
         <video
-          ref={video}
+          ref={setPlayer}
           aria-label={`Joyride · ${film.title}`}
           src={film.src}
           poster={film.poster}
@@ -90,9 +90,9 @@ function Screening({ film }: { film: Film }) {
         {!started && !failed && (
           <button
             type="button"
+            disabled={!player}
             aria-label={`Play ${film.title}`}
             onClick={() => {
-              const player = video.current;
               if (!player) return;
               player.focus();
               // Leave native controls available if the browser declines scripted playback.
