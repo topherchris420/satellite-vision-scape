@@ -7,6 +7,10 @@ import { weights } from "./hrtf";
 import { sphereImage } from "./reflections";
 
 export const SOUND_SPEED = 343;
+const HEAD_RADIUS = 0.0875;
+const MEASURED_AT = 1.4;
+const COVER = 0.42;
+const MUFFLED = 1150;
 export type SoundScene = Pick<JoyrideState, "water" | "takedown"> & {
   car: Pick<JoyrideState["car"], "s">;
 };
@@ -102,6 +106,23 @@ export interface Send {
   bounce?: boolean;
 }
 
+const near = new Vector3();
+/** Continue a ray from one ear through a close emitter to the 1.4 m
+ * measurement sphere. This preserves its incident angle at that pinna.
+ * Return the change in path length relative to the centre-direction
+ * measurement, so that timing and level can be corrected independently. */
+function earWeights(out: Float32Array, at: number, dir: Vector3, d: number, x: number) {
+  near.copy(dir).multiplyScalar(d);
+  near.x -= x;
+  const length = near.length();
+  near.divideScalar(length);
+  const dot = x * near.x;
+  near.multiplyScalar(Math.sqrt(MEASURED_AT ** 2 - x * x + dot * dot) - dot);
+  near.x += x;
+  weights(out, at, near);
+  return length - Math.sqrt(MEASURED_AT ** 2 + x * x - 2 * MEASURED_AT * x * dir.x);
+}
+
 export class Ray {
   readonly local = new Vector3();
   delay = 0;
@@ -110,6 +131,15 @@ export class Ray {
   gain = 0;
   distance = 0;
   surface = 0;
+  /** At a sightline grazing a screen just one ear can be behind it. */
+  shadedEar = 0;
+
+  get monoGain() {
+    return this.gain * (this.shadedEar ? (1 + COVER) / 2 : 1);
+  }
+  get monoCutoff() {
+    return this.shadedEar ? Math.sqrt(this.cutoff * MUFFLED) : this.cutoff;
+  }
 
   /** Write a path to the worklet. Near-field level correction uses the actual
    * distances to the ears relative to the 1.4 m measurement, not hard-panning. */
@@ -117,17 +147,28 @@ export class Ray {
     out[at] = id;
     out[at + 1] = this.delay * rate;
     out[at + 2] = this.derivative;
-    out[at + 3] = Math.exp((-2 * Math.PI * this.cutoff) / rate);
+    const pole = Math.exp((-2 * Math.PI * this.cutoff) / rate);
+    const shaded = this.shadedEar
+      ? Math.exp((-2 * Math.PI * Math.min(this.cutoff, MUFFLED)) / rate)
+      : pole;
+    out[at + 3] = this.shadedEar < 0 ? shaded : pole;
+    out[at + 16] = this.shadedEar > 0 ? shaded : pole;
     let balance = 1;
-    if (this.distance < 1.4) {
+    const close = this.distance < MEASURED_AT;
+    out[at + 17] = +close;
+    out[at + 18] = 0;
+    if (close) {
       const d = Math.max(0.22, this.distance),
-        r = 0.0875 * head;
+        r = HEAD_RADIUS * head;
       const side = (2 * d * r * this.local.x) / (d * d + r * r);
-      const ref = (2 * 1.4 * r * this.local.x) / (1.4 ** 2 + r * r);
+      const ref = (2 * MEASURED_AT * r * this.local.x) / (MEASURED_AT ** 2 + r * r);
       balance = Math.pow(((1 + side) * (1 - ref)) / ((1 - side) * (1 + ref)), 0.25);
+      const left = earWeights(out, at + 20, this.local, d, -r);
+      const right = earWeights(out, at + 28, this.local, d, r);
+      out[at + 18] = ((right - left) * rate) / SOUND_SPEED;
     }
-    out[at + 4] = this.gain / balance;
-    out[at + 5] = this.gain * balance;
+    out[at + 4] = (this.gain / balance) * (this.shadedEar < 0 ? COVER : 1);
+    out[at + 5] = this.gain * balance * (this.shadedEar > 0 ? COVER : 1);
     out[at + 6] = head;
     out[at + 7] = cut * 64 + this.surface;
     weights(out, at + 8, this.local);
@@ -139,6 +180,8 @@ export class Ray {
 export class Acoustics {
   readonly listener = new Motion();
   readonly inverse = new Quaternion();
+  private readonly left = new Vector3();
+  private readonly right = new Vector3();
   private readonly vehicles: Block[] = [];
   private count = 0;
   private shell = -1;
@@ -161,10 +204,14 @@ export class Acoustics {
     camera: Pick<PerspectiveCamera, "position" | "quaternion">,
     dt: number,
     view: string,
+    head = 1,
   ) {
     if (this.listener.move(camera.position, dt, view !== this.view)) this.cut++;
     this.view = view;
     this.inverse.copy(camera.quaternion).invert();
+    this.right.set(HEAD_RADIUS * head, 0, 0).applyQuaternion(camera.quaternion);
+    this.left.copy(camera.position).sub(this.right);
+    this.right.add(camera.position);
     this.cabin = view === "Cockpit";
     this.wet = state.water;
     this.count = 0;
@@ -198,10 +245,9 @@ export class Acoustics {
     this.rib = GATES.some(([lo, hi]) => state.car.s >= lo && state.car.s <= hi);
   }
 
-  private blocked(src: Vector3) {
-    for (const b of blocks) if (masks(b, this.listener.position, src)) return true;
-    for (let i = 0; i < this.count; i++)
-      if (masks(this.vehicles[i], this.listener.position, src)) return true;
+  private blocked(src: Vector3, ear = this.listener.position) {
+    for (const b of blocks) if (masks(b, ear, src)) return true;
+    for (let i = 0; i < this.count; i++) if (masks(this.vehicles[i], ear, src)) return true;
     return false;
   }
 
@@ -229,8 +275,11 @@ export class Acoustics {
 
   paths(motion: Motion, send: Send, direct: Ray, road: Ray, structure: Ray) {
     const { position: p, velocity: v } = motion;
-    const covered = this.blocked(p);
-    this.trace(direct, p, v, send, covered ? 0.42 : 1, covered ? 1150 : 20500);
+    const left = this.blocked(p, this.left);
+    const right = this.blocked(p, this.right);
+    const covered = left && right;
+    direct.shadedEar = Number(right) - Number(left);
+    this.trace(direct, p, v, send, covered ? COVER : 1, covered ? MUFFLED : 20500);
     road.gain = structure.gain = 0;
     if (!send.bounce || direct.gain < 0.018) return;
     const eye = this.listener.position;

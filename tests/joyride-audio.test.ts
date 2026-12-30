@@ -58,6 +58,47 @@ function set(a: Float32Array, x: number, offset = 0, delay = 50, id = 1) {
 }
 
 describe("direct headphone rendering", () => {
+  test("a close pinna sees a different angle, with continuous timing at the measurement radius", () => {
+    const { input, controls, left, right, mix } = kernel();
+    const source = new Ray();
+    source.gain = 1;
+    source.distance = 0.25;
+    source.cutoff = 19500;
+    source.delay = 50 / 48000;
+    source.local.set(0, 0, -1);
+    source.write(controls, 0, 1, 0, 48000, 1);
+    // Directly ahead, the ears receive mirror-image directions, with no timing offset.
+    expect(controls[17]).toBe(1);
+    expect(controls[18]).toBeCloseTo(0, 7);
+    expect(controls.slice(20, 28)).not.toEqual(controls.slice(28, 36));
+    input[0] = 1;
+    mix(128, 1);
+    expect(peak(left)).toBe(peak(right));
+    expect(power(left)).toBeCloseTo(power(right), 4);
+    const near = left.slice();
+    source.distance = 1.4;
+    source.write(controls, 0, 2, 0, 48000, 1);
+    expect(controls[17]).toBe(0);
+    mix(128, 1);
+    expect(near).not.toEqual(left);
+    const far = left.slice();
+    source.distance = 1.4 - 1e-7;
+    source.write(controls, 0, 3, 0, 48000, 1);
+    mix(128, 1);
+    expect(power(left.map((sample, i) => sample - far[i]))).toBeLessThan(1e-9);
+    // Off-axis the finite wavefront reduces the absolute delay difference.
+    source.distance = 0.25;
+    source.local.set(0.6, 0, -0.8);
+    source.write(controls, 0, 4, 0, 48000, 1);
+    expect(controls[18]).toBeGreaterThan(0);
+    expect(controls[5]).toBeGreaterThan(controls[4]);
+    const correction = controls[18];
+    source.local.x *= -1;
+    source.write(controls, 0, 5, 0, 48000, 1);
+    expect(controls[18]).toBeCloseTo(-correction, 6);
+    expect(controls[5]).toBeLessThan(controls[4]);
+  });
+
   test("the grid wraps to the front, covers the pole and never indexes outside the bank", () => {
     const a = new Float32Array(8);
     for (let i = -180; i <= 180; i += 3) {
@@ -206,6 +247,47 @@ describe("direct headphone rendering", () => {
 });
 
 describe("the scene at the two ears", () => {
+  test("a grazing wreck filters just the obscured ear, which swaps as the head turns", () => {
+    const state = newRun("arcade", false, STOCK);
+    const { body } = launch(state, "sedan", state.car, {
+      along: 0,
+      across: 0,
+      up: 0,
+      yaw: 0,
+      pitch: 0,
+      roll: 0,
+    });
+    body.p.set(0, 1, 0);
+    body.turn.identity();
+    const scene = new Acoustics(),
+      source = new Motion(),
+      d = new Ray();
+    const camera = { position: new Vector3(0.91, 1, 4), quaternion: new Quaternion() };
+    const { input, controls, left, right, mix } = kernel();
+    input[0] = 1;
+    function hear(id: number) {
+      scene.begin(state, camera, 1 / 60, "Chase");
+      source.move(new Vector3(0.91, 1, -4), 0, true);
+      scene.paths(source, { level: 1, radius: 10 }, d, new Ray(), new Ray());
+      d.delay = 50 / 48000;
+      d.write(controls, 0, id, 0, 48000, 1);
+      mix(128, 1);
+    }
+    hear(1);
+    expect(d.shadedEar).toBe(-1);
+    expect(controls[3]).toBeGreaterThan(controls[16]);
+    expect(power(right)).toBeGreaterThan(8 * power(left));
+    camera.quaternion.setFromAxisAngle(new Vector3(0, 1, 0), Math.PI);
+    hear(2);
+    expect(d.shadedEar).toBe(1);
+    expect(controls[16]).toBeGreaterThan(controls[3]);
+    expect(power(left)).toBeGreaterThan(8 * power(right));
+    camera.position.y = 4;
+    hear(3);
+    expect(d.shadedEar).toBe(0);
+    expect(controls[3]).toBe(controls[16]);
+  });
+
   test("radome specular rays obey equal angles, reciprocity, curvature loss and shadow", () => {
     const eye = new Vector3(10.45, 0.1, 0);
     const src = new Vector3(21, 12, 34);

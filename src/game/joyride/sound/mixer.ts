@@ -95,8 +95,8 @@ function nativePath(ctx: BaseAudioContext, bus: AudioNode, headphones: boolean) 
         } else param.setTargetAtTime(v, t, lag);
       };
       follow(delay.delayTime, ray.delay, 0.036);
-      follow(level.gain, ray.gain);
-      follow(air.frequency, Math.min(ctx.sampleRate * 0.48, ray.cutoff));
+      follow(level.gain, ray.monoGain);
+      follow(air.frequency, Math.min(ctx.sampleRate * 0.48, ray.monoCutoff));
       const { x, y, z } = ray.local;
       if (panner.positionX) {
         follow(panner.positionX, x);
@@ -226,7 +226,7 @@ export class Soundstage {
   begin(state: SoundScene, camera: Camera, dt: number, view: string) {
     void this.prepare();
     this.dt = dt;
-    this.field.begin(state, camera, dt, view);
+    this.field.begin(state, camera, dt, view, this.head);
     for (const v of this.slots) {
       if (!v) continue;
       if (v.expires <= this.ctx.currentTime) this.free(v);

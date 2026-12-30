@@ -9,7 +9,9 @@ const TAPS = 128;
 export const CAPACITY = 32;
 /** Direct, road and one nearby structure. These share a single emission history. */
 export const PATHS = 3;
-export const STRIDE = 16;
+/** 8 propagation values, 8 centre weights, 4 near-field controls and
+ * two independent sets of 8 filter indices/weights for close sources. */
+export const STRIDE = 36;
 
 /** Relative to the ears, +X is right, +Y up and -Z ahead. SOFA angles increase to the left. */
 export function weights(to: Float32Array, offset: number, local: Vec) {

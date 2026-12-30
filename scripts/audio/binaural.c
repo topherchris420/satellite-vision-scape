@@ -10,7 +10,7 @@
 #define MASK (RING-1)
 #define TAPS 256
 #define DIRS 710
-#define FIELDS 16
+#define FIELDS 36
 
 // Each mono emitter feeds a direct path, road image and structure image.
 static float ir[DIRS * (1 + 2 * TAPS)];
@@ -21,12 +21,12 @@ static unsigned cursor, age[VOICES], source[VOICES];
 static int length;
 static float rate;
 typedef struct {
-    float delay, low;
+    float delay, low, pole, shape[8];
     float samples[TAPS+BLOCK], kernel[TAPS];
 } Ear;
 typedef struct {
     unsigned id, cut;
-    float shape[8], itd, offset, pole, gain[2], slope, correction;
+    float itd, offset, gain[2], slope, correction;
     int prediction;
     Ear ear[2];
 } Ray;
@@ -108,24 +108,17 @@ static void render(int slot, int voice, int n, int update) {
     if(end) update=0;
     int start=id && id != r->id;
     int moved=start || (!end && r->cut!=(unsigned)p[7]);
-    int changed=start;
-    const float *bank[4];
     if(update || start) {
         // Don't chase stale positions indefinitely when the display stalls.
         r->prediction=(int)(0.050f*rate);
         r->slope=p[2];
-        for(int k=0;k<8;k++) {
-            if (r->shape[k]!=p[8+k]) changed=1;
-            r->shape[k]=p[8+k];
-        }
-        if(changed) {
-            r->itd=0;
-            for(int k=0;k<4;k++) {
-                unsigned index=(unsigned)p[8+k];
-                if (index>=DIRS) return;
-                bank[k]=ir+index*(1+2*length);
-                r->itd+=bank[k][0]*p[12+k];
-            }
+        // Timing stays head-centred even when each pinna sees a different
+        // direction. p[18] corrects only for the curvature of the close wave.
+        r->itd=0;
+        for(int k=0;k<4;k++) {
+            unsigned index=(unsigned)p[8+k];
+            if (index>=DIRS) return;
+            r->itd+=ir[index*(1+2*length)]*p[12+k];
         }
     }
     // Control packets arrive at display rate, quantised to audio blocks. Steer
@@ -137,11 +130,19 @@ static void render(int slot, int voice, int n, int update) {
     else if (update) r->correction=max(-0.05f,min(0.05f,delta/(0.032f*rate)));
     float slope = r->prediction > 0 ? r->slope+r->correction : 0;
     if (r->prediction>0) r->prediction-=n;
-    float offset=end ? r->offset : 0.5f*r->itd*p[6];
-    float targetPole=end ? r->pole : p[3];
+    float offset=end ? r->offset : 0.5f*(r->itd*p[6]+p[18]);
     float step=1.f/n;
     for(int e=0;e<2;e++) {
         Ear *ear=&r->ear[e];
+        float targetPole=end ? ear->pole : ((e && p[16]>0) ? p[16] : p[3]);
+        const float *shape=p+(p[17] ? 20+8*e : 8);
+        int changed=start;
+        if(update || start) {
+            for(int k=0;k<8;k++) {
+                if (ear->shape[k]!=shape[k]) changed=1;
+                ear->shape[k]=shape[k];
+            }
+        }
         float *stream=ear->samples+length;
         float gain=end ? 0 : p[4+e];
         float sign=e ? 1 : -1;
@@ -168,17 +169,24 @@ static void render(int slot, int voice, int n, int update) {
                 float prev=sample(ring,t,valid,old);
                 x=prev+(x-prev)*blend;
             }
-            float pole=start ? targetPole : r->pole+(targetPole-r->pole)*blend;
+            float pole=start ? targetPole : ear->pole+(targetPole-ear->pole)*blend;
             low=x+pole*(low-x);
             stream[i]=low;
             d=max(3,min(RING-BLOCK-4,d+increment));
         }
         ear->delay=d;
         ear->low=low;
+        ear->pole=targetPole;
         float was[BLOCK], now[BLOCK];
         if(changed) {
+            const float *bank[4];
+            for(int k=0;k<4;k++) {
+                unsigned index=(unsigned)shape[k];
+                if(index>=DIRS) return;
+                bank[k]=ir+index*(1+2*length);
+            }
             if(!start) convolve(was,stream,ear->kernel,n);
-            interpolate(ear->kernel,bank,p+12,e);
+            interpolate(ear->kernel,bank,shape+4,e);
         }
         convolve(now,stream,ear->kernel,n);
         float before=start ? (age[voice] ? 0 : gain) : r->gain[e];
@@ -192,7 +200,6 @@ static void render(int slot, int voice, int n, int update) {
     }
     r->id=id;
     r->cut=(unsigned)p[7];
-    r->pole=targetPole;
     r->offset=offset;
 }
 
