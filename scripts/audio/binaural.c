@@ -21,14 +21,22 @@ static unsigned cursor, age[VOICES], source[VOICES];
 static int length;
 static float rate;
 typedef struct {
-    float delay, low, pole, shape[8];
+    float low, pole, shape[8];
     int silence;
-    float samples[TAPS+BLOCK], kernel[TAPS];
+    float samples[TAPS+BLOCK], kernel[TAPS], previous[TAPS], blend;
 } Ear;
 typedef struct {
+    // One double-precision propagation delay for both ears. A long
+    // path can be 58,000 samples, while a head turn may move the read
+    // point less than 0.001 samples per tick. Two float accumulators
+    // would round those movements differently and drift apart.
+    double delay;
     unsigned id, cut;
     float itd, offset, gain[2], slope, correction;
     int prediction;
+    unsigned stamp;
+    int remaining, fade;
+    float last, goal;
     Ear ear[2];
 } Ray;
 static Ray rays[PATHS*VOICES];
@@ -48,12 +56,17 @@ API(init) void init(int taps, float sampleRate) {
 static inline float min(float a, float b) { return a < b ? a : b; }
 static inline float max(float a, float b) { return a > b ? a : b; }
 
-// Four-point fractional read. The extra common lag keeps even the near
-// ear's last interpolation tap causal with the source right at the head.
-static inline float sample(const float *ring, unsigned t, unsigned available, float d) {
+// The cubic reader needs at least two previous samples. Keep a third
+// sample in hand for sources right at an ear.
+static inline double bounded(double d) {
+    return d<3 ? 3 : d>RING-BLOCK-4 ? RING-BLOCK-4 : d;
+}
+
+static inline float sample(const float *ring, unsigned t, unsigned available, double d) {
+    d=bounded(d);
     unsigned whole = (unsigned)d;
     if (whole > available) return 0;
-    float f = d - whole;
+    float f = (float)(d - whole);
     unsigned i = t - whole;
     float a=ring[(i+1)&MASK], b=ring[i&MASK], c=ring[(i-1)&MASK], e=ring[(i-2)&MASK];
     // The first wavefront can arrive before all four neighbours exist.
@@ -83,9 +96,11 @@ static inline void interpolate(float *dest, const float **bank, const float *wei
 
 // Compute sixteen consecutive output samples together. No startup latency
 // for an FFT block. Padding at the end is only read for partial quanta.
-static void convolve(float *y, const float *x, const float *h, int n) {
+// During a filter transition, use each input vector for both convolutions.
+static inline void convolve(float *y, const float *x, const float *h, int n, const float *from, float *was) {
     for(int i=0;i<n;i+=16) {
         v128_t a=wasm_f32x4_splat(0), b=a, c=a, d=a;
+        v128_t e=a, f=a, g=a, l=a;
         const float *p = x+i;
         for(int j=0;j<length;j++,p--) {
             v128_t k=wasm_f32x4_splat(h[j]);
@@ -93,12 +108,59 @@ static void convolve(float *y, const float *x, const float *h, int n) {
             b=wasm_f32x4_add(b,wasm_f32x4_mul(k,wasm_v128_load(p+4)));
             c=wasm_f32x4_add(c,wasm_f32x4_mul(k,wasm_v128_load(p+8)));
             d=wasm_f32x4_add(d,wasm_f32x4_mul(k,wasm_v128_load(p+12)));
+            if(was) {
+                v128_t r=wasm_f32x4_splat(from[j]);
+                e=wasm_f32x4_add(e,wasm_f32x4_mul(r,wasm_v128_load(p)));
+                f=wasm_f32x4_add(f,wasm_f32x4_mul(r,wasm_v128_load(p+4)));
+                g=wasm_f32x4_add(g,wasm_f32x4_mul(r,wasm_v128_load(p+8)));
+                l=wasm_f32x4_add(l,wasm_f32x4_mul(r,wasm_v128_load(p+12)));
+            }
+        }
+        if(was) {
+            wasm_v128_store(was+i,e);
+            wasm_v128_store(was+i+4,f);
+            wasm_v128_store(was+i+8,g);
+            wasm_v128_store(was+i+12,l);
         }
         wasm_v128_store(y+i,a);
         wasm_v128_store(y+i+4,b);
         wasm_v128_store(y+i+8,c);
         wasm_v128_store(y+i+12,d);
     }
+}
+
+// The next n samples as a fraction of a transition still in progress.
+static inline float portion(int *left, int n) {
+    if(*left<=n) {
+        *left=0;
+        return 1.f;
+    }
+    float part=(float)n/(*left);
+    *left-=n;
+    return part;
+}
+
+// A display update can span a dozen audio blocks. Spread a turn over
+// the observed interval, predicting 3/4 of its change to limit tracking
+// lag. Cap the prediction at 145 microseconds per ear. A cut or a gap
+// over 50 ms invalidates the previous trajectory.
+static inline void aim(Ray *r, float point, int n, int jump) {
+    unsigned span=cursor-r->stamp;
+    r->stamp=cursor;
+    int reset=jump || span>0.050f*rate;
+    r->remaining=jump ? n : (int)max(n,min(0.033f*rate,(float)span));
+    float difference=point-r->last;
+    float limit=0.000145f*rate;
+    float forecast=max(-limit,min(limit,0.75f*difference));
+    float bound=max(0.00036f*rate,__builtin_fabsf(point));
+    r->goal=reset ? point : max(-bound,min(bound,point+forecast));
+    r->last=point;
+    // Crossfade large spectral changes more slowly. At very high sample
+    // rates the filters already cost four times as much per second.
+    float motion=__builtin_fabsf(difference);
+    int blocks=rate>64000 || motion<rate*0.000002f ? 1 :
+               motion<rate*0.000006f ? 2 : 4;
+    r->fade=jump ? n : (int)max(n,min(n*blocks,(float)span));
 }
 
 static void render(int slot, int voice, int n, int update) {
@@ -126,8 +188,8 @@ static void render(int slot, int voice, int n, int update) {
     }
     // Control packets arrive at display rate, quantised to audio blocks. Steer
     // the common read head gently over 32 ms instead of stepping the pitch on
-    // every packet. Interaural changes (including head turns) stay fast.
-    float delta=p[1]-0.5f*(r->ear[0].delay+r->ear[1].delay);
+    // every packet. Changes in ear separation are steered independently.
+    float delta=(float)(p[1]-r->delay);
     int jump=moved || (update && __builtin_fabsf(delta)>0.022f*rate);
     if (jump) r->correction=0;
     else if (update) r->correction=max(-0.05f,min(0.05f,delta/(0.032f*rate)));
@@ -137,11 +199,24 @@ static void render(int slot, int voice, int n, int update) {
     // or Doppler would also stretch the apparent width of the head.
     float readRate = r->prediction > 0 ? 1.f-r->slope : 1.f;
     if (r->prediction>0) r->prediction-=n;
-    float offset=end ? r->offset : 0.5f*readRate*(r->itd*p[6]+p[18]);
+    float morph=1.f;
+    if(!end) {
+        float point=0.5f*readRate*(r->itd*p[6]+p[18]);
+        if(update || start) aim(r,point,n,jump);
+        if(r->prediction<=0 && r->goal!=point) {
+            // A stalled display cannot leave us facing a prediction.
+            r->goal=point;
+            r->remaining=(int)(0.012f*rate);
+        }
+        morph=portion(&r->fade,n);
+    }
+    float offset=end ? r->offset : r->offset+(r->goal-r->offset)*portion(&r->remaining,n);
+    double centre=jump ? p[1] : r->delay;
     float step=1.f/n;
     for(int e=0;e<2;e++) {
         Ear *ear=&r->ear[e];
         float targetPole=end ? ear->pole : ((e && p[16]>0) ? p[16] : p[3]);
+        if(!start) targetPole=ear->pole+(targetPole-ear->pole)*morph;
         const float *shape=p+(p[17] ? 20+8*e : 8);
         int changed=start;
         if(update || start) {
@@ -153,19 +228,19 @@ static void render(int slot, int voice, int n, int update) {
         float *stream=ear->samples+length;
         float gain=end ? 0 : p[4+e];
         float sign=e ? 1 : -1;
-        float goal = max(3, min(RING-BLOCK-4, p[1] + sign*offset));
         if(start) {
-            ear->delay=goal;
             ear->low=0;
             ear->silence=length;
             for(int i=0;i<length;i++) ear->samples[i]=0;
         }
-        float old=ear->delay, d=old;
-        // For cuts, splice two read heads. Never accelerate through the space
-        // between cameras. For motion, the slope of time-of-flight IS Doppler.
-        if(jump) d=goal;
+        // Re-anchor both ears at every block. For camera cuts, splice
+        // two read heads instead of accelerating between viewpoints.
+        double old=r->delay+sign*r->offset;
+        double d=jump ? centre+sign*offset : old;
         float turn=jump ? 0 : sign*(offset-r->offset)*step;
-        float increment=max(-0.9f,min(0.9f,slope+turn));
+        double increment=(double)slope+turn;
+        if(increment<-.9) increment=-.9;
+        if(increment>.9) increment=.9;
         float low=ear->low, energy=0;
         const float *ring=history[voice];
         for(int i=0;i<n;i++) {
@@ -181,9 +256,8 @@ static void render(int slot, int voice, int n, int update) {
             low=x+pole*(low-x);
             stream[i]=low;
             energy+=low*low;
-            d=max(3,min(RING-BLOCK-4,d+increment));
+            d+=increment;
         }
-        ear->delay=d;
         ear->low=low;
         ear->pole=targetPole;
         // An occupied slot may be waiting for an arrival or for a distant
@@ -201,15 +275,29 @@ static void render(int slot, int voice, int n, int update) {
                 if(index>=DIRS) return;
                 bank[k]=ir+index*(1+2*length);
             }
-            if(!start && !empty) convolve(was,stream,ear->kernel,n);
+            if(!start) {
+                // An early packet can interrupt a crossfade. Start the
+                // next transition from the actual response at this sample.
+                if(ear->blend==1.f) {
+                    for(int j=0;j<length;j++) ear->previous[j]=ear->kernel[j];
+                } else {
+                    for(int j=0;j<length;j++)
+                        ear->previous[j] += (ear->kernel[j]-ear->previous[j])*ear->blend;
+                }
+            }
             interpolate(ear->kernel,bank,shape+4,e);
+            ear->blend=start ? 1.f : 0.f;
         }
         float before=start ? (age[voice] ? 0 : gain) : r->gain[e];
+        float from=ear->blend;
+        ear->blend=morph==1.f?1.f:from+(1.f-from)*morph;
         if(!empty) {
-            convolve(now,stream,ear->kernel,n);
+            if(from<1.f) convolve(now,stream,ear->kernel,n,ear->previous,was);
+            else convolve(now,stream,ear->kernel,n,0,0);
             for(int i=0;i<n;i++) {
                 float mix=(i+1)*step;
-                float v=changed && !start ? was[i]+(now[i]-was[i])*mix : now[i];
+                float weight=from+(ear->blend-from)*mix;
+                float v=from<1.f ? was[i]+(now[i]-was[i])*weight : now[i];
                 out[e][i]+=v*(before+(gain-before)*mix);
             }
         }
@@ -218,6 +306,7 @@ static void render(int slot, int voice, int n, int update) {
     }
     r->id=id;
     r->cut=(unsigned)p[7];
+    r->delay=bounded(centre+n*(double)slope);
     r->offset=offset;
 }
 

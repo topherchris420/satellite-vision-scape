@@ -314,6 +314,81 @@ describe("direct headphone rendering", () => {
     expect(Math.abs(frequency(2900, 6300) - 1000)).toBeLessThan(1);
   });
 
+  test("a long propagation delay cannot round away the motion of one ear", () => {
+    const { input, controls, left, right, mix } = kernel();
+    const other = PATHS * STRIDE;
+    // The signals are opposites. Their delays differ by an integer number
+    // of periods, so they should null at both ears throughout a turn.
+    set(controls, 0, 0, 128, 1);
+    set(controls, 0, other, 28000, 2);
+    for (let i = 0; i < 128; i++) {
+      input[i] = Math.sin((2 * Math.PI * (i % 32)) / 32);
+      input[i + 128] = -input[i];
+    }
+    let audible = 0,
+      error = 0;
+    for (let block = 0; block < 890; block++) {
+      const update = block % 8 === 0;
+      if (update) {
+        const angle = 1.47 * Math.sin(block * 0.009);
+        const point = { x: Math.sin(angle), y: 0, z: -Math.cos(angle) };
+        weights(controls, 8, point);
+        weights(controls, other + 8, point);
+      }
+      mix(128, Number(update));
+      if (block < 195) audible += power(left) + power(right);
+      if (block > 225) error += power(left) + power(right);
+    }
+    expect(audible).toBeGreaterThan(500);
+    expect(error).toBeLessThan(1e-7);
+  });
+
+  test("the pitch of a sweeping source follows the turn between display frames", () => {
+    // A complex sinusoid exposes instantaneous frequency independently
+    // of attenuation. Same constant radius and angular speed in both runs.
+    const render = (block: number, fps: number) => {
+      const cosine = kernel(),
+        sine = kernel();
+      const real = new Float32Array(48000),
+        imaginary = new Float32Array(48000);
+      let next = 0;
+      for (let at = 0; at < real.length; at += block) {
+        const update = at >= next;
+        if (update) {
+          const angle = Math.PI * 1.56 * (at / 48000 - 0.5);
+          for (const { controls } of [cosine, sine]) {
+            set(controls, 0, 0, 384);
+            weights(controls, 8, { x: Math.sin(angle), y: 0, z: -Math.cos(angle) });
+          }
+          next += 48000 / fps;
+        }
+        for (let j = 0; j < block; j++) {
+          const phase = (2 * Math.PI * (at + j)) / 40;
+          cosine.input[j] = Math.cos(phase);
+          sine.input[j] = Math.sin(phase);
+        }
+        cosine.mix(block, Number(update));
+        sine.mix(block, Number(update));
+        real.set(cosine.left.subarray(0, block), at);
+        imaginary.set(sine.left.subarray(0, block), at);
+      }
+      return real.map((x, i) => {
+        if (!i) return 0;
+        const y = imaginary[i],
+          a = real[i - 1],
+          b = imaginary[i - 1];
+        return (Math.atan2(y * a - x * b, x * a + y * b) * 48000) / (2 * Math.PI);
+      });
+    };
+    const reference = render(16, 3000);
+    for (const fps of [30, 60]) {
+      const actual = render(128, fps);
+      let error = 0;
+      for (let i = 12000; i < 36000; i++) error += (actual[i] - reference[i]) ** 2;
+      expect(Math.sqrt(error / 24000)).toBeLessThan(2);
+    }
+  });
+
   test("front/back and overhead pinna cues survive interpolation, even at equal distances", () => {
     const { input, controls, left, mix } = kernel();
     input[0] = 1;

@@ -148,7 +148,7 @@ export async function measuredNode(
     return res.arrayBuffer();
   }
   const [module, bank] = await Promise.all([
-    load("binaural.wasm?paths=" + PATHS + "&filters=" + FILTER_COUNT).then((data) =>
+    load("binaural.wasm?paths=" + PATHS + "&filters=" + FILTER_COUNT + "&timing=2").then((data) =>
       WebAssembly.compile(data),
     ),
     (personal ? Promise.resolve(personal) : load("kemar.bin")).then((data) =>
