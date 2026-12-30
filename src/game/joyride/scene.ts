@@ -29,6 +29,7 @@ export interface Exposure extends Comfort {
   focus?: number;
   /** Borrow the weather of this moment of a run, and hold it. */
   hour?: number;
+  packDepth?: boolean;
 }
 
 /** `photo` is the HDRI for the sky, or null to draw one. */
@@ -179,6 +180,7 @@ export function createScene(
     storm: new T.Vector3(),
     reduced: false,
     focus: 0,
+    packDepth: false,
     movers: [],
     lamp: new T.Vector3(),
     lampAxis: new T.Vector3(),
@@ -194,7 +196,7 @@ export function createScene(
   function render(
     camera: T.PerspectiveCamera,
     state: JoyrideState,
-    { reducedMotion: reduced, flashing, focus = 0, hour }: Exposure,
+    { reducedMotion: reduced, flashing, focus = 0, hour, packDepth = false }: Exposure,
     submit?: (frustum: T.Frustum, origin: T.Vector3) => void,
     movers: Mover[] = [],
   ) {
@@ -276,7 +278,7 @@ export function createScene(
     height.value = resolutionXY.y;
     camera.getWorldDirection(ahead).setY(0).normalize().multiplyScalar(34);
     soft?.aim(ahead.add(asphalt.chassis.value).setY(0), night);
-    optics?.draw(renderer, scene, camera, resolutionXY, reduced ? 0 : car.speed, night);
+    optics?.draw(renderer, scene, camera, resolutionXY, reduced ? 0 : car.speed, night, packDepth);
     if (stock) {
       shot.dt = Math.max(0, elapsed - filmed);
       filmed = elapsed;
@@ -284,6 +286,7 @@ export function createScene(
       shot.storm.copy(asphalt.storm.value);
       shot.reduced = reduced;
       shot.focus = focus;
+      shot.packDepth = packDepth;
       shot.movers = movers;
       shot.lampAxis.set(Math.sin(yaw), -0.045, -Math.cos(yaw)).normalize();
       shot.lamp.copy(asphalt.chassis.value).addScaledVector(shot.lampAxis, 2.2);

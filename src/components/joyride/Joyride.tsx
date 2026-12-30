@@ -146,6 +146,7 @@ const actions: Record<string, Action> = {
 
 export function Joyride() {
   const canvas = useRef<HTMLCanvasElement>(null),
+    output = useRef<HTMLCanvasElement>(null),
     hud = useRef<HTMLCanvasElement>(null);
   const stats = useRef<HTMLOutputElement>(null);
   const runtime = useRef<Runtime | null>(null);
@@ -179,7 +180,7 @@ export function Joyride() {
   const { sound, music, mode, helicopter, event } = settings;
   const fighting = event === "takedown";
   const limit = RULES[mode][fighting ? "takedown" : "limit"];
-  const { graphics } = settings;
+  const graphics = settings.graphics + (settings.webgpu ? "-gpu" : "-gl");
   const best = records[boardIn(settings, garage)];
 
   function show(next: Screen) {
@@ -210,7 +211,7 @@ export function Joyride() {
     setSettings(next);
     write(settingsKey, JSON.stringify(next));
     // A different graphics path is a new renderer, built by the effect below.
-    if (key !== "graphics") runtime.current?.configure(next);
+    if (key !== "graphics" && key !== "webgpu") runtime.current?.configure(next);
   }, []);
   const toggleOptions = useCallback((on: boolean) => {
     panel.current = on;
@@ -259,6 +260,7 @@ export function Joyride() {
     setOutcome(null);
     setInGarage(false);
     const surface = canvas.current!;
+    const composite = output.current!;
     const held = buttons.current;
     const reader = padReader();
     let padInUse = false;
@@ -404,6 +406,7 @@ export function Joyride() {
             failed: fail,
           },
           chosen.current,
+          composite,
         );
         if (!alive || current.current === "error") {
           game.dispose();
@@ -558,7 +561,14 @@ export function Joyride() {
         className="joy-surface"
         aria-label="Your Mustang on a fictional stunt road beside the domes of Pine Gap"
       />
-      <canvas ref={hud} className="joy-surface" aria-hidden="true" />
+      <canvas
+        key={graphics + "-output"}
+        ref={output}
+        className="joy-surface joy-output"
+        aria-hidden="true"
+        hidden
+      />
+      <canvas ref={hud} className="joy-surface joy-hud" aria-hidden="true" />
       <output ref={stats} className="sr-only" aria-live="off" />
       {playing ? (
         <div className="joy-controls" onContextMenu={(e) => e.preventDefault()}>

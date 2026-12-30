@@ -15,6 +15,7 @@ export interface Settings {
   helicopter: boolean;
   /** Auto picks from the device. Light drops the mirror pass and thins the rain. */
   graphics: (typeof GRAPHICS)[number];
+  webgpu: boolean;
   /** Ceiling on the 3D resolution, as a share of the usual one. */
   resolution: 1 | 0.75 | 0.5;
   /** Camera shake, lean, field-of-view kicks, speed blur and moving cloud. */
@@ -45,6 +46,7 @@ export function defaults(reducedMotion = false): Settings {
     stock: false,
     helicopter: true,
     graphics: "auto",
+    webgpu: true,
     resolution: 1,
     motion: reducedMotion ? "reduced" : "full",
     cuts: true,
@@ -68,6 +70,7 @@ const allowed: { [K in keyof Settings]: readonly Settings[K][] } = {
   stock: [true, false],
   helicopter: [true, false],
   graphics: GRAPHICS,
+  webgpu: [true, false],
   resolution: [1, 0.75, 0.5],
   motion: MOTION,
   cuts: [true, false],

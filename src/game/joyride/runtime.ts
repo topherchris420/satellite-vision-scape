@@ -16,6 +16,7 @@ import { createScene } from "./scene";
 import type { Settings } from "./settings";
 import { DUSK, showroom, type Spot } from "./showroom";
 import { newRun, step, STEP } from "./simulation";
+import { compositor } from "./gpu/compositor";
 import { loadSky } from "./skylight";
 
 export type Runtime = Awaited<ReturnType<typeof createRuntime>>;
@@ -29,9 +30,21 @@ export interface Hooks {
   failed(): void;
 }
 
-export async function createRuntime(canvas: HTMLCanvasElement, hooks: Hooks, initial: Settings) {
+export async function createRuntime(
+  canvas: HTMLCanvasElement,
+  hooks: Hooks,
+  initial: Settings,
+  output?: HTMLCanvasElement,
+) {
   let settings = initial;
-  const renderer = new WebGLRenderer({ canvas, powerPreference: "high-performance" });
+  const gpu = !!(initial.webgpu && output && navigator.gpu);
+  const renderer = new WebGLRenderer({
+    canvas,
+    powerPreference: "high-performance",
+    alpha: gpu,
+    premultipliedAlpha: !gpu,
+  });
+  if (gpu) renderer.setClearAlpha(1);
   const gl = renderer.getContext();
   const ext = gl.getExtension("WEBGL_debug_renderer_info");
   const software =
@@ -43,13 +56,25 @@ export async function createRuntime(canvas: HTMLCanvasElement, hooks: Hooks, ini
   const camera = new PerspectiveCamera(55, 1, 0.08, 1450);
   const target = new Vector3();
   const audio = new JoyrideAudio();
+  // Start the two backends together. Asking for a device after the entire
+  // WebGL scene is queued can stall adapter selection behind shader linking.
+  const composite = gpu ? compositor(canvas, output!, lite) : null;
   const world = createScene(renderer, lite, await loadSky());
   const actors = await createActors(world, lite).catch((e) => {
+    composite?.dispose();
     world.dispose();
     renderer.dispose();
     throw e;
   });
-  await world.warm(camera);
+  try {
+    await world.warm(camera);
+  } catch (e) {
+    composite?.dispose();
+    actors.dispose();
+    world.dispose();
+    renderer.dispose();
+    throw e;
+  }
   let state = newRun(),
     raf = 0,
     running = false,
@@ -150,7 +175,9 @@ export async function createRuntime(canvas: HTMLCanvasElement, hooks: Hooks, ini
     const focus = cut === "takedown" ? far : 0;
     camera.updateProjectionMatrix();
     world.strain(budget.pixels / (ceiling * settings.resolution ** 2));
-    world.render(camera, state, { ...choice, focus }, actors.submit, actors.movers);
+    const shot = { ...choice, focus, packDepth: composite?.enabled };
+    world.render(camera, state, shot, actors.submit, actors.movers);
+    composite?.draw(camera, state, body, shot);
     if (running) audio.update(state, lapse, dt, camera, body, cut ?? (rear ? "Rear" : VIEWS[view]));
   }
 
@@ -161,15 +188,11 @@ export async function createRuntime(canvas: HTMLCanvasElement, hooks: Hooks, ini
     const choice = comfort();
     const focus = stand.frame(dt, camera, choice.reducedMotion);
     camera.updateProjectionMatrix();
-    actors.update(stand.state, dt, choice, false, false, null);
+    const body = actors.update(stand.state, dt, choice, false, false, null);
     world.strain(budget.pixels / (ceiling * settings.resolution ** 2));
-    world.render(
-      camera,
-      stand.state,
-      { ...choice, focus, hour: DUSK },
-      actors.submit,
-      actors.movers,
-    );
+    const shot = { ...choice, focus, hour: DUSK, packDepth: composite?.enabled };
+    world.render(camera, stand.state, shot, actors.submit, actors.movers);
+    composite?.draw(camera, stand.state, body, shot);
   }
   function browse(now: number) {
     if (!stand) return;
@@ -255,6 +278,7 @@ export async function createRuntime(canvas: HTMLCanvasElement, hooks: Hooks, ini
     stand = null;
     pause();
     audio.dispose();
+    composite?.dispose();
     actors.dispose();
     world.dispose();
     renderer.dispose();
@@ -281,7 +305,12 @@ export async function createRuntime(canvas: HTMLCanvasElement, hooks: Hooks, ini
           ...summary,
           width: canvas.width,
           height: canvas.height,
-          graphics: (lite ? "Light" : "Full") + (software ? " (software)" : ""),
+          graphics:
+            (lite ? "Light" : "Full") +
+            (software ? " (software)" : "") +
+            (composite?.enabled
+              ? " · WebGPU + WebGL 2 · " + composite.emitted.toLocaleString() + " particles"
+              : " · WebGL 2"),
           audio: audio.report(),
         }
       );
@@ -306,6 +335,7 @@ export async function createRuntime(canvas: HTMLCanvasElement, hooks: Hooks, ini
       cancelAnimationFrame(raf);
       last = 0;
       budget.reset();
+      composite?.reset();
       stand = open ? showroom() : null;
       if (open) raf = requestAnimationFrame(browse);
       else render(state, 0, 0);
@@ -343,6 +373,7 @@ export async function createRuntime(canvas: HTMLCanvasElement, hooks: Hooks, ini
       }
       if (restart) {
         report.clear();
+        composite?.reset();
         state = newRun(mode, settings.helicopter, build ?? undefined);
         frames.clear();
         shots.reset();

@@ -422,7 +422,9 @@
   }
 }
 
-.joy:not(.joy-live) .joy-surface[aria-hidden] {
+.joy-output { pointer-events: none; }
+.joy-output[hidden] { display: none; }
+.joy:not(.joy-live) .joy-hud {
   visibility: hidden;
 }
 

@@ -117,6 +117,18 @@ export function JoyrideOptions({
         }
       />
       <Choice
+        legend="Rendering"
+        name="webgpu"
+        value={settings.webgpu}
+        options={[
+          [true, "WebGPU auto"],
+          [false, "WebGL 2"],
+        ]}
+        change={change}
+        disabled={running}
+        note="WebGPU adds depth-tested sparks, glass, spray and impact light over the WebGL 2 scene. Falls back automatically."
+      />
+      <Choice
         legend="Police helicopter"
         name="helicopter"
         value={settings.helicopter}

@@ -3,7 +3,7 @@ import { mulberry32 } from "@/lib/freeroam/rng";
 import { heading, path } from "./course";
 import type { JoyrideState } from "./model";
 import { flash, strikeClock } from "./presentation";
-import { GRADE_GLSL } from "./film";
+import { GRADE_GLSL, LOG_DEPTH } from "./film";
 
 /** A camera-relative volume snapped to a world-space lattice. Two vertices
  * per drop, one draw, no simulation RNG, respawn loop or per-frame upload. */
@@ -139,7 +139,9 @@ export function lightning() {
  * pass. Only the world is sampled. The native-resolution instruments never
  * enter this pass. It stands in for the full film (film.ts) on light devices. */
 export function lens(lite: boolean) {
-  const target = new T.WebGLRenderTarget(1, 1);
+  const target = new T.WebGLRenderTarget(1, 1, {
+    depthTexture: new T.DepthTexture(1, 1, T.UnsignedIntType),
+  });
   target.texture.colorSpace = T.SRGBColorSpace;
   const scene = new T.Scene();
   const camera = new T.OrthographicCamera(-1, 1, 1, -1, 0, 1);
@@ -149,6 +151,9 @@ export function lens(lite: boolean) {
     depthWrite: false,
     uniforms: {
       frame: new T.Uniform(target.texture),
+      depthMap: new T.Uniform(target.depthTexture),
+      plane: new T.Uniform(new T.Vector2()),
+      packDepth: new T.Uniform(0),
       pixel: new T.Uniform(new T.Vector2()),
       blur: new T.Uniform(0),
       night: new T.Uniform(0),
@@ -157,7 +162,9 @@ export function lens(lite: boolean) {
       void main(){st=uv;gl_Position=vec4(position.xy,0.,1.);}`,
     fragmentShader: `
       varying vec2 st;
-      uniform sampler2D frame;
+      uniform sampler2D frame, depthMap;
+      uniform vec2 plane;
+      ${LOG_DEPTH}
       uniform vec2 pixel;
       uniform float blur,night;
       ${GRADE_GLSL}
@@ -181,7 +188,9 @@ export function lens(lite: boolean) {
         c*=1.-.62*smoothstep(.2,.9,length(axis));
         c=grade(c,night);
         // sRGB from a square root, to within a hundredth and without three powers.
-        gl_FragColor=vec4(c+.15*c*(1.-c),1.);
+        float z=texture2D(depthMap,st).r;
+        float metres=plane.x*plane.y/(plane.y-z*(plane.y-plane.x));
+        gl_FragColor=vec4(c+.15*c*(1.-c),viewAlpha(metres));
       }`,
   });
   const plane = new T.PlaneGeometry(2, 2);
@@ -192,11 +201,14 @@ export function lens(lite: boolean) {
     draw(
       renderer: T.WebGLRenderer,
       world: T.Scene,
-      eye: T.Camera,
+      eye: T.PerspectiveCamera,
       size: T.Vector2,
       speed: number,
       night: number,
+      packDepth = false,
     ) {
+      material.uniforms.plane.value.set(eye.near, eye.far);
+      material.uniforms.packDepth.value = +packDepth;
       const blur = T.MathUtils.smoothstep(speed, lite ? 41 : 34, 57) * 0.009;
       material.uniforms.night.value = night;
       target.setSize(size.x, size.y);
@@ -214,6 +226,7 @@ export function lens(lite: boolean) {
     dispose() {
       plane.dispose();
       material.dispose();
+      target.depthTexture?.dispose();
       target.dispose();
     },
   };

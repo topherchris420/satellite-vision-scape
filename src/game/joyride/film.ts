@@ -19,6 +19,8 @@ export interface Shot {
   reduced: boolean;
   /** Metres to what the lens is focused on. 0 keeps everything sharp. */
   focus: number;
+  /** Carry depth to the WebGPU compositor in the otherwise opaque alpha. */
+  packDepth: boolean;
   movers: readonly Mover[];
   /** Where the headlights are and which way they point. */
   lamp: T.Vector3;
@@ -191,6 +193,14 @@ export const GRADE_GLSL = `
     return mix(g,g*g*(3.-2.*g),.34+.14*night);
   }`;
 
+/** Quantise logarithmic view depth over the first 127 m. Keeping alpha above
+ * 1/4 preserves colour precision in browsers with a premultiplied backing store. */
+export const LOG_DEPTH = `
+  uniform float packDepth;
+  float viewAlpha(float metres) {
+    return mix(1.,.25+.75*min(1.,log2(1.+metres)/7.),packDepth);
+  }`;
+
 const PRINT = `
   varying vec2 st;
   uniform sampler2D scene,depthMap,air,bloom;
@@ -200,6 +210,7 @@ const PRINT = `
   uniform float shutter,airy,frame,night,aspect,focus;
   ${DITHER}
   ${CLEAN}
+  ${LOG_DEPTH}
   ${GRADE_GLSL}
   float far(vec2 p){return plane.x*plane.y/(plane.y-texture2D(depthMap,p).x*(plane.y-plane.x));}
   /** How far out of focus something this far away is, as a share of the picture's height. */
@@ -268,7 +279,7 @@ const PRINT = `
     c*=c;
     float l=dot(c,vec3(.2126,.7152,.0722));
     c+=(grain-.5)*.022*sqrt(l+.004)*(1.-.7*l);
-    gl_FragColor=vec4(max(c,vec3(0.)),1.);
+    gl_FragColor=vec4(max(c,vec3(0.)),viewAlpha(here));
     #include <colorspace_fragment>
   }`;
 
@@ -349,6 +360,7 @@ export function film(renderer: T.WebGLRenderer, light: GroundLight) {
     night: 0,
     aspect: 1,
     focus: 0,
+    packDepth: 0,
   });
   const stage = new T.Scene();
   const eye = new T.OrthographicCamera(-1, 1, 1, -1, 0, 1);
@@ -463,6 +475,7 @@ export function film(renderer: T.WebGLRenderer, light: GroundLight) {
         u.shutter.value =
           shot.reduced || cut || shot.dt <= 0 ? 0 : 0.5 * Math.min(1, 1 / 60 / shot.dt);
         u.airy.value = detail ? 1 : 0;
+        u.packDepth.value = +shot.packDepth;
         u.night.value = shot.storm.y;
         u.aspect.value = w / h;
         u.focus.value = shot.focus;
