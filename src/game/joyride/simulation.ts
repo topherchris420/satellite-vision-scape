@@ -17,7 +17,8 @@ import {
 } from "./course";
 import { airstrike, newHelicopter } from "./airstrike";
 import { combat } from "./combat";
-import { crash, hit } from "./contacts";
+import { breakBoards, crash, hit } from "./contacts";
+import { flight, land } from "./flight";
 import { STOCK, type Build } from "./garage";
 import type { JoyrideInput, JoyrideState, Rider } from "./model";
 import { crashOut, tumbleOn } from "./pileup";
@@ -34,7 +35,6 @@ export const LIMIT = RULES.arcade.limit;
 const BODY = 0.92;
 /** Sideways speed into a rail that takes the car off its wheels, m/s. */
 const STEEP = 9.6;
-const GRAVITY = 9.81;
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(v, hi));
 const approach = (v: number, to: number, max: number) => v + clamp(to - v, -max, max);
 
@@ -154,6 +154,27 @@ export function newRun(mode: Mode = "arcade", helicopter = false, build?: Build)
     yard: "none",
     lastYard: -1,
   };
+}
+
+/** A rolling start with the gold coupé. Both drivers get the entire course. */
+export function newDuel(mode: Mode = "arcade", helicopter = false, build: Build = STOCK) {
+  const run = newRun(mode, helicopter, build);
+  const game = run.takedown!;
+  game.duel = {
+    wreck: null,
+    shield: 0,
+    boosting: false,
+    nitro: 100,
+    vertical: 0,
+    airtime: 0,
+    ramp: -1,
+    jumps: 0,
+  };
+  Object.assign(run.car, { speed: 24, x: -1.7 });
+  Object.assign(run.police[0], { rival: true, s: 0, x: 1.7, speed: run.car.speed });
+  game.units[0].rest = 0.36;
+  wakeTraffic(run);
+  return run;
 }
 
 /** Start at 144 km/h as the gantries open onto the historical skyline.
@@ -389,58 +410,31 @@ function drive(state: JoyrideState, input: JoyrideInput) {
 
 function jump(state: JoyrideState, previousS: number) {
   const c = state.car;
-  if (state.airtime > 0) {
-    state.airtime += STEP;
-    c.y += state.vertical * STEP - 0.5 * GRAVITY * STEP * STEP;
-    state.vertical -= GRAVITY * STEP;
-    c.pitch = Math.atan2(state.vertical, Math.max(c.speed, 10));
-    if (c.y <= 0) {
-      state.lastLanding = state.elapsed;
-      state.lastAirTime = state.airtime;
-      // The springs swallow a small hop. A long drop costs speed and a moment of grip.
-      const drop = clamp((-state.vertical - 7) / 12, 0, 1);
-      c.speed *= 1 - 0.07 * drop;
-      state.shaken = Math.max(state.shaken, 0.32 * drop);
-      state.impacts.push({
-        t: state.elapsed,
-        kind: "landing",
-        force: clamp(-state.vertical / 15, 0.1, 1),
-        x: 0,
-        z: 0,
-      });
-      if (state.cleared) {
-        state.lastClear = state.elapsed;
-        state.jumps++;
-        state.score += 2500;
-        state.nitro = Math.min(100, state.nitro + 35);
-        state.bestJump = Math.max(state.bestJump, c.s - state.jumpStart);
-        state.heat -= 0.85;
-      }
-      c.pitch = 0;
-      c.y = 0;
-      state.vertical = state.airtime = 0;
-      state.ramp = -1;
-    }
-    return;
-  }
-  for (const [index, r] of RAMPS.entries()) {
-    const start = r.s - r.length;
-    if (previousS < start && c.s >= start && Math.abs(c.x - r.x) <= r.width / 2) {
-      state.ramp = index;
-    }
-  }
-  if (state.ramp < 0) return;
-  const r = RAMPS[state.ramp];
-  const slope = r.height / r.length;
-  const run = c.s - (r.s - r.length);
-  c.y = Math.min(r.height, run * slope);
-  c.pitch = Math.atan(slope) * clamp(run / 1.8, 0, 1);
-  const offEdge = Math.abs(c.x - r.x) > r.width / 2;
-  if (c.s >= r.s || offEdge) {
-    state.vertical = offEdge ? 0 : (slope * (c.s - previousS)) / STEP;
-    state.airtime = STEP;
+  const grounded = !state.airtime;
+  const speed = flight(c, state, previousS, STEP);
+  if (grounded && state.airtime) {
     state.jumpStart = c.s;
     state.cleared = false;
+  }
+  if (!speed) return;
+  state.lastLanding = state.elapsed;
+  state.lastAirTime = state.airtime;
+  const drop = land(c, state, speed);
+  state.shaken = Math.max(state.shaken, 0.32 * drop);
+  state.impacts.push({
+    t: state.elapsed,
+    kind: "landing",
+    force: clamp(speed / 15, 0.1, 1),
+    x: 0,
+    z: 0,
+  });
+  if (state.cleared) {
+    state.lastClear = state.elapsed;
+    state.jumps++;
+    state.score += 2500;
+    state.nitro = Math.min(100, state.nitro + 35);
+    state.bestJump = Math.max(state.bestJump, c.s - state.jumpStart);
+    state.heat -= 0.85;
   }
 }
 
@@ -466,22 +460,12 @@ function breach(state: JoyrideState, unit: number) {
 
 function obstacles(state: JoyrideState, previousS: number) {
   const c = state.car;
-  for (const panel of state.panels) {
-    if (
-      panel.hitAt >= 0 ||
-      previousS + 2.15 > panel.s ||
-      c.s + 2.15 < panel.s ||
-      Math.abs(panel.x - c.x) > BODY + 0.93
-    )
-      continue;
-    panel.hitAt = state.elapsed;
-    if (state.lastSmash !== state.elapsed) {
-      state.score += 500;
-      state.heat += 0.96;
-      c.speed *= 0.96;
-      state.lastSmash = state.elapsed;
-      hit(state, "barricade", 0.3, clamp((panel.x - c.x) / BODY, -1, 1), 1);
-    }
+  const panel = breakBoards(state, c, previousS);
+  if (panel) {
+    state.score += 500;
+    state.heat += 0.96;
+    state.lastSmash = state.elapsed;
+    hit(state, "barricade", 0.3, clamp((panel.x - c.x) / BODY, -1, 1), 1);
   }
   for (const box of CONTAINERS) {
     const face = box.s - box.length - 2.2;
@@ -564,6 +548,8 @@ export function step(state: JoyrideState, input: JoyrideInput) {
   if (state.status !== "running") return;
   const prev = state.car.s;
   const { takedown: game, heat } = state;
+  const opponent = game?.duel ? state.police[0] : null;
+  const rivalStart = opponent?.s ?? 0;
   state.elapsed += STEP;
   if (game) tapRam(state, input.ram);
   // Off your wheels there is nothing to drive. The wreck goes where it goes.
@@ -586,6 +572,17 @@ export function step(state: JoyrideState, input: JoyrideInput) {
   if (game) combat(state, prev, heat, STEP);
   else pursuit(state, STEP, hit);
   if (state.status !== "running") return;
+  // Sub-step finish order, including two cars crossing in the same tick.
+  if (opponent && opponent.s >= LENGTH) {
+    const them = (LENGTH - rivalStart) / (opponent.s - rivalStart);
+    const us = state.car.s < LENGTH ? Infinity : (LENGTH - prev) / (state.car.s - prev);
+    opponent.s = LENGTH;
+    if (them < us) {
+      state.car.s = Math.min(state.car.s, LENGTH);
+      state.status = "outrun";
+      return;
+    }
+  }
   if (state.car.s >= LENGTH) {
     state.car.s = LENGTH;
     state.status = "escaped";

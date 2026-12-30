@@ -17,7 +17,7 @@ import type { Mode } from "./rules";
 import { createScene } from "./scene";
 import type { Settings } from "./settings";
 import { DUSK, showroom, type Spot } from "./showroom";
-import { newRun, newRush, step, STEP } from "./simulation";
+import { newDuel, newRun, newRush, step, STEP } from "./simulation";
 import { compositor } from "./gpu/compositor";
 import { loadSky } from "./skylight";
 
@@ -108,7 +108,7 @@ export async function createRuntime(
   let tape: ReplayTape | null = null;
   let review: Playback | null = null;
   let stand: ReturnType<typeof showroom> | null = null;
-  let rival: GhostPlayer | null = null;
+  let ghostLine: GhostPlayer | null = null;
   let recorder = ghostRecorder(settings.mode);
   const ceiling = software ? 320000 : lite ? 790000 : 1600000;
   const budget = displayBudget(ceiling * settings.resolution ** 2);
@@ -141,7 +141,7 @@ export async function createRuntime(
       wide = !rear && VIEWS[view] === "Wide";
     const choice = comfort();
     const calm = choice.reducedMotion;
-    const ghost = settings.ghost && rival ? rival.pose(state.elapsed) : null;
+    const ghost = settings.ghost && ghostLine ? ghostLine.pose(state.elapsed) : null;
     const body = actors.update(state, lapse, choice, cockpit, hood, ghost);
     const sway = rig.update(state, lapse, calm);
     const dir = rear && !cut ? -1 : 1;
@@ -281,7 +281,7 @@ export async function createRuntime(
     try {
       render(frames.at(state, accumulator / STEP), dt * pace, dt);
       jolt();
-      const gap = settings.ghost ? rival?.gap(state.car.s, state.elapsed) : undefined;
+      const gap = settings.ghost ? ghostLine?.gap(state.car.s, state.elapsed) : undefined;
       hooks.present(state, rear ? "Rear" : VIEWS[view], budget.fps, gap, shots.cut);
     } catch (e) {
       console.error(e);
@@ -324,7 +324,7 @@ export async function createRuntime(
     abandon() {
       if (running || review) return;
       tape = null;
-      rival = null;
+      ghostLine = null;
       frames.clear();
     },
     get hasReplay() {
@@ -451,15 +451,14 @@ export async function createRuntime(
       if (restart) {
         report.clear();
         composite?.reset();
-        state =
-          settings.event === "rush"
-            ? newRush(mode, settings.helicopter, build ?? undefined)
-            : newRun(mode, settings.helicopter, build ?? undefined);
+        const start =
+          settings.event === "rush" ? newRush : settings.event === "duel" ? newDuel : newRun;
+        state = start(mode, settings.helicopter, build ?? undefined);
         frames.clear();
         shots.reset();
         recorder = ghostRecorder(mode);
         tape = state.takedown && typeof structuredClone === "function" ? replayTape(state) : null;
-        rival = best ? ghostPlayer(best) : null;
+        ghostLine = best ? ghostPlayer(best) : null;
         accumulator = boostFov = lift = felt = buzz = 0;
       }
       audio.resume();

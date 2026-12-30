@@ -2,7 +2,7 @@ import { Vector3, type Object3D, type PerspectiveCamera } from "three";
 import { WHEEL } from "../vehicles/mustang/body";
 import { heading, path } from "./course";
 import { drivetrain } from "./drivetrain";
-import type { Outlet } from "./exhaust";
+import { COUPE_TIPS, type Outlet } from "./exhaust";
 import type { JoyrideState, Vec } from "./model";
 import { conditions, strikeClock } from "./presentation";
 import { Soundstage } from "./sound/mixer";
@@ -17,6 +17,7 @@ import {
   ping,
   powertrain,
   siren,
+  straightSix,
   tailpipe,
   tyre,
   wind,
@@ -41,6 +42,10 @@ const outside = { radius: 15, level: 1, bounce: true };
  * score cues bypass this stage. Positions come from the interpolated frame. */
 export class Uproar {
   private readonly gears = drivetrain();
+  private readonly transmission = drivetrain();
+  private readonly tips = { ...outside, axis: new Vector3() };
+  private readonly turbo;
+  private readonly collector;
   private readonly hornUntil = new Map<number, number>();
   private readonly strike = strikeClock();
   private bangs = 0;
@@ -67,6 +72,8 @@ export class Uproar {
     this.hiss = wind(noise);
     this.rotors = aircraftSound(noise);
     this.jet = jet(noise);
+    this.turbo = straightSix(noise, () => this.crankTime, true);
+    this.collector = straightSix(noise, () => this.crankTime, false);
     this.banks = ([-1, 1] as const).map((side) => ({
       side,
       sound: tailpipe(side, noise, () => this.crankTime),
@@ -80,6 +87,7 @@ export class Uproar {
     this.lastStrike = -1;
     this.ram = -9;
     this.gears.reset();
+    this.transmission.reset();
     this.hornUntil.clear();
   }
 
@@ -194,10 +202,54 @@ export class Uproar {
       });
   }
 
-  private fleet(r: JoyrideState, pace: number) {
+  private challenger(r: JoyrideState, pace: number, dt: number) {
+    const { stage, tips } = this;
+    const car = r.police[0];
+    const duel = r.takedown!.duel!;
+    const coupe = this.emitters.patrol[0];
+    if (!coupe) return;
+    const pedal = car.recovery > 0 ? 0.12 : duel.boosting ? 1 : 0.79;
+    const { rpm, load, shifted } = this.transmission.update(
+      dt,
+      car.speed,
+      pedal,
+      duel.airtime > 0,
+      0,
+    );
+    const hz = 14 + 106 * rpm;
+    const gain = 0.125 + 0.154 * load;
+    const rate = car.tell + Number(duel.boosting);
+    stage.loop("turbo", contact(coupe, 0.18, 0.76, 1.24), outside, this.turbo, {
+      hz,
+      gain: gain * 0.62,
+      pace,
+      rate,
+      cutoff: 965 + rpm * 2380,
+    });
+    if (shifted > 0)
+      stage.once(contact(coupe, 0.18, 0.76, 1.24), outside, 0.35, (v) =>
+        burst(v, this.noise, 4400, 1200, 0.13, 0.013, 0.29, 0, "bandpass"),
+      );
+    tips.axis.set(0, 0, -1).applyQuaternion(coupe.quaternion);
+    for (const side of [-1, 1])
+      for (const [j, [x, y, z]] of COUPE_TIPS.entries())
+        stage.loop("coupe" + side + "." + j, contact(coupe, side * x, y, z), tips, this.collector, {
+          hz,
+          gain: gain * 0.31,
+          pace,
+          rate,
+          cutoff: 450 + rpm * 650 + 580 * load,
+        });
+  }
+
+  private fleet(r: JoyrideState, pace: number, dt: number) {
     const { stage } = this;
     for (const [i, u] of r.police.entries()) {
       if (!u.active || Math.abs(u.s - r.car.s) > 140) continue;
+      if (u.rival) {
+        this.challenger(r, pace, dt);
+        continue;
+      }
       const heavy = r.takedown?.units[i]?.heavy;
       const body = this.emitters.patrol[i];
       stage.loop(
@@ -323,7 +375,13 @@ export class Uproar {
       const b = game.bangs[this.bangs];
       if (b.force < 0.11 || at.copy(b.p).distanceToSquared(camera.position) > 86 ** 2) continue;
       stage.once(b.p, { ...outside, level: 0.22 + 0.47 * b.force }, 0.93, (v) =>
-        crush(v, noise, b.force, b.surface === "road" ? "road" : "steel", pace),
+        crush(
+          v,
+          noise,
+          b.force,
+          b.surface === "road" || b.surface === "wood" ? b.surface : "steel",
+          pace,
+        ),
       );
       if (b.pair && b.force > 0.7) {
         // A piece of glass lands away from the primary sheet-metal sound.
@@ -350,7 +408,7 @@ export class Uproar {
     const pace = dt > 0 ? 0.48 + (0.52 * lapse) / dt : 1;
     this.stage.begin(r, camera, dt, view);
     this.own(r, lapse, pace, body, clips);
-    this.fleet(r, pace);
+    this.fleet(r, pace, lapse);
     this.airborne(r, pace);
     this.debris(r, body, pace, camera);
     this.stage.end();

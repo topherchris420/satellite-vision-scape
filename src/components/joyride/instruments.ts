@@ -122,7 +122,8 @@ function radar(g: CanvasRenderingContext2D, state: JoyrideState) {
     const ramp = "blockade" in p;
     if (!ramp && !p.active) continue;
     locate(p.s, p.x);
-    circle(point.x, point.z, ramp ? 4 : 3, ramp ? cyan : pink);
+    const rival = "rival" in p && p.rival;
+    circle(point.x, point.z, ramp || rival ? 4 : 3, ramp ? cyan : rival ? amber : pink);
   }
   // Traffic is a dash along its lane, amber when it is coming at you. Wrecks are crosses.
   for (const c of state.takedown?.civilians ?? []) {
@@ -143,7 +144,7 @@ function radar(g: CanvasRenderingContext2D, state: JoyrideState) {
       g.moveTo(point.x - 3, point.z - 3 * way);
       g.lineTo(point.x + 3, point.z + 3 * way);
     }
-    g.strokeStyle = "#8f93ad";
+    g.strokeStyle = w.kind === "coupe" ? amber : "#8f93ad";
     g.lineWidth = 1.8;
     g.stroke();
   }
@@ -203,6 +204,12 @@ type Message = [text: string, color: string, detail?: string];
 const amber = "#ffcf42";
 const word = (side: number) => (side < 0 ? "LEFT" : "RIGHT");
 
+export function duelGap(r: JoyrideState) {
+  const delta = r.car.s - r.police[0].s;
+  if (Math.abs(delta) < 0.5) return "Level";
+  return Math.round(Math.abs(delta)) + (delta > 0 ? " m ahead" : " m behind");
+}
+
 /** The move being signalled now, and which way it comes from or leaves open. */
 export function threat(r: JoyrideState) {
   const unit = r.police[r.playUnit];
@@ -249,7 +256,7 @@ export function prompt(r: JoyrideState, slow = false): Message {
   const game = r.takedown;
   const won = game?.log.at(-1);
   if (won && recent(won.t, game!.crash ? 0.6 : 1.25))
-    return [chained(won.chain), acid, earned(won)];
+    return [won.rival ? "RIVAL DOWN" : chained(won.chain), won.rival ? amber : acid, earned(won)];
   if (game?.crash)
     return ["CRASHED", pink, "Steer into a cruiser" + (slow ? ". Hold nitro to slow time" : "")];
   if (r.capture > 0.05) {
@@ -306,6 +313,7 @@ export function prompt(r: JoyrideState, slow = false): Message {
     return [hint + "    " + Math.ceil(ramp.s - s) + " M", cyan];
   }
   if (game?.rush && r.elapsed < 1.5) return ["DOME RUSH", acid, "Ram a cruiser to buy time"];
+  if (game?.duel && r.elapsed < 3) return ["DUEL", amber, "Beat the gold coupé to the line"];
   if (s > YARD.start - 45 && s < YARD.nose - 6)
     return ["YARD CUT   " + Math.ceil(YARD.nose - s) + " M", amber, "Keep right for the short way"];
   if (LENGTH - s < 240) return ["FINISH   " + Math.ceil(LENGTH - s) + " M", acid];
@@ -412,7 +420,7 @@ export function instruments(
     g.fillRect(0, 0, w, bar);
     g.fillRect(0, h - bar, w, bar);
     const won = r.takedown!.log.at(-1)!;
-    const title = chained(won.chain);
+    const title = won.rival ? "RIVAL DOWN" : chained(won.chain);
     // Leave the impact in view and keep both lines clear of the pedals.
     const reserved = touch ? (short ? 94 : w <= 560 ? 166 : 126) : bar + 14;
     const px = Math.min(96, w * 0.09, h * (touch ? 0.12 : 0.145));
@@ -460,18 +468,31 @@ export function instruments(
   const prize = r.takedown?.log.at(-1);
   const added = prize?.bonus && r.elapsed - prize.t < 0.85;
   text(clock, 0, 30, 39, added ? acid : t <= (r.takedown?.rush ? 65 : 120) ? pink : white, "left");
-  text(Math.round(progress * 100) + "%", 164, 28, 24, acid, "right");
+  const duel = r.takedown?.duel;
+  const place = r.car.s >= r.police[0].s ? "1 / 2" : "2 / 2";
+  text(duel ? place : Math.round(progress * 100) + "%", 164, 28, 24, acid, "right");
   g.fillStyle = "#fff5";
   g.fillRect(0, 38, 164, 5);
   g.fillStyle = acid;
   g.fillRect(0, 38, 164 * progress, 5);
+  if (duel) {
+    const x = Math.max(0, Math.min(1, r.police[0].s / LENGTH)) * 164;
+    g.fillStyle = ink;
+    g.fillRect(x - 3.5, 33, 7, 14);
+    g.fillStyle = amber;
+    g.fillRect(x - 2, 34, 4, 12);
+  }
   const downs = r.takedown?.log.length;
   text(
-    downs === undefined ? "JUMPS   " + r.jumps + " / 3" : "TAKEDOWNS   " + downs,
+    duel
+      ? duelGap(r).toUpperCase()
+      : downs === undefined
+        ? "JUMPS   " + r.jumps + " / 3"
+        : "TAKEDOWNS   " + downs,
     0,
     65,
     18,
-    white,
+    duel ? amber : white,
     "left",
   );
   text(view.toUpperCase(), 164, 65, 18, cyan, "right");
@@ -611,7 +632,7 @@ export function instruments(
       g.restore();
     };
     if (danger.play === "ram" || danger.play === "cut")
-      wedge(danger.from, -danger.from, pink, true);
+      wedge(danger.from, -danger.from, r.police[r.playUnit]?.rival ? amber : pink, true);
     wedge(danger.open, danger.open, acid, false);
   }
 

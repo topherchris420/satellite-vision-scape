@@ -2,7 +2,7 @@ import { Euler, Matrix4, Quaternion, Vector3 } from "three";
 import { CONTAINERS, heading, HALF_WIDTH, locate, path, YARD } from "./course";
 import { collide } from "./collision";
 import { tumble, type Lump, type Stuff } from "./debris";
-import type { JoyrideState, Rider, Takedown, Vec, Wreck, WreckKind } from "./model";
+import type { Bang, JoyrideState, Rider, Takedown, Vec, Wreck, WreckKind } from "./model";
 
 /**
  * Cars off their wheels. Each is one rigid box, thrown into the world with the
@@ -12,6 +12,7 @@ import type { JoyrideState, Rider, Takedown, Vec, Wreck, WreckKind } from "./mod
 export const CARS: Record<WreckKind, { half: Vector3; lift: number; mass: number }> = {
   mustang: { half: new Vector3(0.94, 0.62, 2.28), lift: 0.66, mass: 1650 },
   cruiser: { half: new Vector3(0.99, 0.84, 2.38), lift: 1, mass: 2100 },
+  coupe: { half: new Vector3(0.97, 0.61, 2.3), lift: 0.69, mass: 1560 },
   sedan: { half: new Vector3(0.9, 0.64, 2.24), lift: 0.72, mass: 1350 },
   van: { half: new Vector3(1, 1, 2.6), lift: 1.12, mass: 2300 },
   truck: { half: new Vector3(1.2, 1.5, 3.9), lift: 1.68, mass: 8200 },
@@ -173,13 +174,22 @@ export function shove(w: Wreck, along: number, across: number, up = 0) {
 }
 
 /** Record metal hitting something at a point on the road. */
-export function bang(game: Takedown, t: number, s: number, x: number, y: number, force: number) {
+export function bang(
+  game: Takedown,
+  t: number,
+  s: number,
+  x: number,
+  y: number,
+  force: number,
+  surface?: Bang["surface"],
+) {
   const p = path(s, x, y, before);
   game.bangs.push({
     t,
     p: { x: p.x, y: p.y, z: p.z },
     v: { x: 0, y: 0, z: 0 },
     force: Math.min(1, force),
+    ...(surface && { surface }),
   });
 }
 
@@ -209,8 +219,11 @@ export function roll(state: JoyrideState, dt: number): number {
   const game = state.takedown!;
   const mine = game.crash?.wreck;
   let knock = 0;
-  if (game.wrecks.some((w) => state.car.s - w.body.s > BEHIND))
-    game.wrecks = game.wrecks.filter((w) => w === mine || state.car.s - w.body.s <= BEHIND);
+  const back = game.duel ? Math.min(state.car.s, state.police[0].s) : state.car.s;
+  if (game.wrecks.some((w) => back - w.body.s > BEHIND))
+    game.wrecks = game.wrecks.filter(
+      (w) => w === mine || w.id === game.duel?.wreck || back - w.body.s <= BEHIND,
+    );
   for (const w of game.wrecks) {
     const { body } = w;
     if (body.rest) {

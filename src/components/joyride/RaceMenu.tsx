@@ -1,4 +1,4 @@
-import { AlarmClock, Clock3, Siren, Zap } from "lucide-react";
+import { AlarmClock, Clock3, Flag, Siren, Zap } from "lucide-react";
 import { LENGTH, path, RAMPS, YARD } from "@/game/joyride/course";
 import { FACILITY } from "@/game/joyride/facility";
 import { RULES } from "@/game/joyride/rules";
@@ -14,6 +14,7 @@ type Selection = {
 const events = [
   { id: "takedown", label: "Takedown", icon: Zap },
   { id: "rush", label: "Dome Rush", icon: AlarmClock },
+  { id: "duel", label: "Duel", icon: Flag },
   { id: "pursuit", label: "Pursuit", icon: Siren },
 ] as const;
 const driving = [
@@ -96,7 +97,7 @@ export function Briefing({
   touch: boolean;
   pad: boolean;
 }) {
-  const limit = RULES[mode][event === "pursuit" ? "limit" : event];
+  const limit = RULES[mode][event === "pursuit" ? "limit" : event === "duel" ? "takedown" : event];
   const action = touch
     ? "Tap a Ram button to sideswipe"
     : pad
@@ -107,9 +108,11 @@ export function Briefing({
       <h2>
         {event === "rush"
           ? "Rolling start"
-          : event === "takedown"
-            ? "Wreck the patrol"
-            : "Lose the tail"}
+          : event === "duel"
+            ? "Beat the coupé"
+            : event === "takedown"
+              ? "Wreck the patrol"
+              : "Lose the tail"}
         <span>{length(event)} km</span>
         <span>
           <Clock3 size={15} aria-hidden /> {limit} s
@@ -121,6 +124,11 @@ export function Briefing({
             Start at 144 km/h. {action}. Earn {rushPrize("slam")} s per takedown,{" "}
             {rushPrize("counter")} s for counters or revenge and {rushPrize("pileup")} s for
             pile-ups. Bank up to {RUSH_BANK} s.
+          </>
+        ) : event === "duel" ? (
+          <>
+            Cross first. The gold car can ram you, jump roadblocks and recover from a wreck.{" "}
+            {action} back.
           </>
         ) : event === "takedown" ? (
           <>

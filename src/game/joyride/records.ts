@@ -8,7 +8,15 @@ import type { Mode } from "./rules";
  * Runs that cannot be compared do not share a board: with and without the
  * helicopter, with and without the fighting, and in a stock or a changed car.
  */
-const PREFIXES = ["", "takedown.", "takedown.tuned.", "rush.", "rush.tuned."] as const;
+const PREFIXES = [
+  "",
+  "takedown.",
+  "takedown.tuned.",
+  "rush.",
+  "rush.tuned.",
+  "duel.",
+  "duel.tuned.",
+] as const;
 export type Board = `${(typeof PREFIXES)[number]}${Mode}${"" | ".air"}`;
 export function boardFor(
   mode: Mode,
@@ -24,7 +32,7 @@ export function boardOf(run: JoyrideState): Board {
   return boardFor(
     run.mode,
     !!run.heli,
-    !game ? "pursuit" : game.rush ? "rush" : "takedown",
+    !game ? "pursuit" : game.rush ? "rush" : game.duel ? "duel" : "takedown",
     !!game && tuned(game.build),
   );
 }

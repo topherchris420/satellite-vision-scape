@@ -3,7 +3,7 @@ import { underBody, underTyres } from "../vehicles/mustang/ContactShade";
 import { SUN } from "./sunset";
 import { groundHeight } from "./course";
 import type { Look } from "./catalog";
-import { NOZZLES } from "./exhaust";
+import { NOZZLES, type Outlet } from "./exhaust";
 import type { Rider } from "./model";
 
 /** The patch of road the contact shade covers, metres, under a car the size of the Mustang. */
@@ -273,9 +273,9 @@ export function nitro(art: RaceArt, body: THREE.Group, contact: THREE.Group, lit
     pool: lite ? null : art.patch(spill, 0x0aaeff, 0.64 * side, -3.68, 1.3, 4),
   }));
   let nozzles = NOZZLES.stock;
-  function fit(exhaust: Look["exhaust"], hex: number) {
+  function fit(exhaust: Look["exhaust"] | readonly Outlet[], hex: number) {
     material.uniforms.tint.value.set(hex);
-    nozzles = NOZZLES[exhaust];
+    nozzles = typeof exhaust === "string" ? NOZZLES[exhaust] : exhaust;
     for (const { side, tips, glow, pool } of sides) {
       tips.forEach((tip, i) => {
         tip.visible = i < nozzles.length;

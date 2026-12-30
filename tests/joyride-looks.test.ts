@@ -176,6 +176,21 @@ describe("traffic and wreckage", () => {
     art.dispose();
   });
 
+  test("the rival's mirrors and wing sit just outside its collision hull", () => {
+    for (const lite of [false, true]) {
+      const g = FLEET.coupe(lite);
+      const { min, max } = bounds([g]);
+      const { half, lift } = CARS.coupe;
+      expect(min.y).toBeCloseTo(0, 2);
+      expect(max.y).toBeLessThan(lift + half.y + 0.1);
+      expect(Math.abs(max.z - half.z)).toBeLessThan(0.06);
+      expect(Math.abs(min.z + half.z)).toBeLessThan(0.06);
+      expect(max.x).toBeGreaterThan(half.x);
+      expect(max.x - half.x).toBeLessThan(0.16);
+      expect(Array.from(g.getAttribute("normal").array).every(Number.isFinite)).toBe(true);
+    }
+  });
+
   test("each kind of car is the size the race takes it for", () => {
     for (const kind of ["sedan", "van", "truck"] as const) {
       const { min, max } = bounds([FLEET[kind](true)]);

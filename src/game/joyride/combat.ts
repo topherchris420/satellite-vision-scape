@@ -1,6 +1,7 @@
 import { BLOCK_SHIFT, HALF_WIDTH, RAMPS, REACH } from "./course";
 import { hit } from "./contacts";
 import { brawl } from "./brawl";
+import { recoverRival } from "./duel";
 import { crashOut, follow } from "./pileup";
 import type { Civilian, JoyrideState, Wreck } from "./model";
 import { burst, fell, scatter, YOURS } from "./takedown";
@@ -191,7 +192,9 @@ function carnage(state: JoyrideState, w: Wreck) {
   let knock = 0;
   for (const [i, u] of state.police.entries()) {
     if (!u.active) continue;
-    const tap = strikeVehicle(w, u, "cruiser");
+    if (u.rival && elapsed < game.duel!.shield) continue;
+    const kind = u.rival ? "coupe" : "cruiser";
+    const tap = strikeVehicle(w, u, kind);
     if (!tap) continue;
     const { hit, change, motion } = tap;
     if (hit.speed < (mine ? 4 : 7) || change < (mine ? 0.7 : 1.7) || hit.energy < 1400) {
@@ -201,7 +204,7 @@ function carnage(state: JoyrideState, w: Wreck) {
     }
     const until = Math.max(credit, game.units[i].shoved + YOURS);
     const how = mine ? "revenge" : until > elapsed ? "pileup" : null;
-    const other = fell(state, i, how, launchOver(motion, hit.energy, CARS.cruiser.mass), until);
+    const other = fell(state, i, how, launchOver(motion, hit.energy, CARS[kind].mass), until);
     if (other) recordImpact(state, w, other, hit);
     knock = Math.max(knock, hit.impulse);
   }
@@ -299,7 +302,7 @@ function arrest(state: JoyrideState, dt: number) {
   state.stars = state.heat <= 0 ? 0 : Math.max(1, Math.floor(state.heat));
   let nearest = Infinity;
   for (const u of state.police)
-    if (u.active) nearest = Math.min(nearest, Math.hypot(u.s - car.s, u.x - car.x));
+    if (u.active && !u.rival) nearest = Math.min(nearest, Math.hypot(u.s - car.s, u.x - car.x));
   if (nearest > 62 && state.stars > 0) {
     state.gapTime += dt;
     if (state.gapTime > 3.4) state.heat = Math.max(1, state.heat - 0.2 * dt);
@@ -330,6 +333,7 @@ export function combat(state: JoyrideState, previousS: number, heat: number, dt:
   for (const w of game.wrecks) knock = Math.max(knock, carnage(state, w));
   const impact = pile(state);
   if (game.crash) follow(state, Math.max(knock, impact));
+  if (game.duel && !state.police[0].active) recoverRival(state);
   if (state.heat > heat) state.heat = heat + (state.heat - heat) * SIMMER;
   // No bodywork left. It lets go of the road one last time.
   if (state.damage >= 1 && !game.crash) {

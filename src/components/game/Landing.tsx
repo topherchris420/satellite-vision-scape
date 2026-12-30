@@ -127,7 +127,7 @@ export function Landing({
         <div className="relative">
           <span className="text-[10px] font-bold uppercase tracking-[.2em] text-[#ddff40]">Arcade · Police chase</span>
           <div className="text-3xl font-black italic tracking-tight text-white">Joyride <span className="text-pink-400">→</span></div>
-          <div className="mt-1 text-xs text-white/80">Ram the patrol in Takedown or race the clock in Dome Rush.</div>
+          <div className="mt-1 text-xs text-white/80">Ram the patrol, race the gold coupé or beat the clock in Dome Rush.</div>
         </div>
       </a>
       <JoyrideFilmLinks />

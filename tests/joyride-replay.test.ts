@@ -1,18 +1,21 @@
 import { describe, expect, test } from "bun:test";
 import { PerspectiveCamera } from "three";
 import { replayCamera } from "../src/game/joyride/playback";
-import { newRun, newRush, STEP, step } from "../src/game/joyride/simulation";
+import { newDuel, newRun, newRush, STEP, step } from "../src/game/joyride/simulation";
 import { replayTape } from "../src/game/joyride/replay";
 import { STOCK } from "../src/game/joyride/garage";
 import { brawler } from "./joyride-helpers";
 
 describe("instant crash replay", () => {
-  for (const sprint of [true, false])
+  for (const [event, setup] of [
+    ["Dome Rush", () => newRush("arcade", true)],
+    ["Takedown", () => newRun("expert", true, STOCK)],
+    ["Duel", () => newDuel("arcade", true)],
+  ] as const)
     test(
-      (sprint ? "Dome Rush" : "Takedown") +
-        " reproduces full simulation states in both directions without writing to the run",
+      event + " reproduces full simulation states in both directions without writing to the run",
       () => {
-        const live = sprint ? newRush("arcade", true) : newRun("expert", true, STOCK);
+        const live = setup();
         const drive = brawler({ fight: true, react: 12 });
         const tape = replayTape(live);
         expect(tape.clips).toHaveLength(0);

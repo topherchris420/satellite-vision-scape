@@ -1,6 +1,6 @@
 import { corridor, LENGTH, RAMPS, REACH } from "./course";
 import { hit } from "./contacts";
-import type { JoyrideInput, JoyrideState } from "./model";
+import type { JoyrideInput, JoyrideState, Rider } from "./model";
 import { launch, shove, type Throw } from "./wreck";
 
 /**
@@ -100,7 +100,11 @@ export function follow(state: JoyrideState, knock: number) {
 }
 
 /** Open road at or just past `s`, and the lane on it with the most room. */
-export function clearSpot(state: JoyrideState, from: number): { s: number; x: number } {
+export function clearSpot(
+  state: JoyrideState,
+  from: number,
+  driver: Rider = state.car,
+): { s: number; x: number } {
   const game = state.takedown!;
   let s = from;
   for (const r of RAMPS)
@@ -116,7 +120,12 @@ export function clearSpot(state: JoyrideState, from: number): { s: number; x: nu
       const gap = Math.max(0, at - long > s ? at - long - s : s - at - long);
       if (gap < 60 && Math.abs(across - lane) < wide + 1.3) room = Math.min(room, gap * weight);
     };
-    for (const w of game.wrecks) if (w !== game.crash?.wreck) near(w.body.s, w.x, 2.5, 1.6);
+    const own = driver === state.car ? game.crash?.wreck.id : game.duel?.wreck;
+    for (const w of game.wrecks) if (w.id !== own) near(w.body.s, w.x, 2.5, 1.6);
+    if (game.duel) {
+      const opponent = driver === state.car ? state.police[0] : state.car;
+      if (opponent.active) near(opponent.s, opponent.x, 2.4, 1.2);
+    }
     // A car coming at you closes three times as fast as one going your way.
     for (const c of game.civilians) near(c.s, c.x, 3, 1.1, c.speed < 0 ? 0.35 : 1);
     for (const c of state.craters) near(c.s, c.x, c.radius, c.radius);
@@ -151,7 +160,7 @@ function recover(state: JoyrideState) {
   state.capture = 0;
   // Nobody waits on top of you.
   for (const u of state.police)
-    if (u.active && Math.abs(u.s - s) < 9) {
+    if (!u.rival && u.active && Math.abs(u.s - s) < 9) {
       u.s = s - 11 - (u.x > 0 ? 6 : 0);
       u.speed = RESTART * 0.8;
       u.recovery = u.tell = u.lunge = 0;

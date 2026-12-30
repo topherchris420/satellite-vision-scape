@@ -65,14 +65,29 @@
 }
 .joy-events span {
   min-height: 47px;
-  gap: 7px;
+  gap: 4px;
   font:
-    clamp(16px, 1.55vw, 21px)/1 JoyRace,
+    clamp(16px, 1.5vw, 20px)/1 JoyRace,
     sans-serif;
   text-transform: uppercase;
 }
+.joy-events label:nth-of-type(2) {
+  flex-grow: 1.13;
+}
+.joy-events label:nth-of-type(3) {
+  flex-grow: 0.68;
+}
+.joy-events label:nth-of-type(4) {
+  flex-grow: 0.89;
+}
 .joy-events svg {
+  width: 17px;
   transform: skew(7deg);
+}
+@media (max-width: 420px), (max-width: 650px) and (orientation: landscape) {
+  .joy-events label svg {
+    display: none;
+  }
 }
 .joy-select input:checked + span {
   border-color: var(--acid);

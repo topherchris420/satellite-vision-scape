@@ -8,6 +8,7 @@ import type { Plumes } from "./plumes";
 import type { GroundLight } from "./light";
 import type { Bang, JoyrideState, Wreck } from "./model";
 import { createSparks } from "./sparks";
+import { GOLD } from "./fleetShapes";
 import { TINTS } from "./traffic";
 import type { RaceArt } from "./vehicleLights";
 import { CARS } from "./wreck";
@@ -155,9 +156,11 @@ export function wreckArt(
   const shell = (w: Wreck) =>
     w.kind === "mustang"
       ? tint.copy(paint())
-      : w.kind === "cruiser"
-        ? tint.setHex(rng() < 0.55 ? 0x15181d : 0xd9d6cc)
-        : tint.setHex(TINTS[w.tint % TINTS.length]);
+      : w.kind === "coupe"
+        ? tint.setHex(GOLD)
+        : w.kind === "cruiser"
+          ? tint.setHex(rng() < 0.55 ? 0x15181d : 0xd9d6cc)
+          : tint.setHex(TINTS[w.tint % TINTS.length]);
   const plain = new T.Color(1, 1, 1);
 
   /** Glass, trim and hot metal, all at once. */

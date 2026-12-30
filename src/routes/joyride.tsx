@@ -9,7 +9,7 @@ export const Route = createFileRoute("/joyride")({
       {
         name: "description",
         content:
-          "Take down the patrol, start at speed in Dome Rush or escape in Pursuit. Drive a tuned Mustang on a fictional course beside Pine Gap’s historical skyline.",
+          "Race the gold coupé, take down the patrol or beat the clock in Dome Rush. Drive a tuned Mustang on a fictional course beside Pine Gap’s historical skyline.",
       },
       { property: "og:title", content: "Joyride · Pine Gap" },
       { property: "og:image", content: "/assets/joyride/rush.webp" },

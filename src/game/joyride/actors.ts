@@ -26,6 +26,7 @@ import { rival } from "./rival";
 import { MIRROR_LAYER, type Scene } from "./scene";
 import { brokenAsphalt } from "./sunset";
 import { createFlares } from "./flares";
+import { COUPE_TIPS } from "./exhaust";
 import { crushable, fleetArt, fleetMaterial } from "./fleetArt";
 import { createTrails } from "./trails";
 import { lightBar, nitro, RaceArt, underCar } from "./vehicleLights";
@@ -280,6 +281,7 @@ function police(art: RaceArt, lib: VehicleMaterialLibrary, lite: boolean) {
     for (let i = 0; i < state.police.length; i++) {
       const r = state.police[i];
       audible[i] = null;
+      if (r.rival) continue;
       // The unit making a move is always drawn, however far off it signals.
       const range = i === state.playUnit ? 120 : lite ? (i < 2 ? 56 : 30) : 105;
       if (r.active && used < pool.length && Math.abs(r.s - state.car.s) < range) {
@@ -370,6 +372,16 @@ export async function createActors(
     const flares = art.keep(createFlares(lite ? 40 : 96));
     art.root.add(flares.mesh);
     const fleet = fleetArt(art, skin, chase.shell, flares, lite);
+    // A mount on the instanced coupé for the camera shutter, the exhaust
+    // jets and their sound. Its tyre shadow stays on the ground in flight.
+    const coupe = new THREE.Group();
+    coupe.visible = false;
+    fleet.root.add(coupe);
+    const footprint = underCar(art, coupe, true, lite);
+    const flame = nitro(art, coupe, footprint.contact, lite);
+    flame.fit(COUPE_TIPS, 0xff7c19);
+    footprint.neon.material.color.setHex(0xff860d);
+    footprint.floor.visible = false;
     const damage = wreckArt(art, fleet, air.plumes, ground.light, player.paint, lite);
     // The wet road shows what is overhead, and who is behind.
     for (const o of [air.ship, air.smoke, flares.mesh, fleet.root, damage.solid, ...chase.shown])
@@ -394,6 +406,15 @@ export async function createActors(
       ) {
         const body = player.update(state, dt, reducedMotion, cockpit, hood, ghost);
         chase.update(state, flashing);
+        const other = state.police[0];
+        coupe.visible = !!other.rival && other.active && Math.abs(other.s - state.car.s) < 140;
+        footprint.floor.visible = coupe.visible && roadHeight(state, other.s, other.x) > -0.12;
+        if (coupe.visible) {
+          place(coupe, other);
+          chase.audible[0] = coupe;
+          footprint.place(other);
+          flame.update(state.takedown!.duel!.boosting, state.elapsed, reducedMotion);
+        }
         props(state, reducedMotion);
         wreckage.update(state, dt, reducedMotion);
         trails(state, dt, reducedMotion);
@@ -410,6 +431,7 @@ export async function createActors(
       movers: [
         mover(player.root, 0, 0.78, 0, 1.08, 0.75, 2.5),
         mover(air.ship, 0, 0.2, -1.6, 6, 2.6, 7),
+        mover(coupe, 0, 0.68, 0, 1, 0.69, 2.35),
         ...chase.bodies.map((body) => mover(body, 0, 1.22, 0, 1.15, 1.19, 2.6)),
       ],
       dispose: () => art.dispose(),

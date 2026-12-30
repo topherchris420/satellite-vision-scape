@@ -1,6 +1,7 @@
 import * as T from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import type { CivilianKind } from "./model";
+import { COUPE_TIPS } from "./exhaust";
 import { block, coat, loft, moved, tube, turned, Workshop, type Shell, type V } from "./shapes";
 
 /**
@@ -106,23 +107,36 @@ function cabin(
 }
 
 /** One wheel, its mark, and where its axle is, so that it can turn or be torn off. */
-function wheels(axles: number[], radius: number, track: number, wide: number, lite: boolean) {
+function wheels(
+  axles: number[],
+  radius: number,
+  track: number,
+  wide: number,
+  lite: boolean,
+  sport = false,
+) {
   const parts: T.BufferGeometry[] = [];
   const sides = lite ? 14 : 24;
   axles.forEach((z, i) => {
     for (const side of [1, -1]) {
       const w = new Workshop();
-      const rim = radius * 0.64;
+      const rim = radius * (sport ? 0.727 : 0.64);
       w.add(tyre, turned([[rim, wide / 2 - 0.012], [radius - 0.035, wide / 2], [radius, wide / 2 - 0.03], [radius, -wide / 2 + 0.03], [radius - 0.035, -wide / 2], [rim, -wide / 2]], sides)); // prettier-ignore
       w.add(trim, turned([[0, 0.01], [rim + 0.004, 0.01], [rim + 0.004, -0.02], [0, -0.02]], sides)); // prettier-ignore
       w.add(alloy, turned([[0.02, wide / 2 - 0.05], [0.07, wide / 2 - 0.05], [0.07, 0], [0.02, 0]], 10)); // prettier-ignore
-      for (let k = 0; k < 5; k++) {
-        const a = (k * 2 * Math.PI) / 5;
+      if (sport) {
+        const x = wide / 2;
+        w.add(chrome, turned([[rim - 0.014, x - 0.008], [rim, x - 0.004], [rim, x - 0.022], [rim - 0.014, x - 0.02]], sides)); // prettier-ignore
+        w.add(galvanised, turned([[0.062, 0.02], [rim * 0.77, 0.02], [rim * 0.77, 0.01], [0.062, 0.01]], sides)); // prettier-ignore
+      }
+      const count = sport ? 10 : 5;
+      for (let k = 0; k < count; k++) {
+        const a = (k * 2 * Math.PI) / count;
         w.add(
           alloy,
           loft(
             [0.05, rim].map((r, j): V[] => {
-              const u = 0.03 + 0.012 * j,
+              const u = sport ? 0.014 + j * 0.002 : 0.03 + 0.012 * j,
                 x = wide / 2 - 0.05 + 0.02 * j;
               const p = (s: number, out: number): V => [
                 out,
@@ -271,13 +285,108 @@ function truck(lite: boolean): T.BufferGeometry {
   return assembled(w, wheels(axles, 0.48, 0.98, 0.3, lite));
 } // prettier-ignore
 
-export const FLEET: Record<CivilianKind, (lite: boolean) => T.BufferGeometry> = {
+/** Low two-door silhouette, fastback glass, double slashes on the flanks
+ * and a fixed wing. The same shell gets thrown by the collision solver. */
+export const GOLD = 0xffb519;
+function coupe(lite: boolean): T.BufferGeometry {
+  const w = new Workshop();
+  const axles = [1.4, -1.34];
+  const carbon = coat([0.012, 0.014, 0.018], 0.31, 0.33);
+  const stripe = coat([0.98, 0.62, 0.052], 0.28, 0.42);
+  const ice = coat([0.68, 0.92, 1], 0.1, 0, PATCH.head);
+  const top: [number, number][] = [[-2.28, 0.82], [-2.22, 0.94], [-1.83, 0.986],
+    [-1.31, 0.976], [-0.7, 0.915], [0.83, 0.872], [1.4, 0.846],
+    [1.88, 0.753], [2.2, 0.585], [2.29, 0.49]];
+  w.add(paint, hull({
+    half: [[-2.28, 0.7], [-2.17, 0.89], [-1.66, 0.997], [-1.2, 0.995], [-0.66, 0.958],
+      [0.9, 0.948], [1.44, 0.98], [1.91, 0.936], [2.17, 0.804], [2.29, 0.61]],
+    top, base: [[-2.28, 0.265], [-2, 0.15], [1.68, 0.128], [2.29, 0.14]],
+    axles, radius: 0.337, lean: 0.125,
+  }));
+  cabin(w, [0.805, 0.91], [0.599, 1.265], [-1.81, -0.68, 0.135, 1.165], [-0.52]);
+  // A matched pair of carbon stripes follows the curved bonnet and boot.
+  for (const stretch of [top.slice(0, 3), top.slice(4)]) {
+    w.both(carbon, loft(stretch.map(([z, y]): V[] => [
+      [0.047, y + 0.009, z], [0.047, y + 0.017, z],
+      [0.266, y + 0.017, z], [0.266, y + 0.009, z],
+    ])));
+  }
+  w.both(carbon, block([0.22, 0.016, 0.775], [0.157, 1.308, -0.262]));
+  // Headlamps set back under an eyebrow with a thin ice-blue running light.
+  w.both(carbon, block([0.485, 0.145, 0.11], [0.635, 0.534, 2.147], [0, 0.405, 0]));
+  w.both(ice, block([0.432, 0.043, 0.084], [0.664, 0.566, 2.187], [0, 0.405, 0]));
+  w.both(amber, block([0.096, 0.052, 0.083], [0.877, 0.561, 2.064], [0, 0.88, 0]));
+  w.add(carbon, block([1.26, 0.27, 0.075], [0, 0.317, 2.275]),
+    block([1.79, 0.052, 0.412], [0, 0.127, 2.1]));
+  w.both(carbon, block([0.241, 0.198, 0.067], [0.748, 0.313, 2.192], [0, 0.42, 0]));
+  for (let i = 0; i < 4; i++) {
+    w.add(alloy, block([1, 0.011, 0.018], [0, 0.238 + i * 0.044, 2.315]));
+    w.both(trim, block([0.182, 0.016, 0.05], [0.533, 0.865 - i * 0.006, 1.076 + i * 0.089], [0.06, 0.13, 0]));
+  }
+  // Skirts, mirrors and two flashes of black at each rear quarter.
+  w.both(carbon, block([0.133, 0.088, 1.98], [0.916, 0.139, 0.02]),
+    block([0.196, 0.094, 0.12], [0.997, 0.942, 0.697], [0, 0.3, 0]));
+  w.both(chrome, block([0.014, 0.036, 0.198], [0.937, 0.769, -0.419]));
+  w.both(carbon, block([0.037, 0.538, 0.193], [0.946, 0.47, -0.517], [-0.382, 0, 0]),
+    block([0.036, 0.538, 0.101], [0.941, 0.47, -0.254], [-0.382, 0, 0]));
+  // Full-width rear mask with staggered slashes and a narrow central stop lamp.
+  w.add(carbon, block([1.595, 0.192, 0.103], [0, 0.766, -2.252]),
+    block([1.61, 0.187, 0.18], [0, 0.266, -2.156]));
+  for (let i = 0; i < 3; i++)
+    w.both(tail, block([0.068, 0.129, 0.037], [0.702 - i * 0.111, 0.765, -2.306], [0, 0, -0.46]));
+  w.add(tail, block([0.76, 0.024, 0.023], [0, 0.803, -2.307]));
+  // The bumper wraps around recessed reflectors and a framed DUEL plate.
+  w.add(paint, block([1.48, 0.047, 0.068], [0, 0.622, -2.276], [0.2, 0, 0]));
+  w.add(carbon, block([0.525, 0.19, 0.072], [0, 0.512, -2.251]),
+    block([1.58, 0.106, 0.116], [0, 0.329, -2.245]),
+    block([0.404, 0.141, 0.018], [0, 0.517, -2.302]));
+  w.both(carbon, block([0.366, 0.066, 0.034], [0.62, 0.51, -2.276], [0, -0.123, -0.1]));
+  w.both(tail, block([0.274, 0.022, 0.032], [0.634, 0.507, -2.293], [0, -0.123, -0.1]));
+  w.add(plate, block([0.369, 0.116, 0.015], [0, 0.517, -2.315]));
+  const glyph = (x: number, points: [number, number][]) =>
+    w.add(trim, tube(points.map(([u, v]): V => [x - u * 0.044, 0.48 + v * 0.073, -2.325]), 0.006, 5));
+  glyph(0.12, [[0, 0], [0, 1], [0.72, 1], [1, 0.76], [1, 0.22], [0.72, 0], [0, 0]]);
+  glyph(0.054, [[0, 1], [0, 0.16], [0.2, 0], [0.8, 0], [1, 0.16], [1, 1]]);
+  glyph(-0.011, [[1, 1], [0, 1], [0, 0], [1, 0]]);
+  glyph(-0.011, [[0, 0.5], [0.88, 0.5]]);
+  glyph(-0.076, [[0, 1], [0, 0], [1, 0]]);
+  w.both(trim, block([0.013, 0.013, 0.012], [0.157, 0.517, -2.324]));
+  // The underside, visible during a roll. Twin exhausts run down the tunnel
+  // between chassis rails, over the rear crossmember and into the silencers.
+  w.add(trim, block([1.301, 0.194, 3.987], [0, 0.218, -0.023]),
+    block([1.74, 0.11, 1.836], [0, 0.173, 0.01]));
+  for (const z of axles) {
+    w.add(carbon, block([1.448, 0.148, 0.316], [0, 0.215, z]));
+    w.add(galvanised, tube([[-0.786, 0.305, z], [0.786, 0.305, z]], 0.053, 7));
+    w.both(trim, tube([[0.473, 0.131, z - 0.218], [0.737, 0.171, z], [0.472, 0.131, z + 0.218]], 0.035, 6));
+  }
+  w.add(galvanised, block([0.528, 0.108, 0.521], [0, 0.171, 1.164]));
+  w.both(carbon, block([0.166, 0.081, 3.424], [0.525, 0.135, 0]));
+  w.both(galvanised, tube([[0.345, 0.151, 1.209], [0.198, 0.113, 0.75],
+    [0.155, 0.103, 0.29], [0.169, 0.106, -1.312], [0.535, 0.131, -1.796]], 0.043, 8),
+    block([0.381, 0.166, 0.417], [0.566, 0.178, -1.884]));
+  for (const x of [0.07, 0.238, 0.405])
+    w.both(carbon, block([0.026, 0.148, 0.44], [x, 0.184, -2.13], [-0.18, 0, 0]));
+  for (const [x,y,z] of COUPE_TIPS) {
+    w.both(chrome, tube([[x, y, z + 0.004], [x, y, -2]], 0.077, 12));
+    w.both(trim, tube([[x, y, z], [x, y, z + 0.051]], 0.061, 12));
+  }
+  w.both(carbon, block([0.039, 0.346, 0.098], [0.529, 1.085, -1.984], [0.32, 0, 0]),
+    block([0.035, 0.161, 0.377], [0.968, 1.262, -2.051], [0.15, 0, 0]));
+  w.add(carbon, block([1.94, 0.052, 0.282], [0, 1.258, -2.047], [0.128, 0, 0]));
+  w.add(stripe, block([1.917, 0.023, 0.035], [0, 1.283, -2.19]));
+  return assembled(w, wheels(axles, 0.337, 0.83, 0.265, lite, true));
+} // prettier-ignore
+
+export const FLEET: Record<CivilianKind | "coupe", (lite: boolean) => T.BufferGeometry> = {
   sedan,
+  coupe,
   van,
   truck,
 };
 /** Where the headlamps and tail lamps shine from: across, up and along. */
-export const LAMPS: Record<CivilianKind, { head: V; tail: V }> = {
+export const LAMPS: Record<CivilianKind | "coupe", { head: V; tail: V }> = {
+  coupe: { head: [0.664, 0.566, 2.241], tail: [0.59, 0.765, -2.345] },
   sedan: { head: [0.6, 0.655, 2.16], tail: [0.64, 0.82, -2.24] },
   van: { head: [0.7, 0.8, 2.6], tail: [0.85, 0.95, -2.66] },
   truck: { head: [0.78, 0.96, 4.02], tail: [0.88, 0.8, -3.96] },

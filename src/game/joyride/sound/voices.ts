@@ -170,6 +170,35 @@ export const wind = (buffer: AudioBuffer) => (v: Voice) => {
   };
 };
 
+/** The rival's straight six fires three times per crank revolution. Each
+ * tailpipe hears the common collector, with uncorrelated gas turbulence.
+ * The turbo lives on the intake, further forward on the car. */
+export const straightSix =
+  (buffer: AudioBuffer, clock: () => number, front: boolean) => (v: Voice) => {
+    const volume = level(v),
+      air = level(v);
+    const intake = filter(v, "lowpass", 900, 1.2, volume);
+    const start = clock();
+    const firing = oscillator(v, "triangle", 110, intake, start);
+    const harmonics = new Float32Array(
+      front
+        ? [0, 0.55, 0.15, 0.4, 0.55, 0.27, 0.43, 0.16]
+        : [0, 1, 0.48, 0.2, 0.51, 0.13, 0.27, 0.34, 0.2, 0.08, 0.15],
+    );
+    firing.setPeriodicWave(v.ctx.createPeriodicWave(new Float32Array(harmonics.length), harmonics));
+    const spool = front ? oscillator(v, "sine", 940, air, start) : null;
+    const turbulence = noise(v, buffer, filter(v, "bandpass", front ? 2800 : 1250, 0.85, air));
+    return ({ hz, gain, pace, cutoff, rate }: Sweep) => {
+      const t = v.ctx.currentTime;
+      follow(firing.frequency, hz * 3 * pace, t);
+      follow(intake.frequency, cutoff, t);
+      follow(volume.gain, gain, t);
+      if (spool) follow(spool.frequency, (745 + hz * 12 + rate * 480) * pace, t, 0.13);
+      follow(turbulence.playbackRate, pace, t);
+      follow(air.gain, gain * (front ? 0.12 : 0.31) * (1 + rate * 1.3), t);
+    };
+  };
+
 /** Each cruiser carries a different sweep. Its lunge increases the yelp rate. */
 export const siren = (i: number) => (v: Voice) => {
   const volume = level(v);

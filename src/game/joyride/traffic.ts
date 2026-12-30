@@ -80,10 +80,12 @@ function clearAhead(state: JoyrideState, c: Civilian, look: number): number {
 export function wakeTraffic(state: JoyrideState) {
   const game = state.takedown!;
   const { car } = state;
-  while (game.met < game.road.length && game.road[game.met].s < car.s + WAKE)
+  const ahead = game.duel ? Math.max(car.s, state.police[0].s) : car.s;
+  const behind = game.duel ? Math.min(car.s, state.police[0].s) : car.s;
+  while (game.met < game.road.length && game.road[game.met].s < ahead + WAKE)
     game.civilians.push({ ...game.road[game.met++] });
-  if (game.civilians.some((c) => c.s < car.s - 70))
-    game.civilians = game.civilians.filter((c) => c.s >= car.s - 70);
+  if (game.civilians.some((c) => c.s < behind - 70))
+    game.civilians = game.civilians.filter((c) => c.s >= behind - 70);
 }
 
 export function traffic(state: JoyrideState, dt: number) {

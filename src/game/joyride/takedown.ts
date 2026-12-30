@@ -35,6 +35,7 @@ export const freshUnit = (heavy = false): Unit => ({
 export function newTakedown(build: Build): Takedown {
   return {
     rush: false,
+    duel: null,
     railTime: 0,
     build: { ...build },
     tune: tune(build),
@@ -96,10 +97,14 @@ export function fell(
   if (!unit.active) return null;
   unit.active = false;
   unit.tell = unit.lunge = 0;
-  const w = launch(state, "cruiser", unit, t, { credit: how ? credit : 0 });
+  const w = launch(state, unit.rival ? "coupe" : "cruiser", unit, t, { credit: how ? credit : 0 });
   // The hard ones burn. Which are hard is decided by the blow, so a replay burns the same cars.
   w.burning = how !== null && Math.hypot(t.along - unit.speed, t.across, t.up) > 7;
   Object.assign(game.units[i], freshUnit(), { back: state.elapsed + 2.4 });
+  if (unit.rival && game.duel) {
+    game.duel.wreck = w.id;
+    game.duel.boosting = false;
+  }
   if (state.playUnit === i) {
     state.play = "none";
     state.playUnit = -1;
@@ -113,7 +118,15 @@ export function fell(
   const bonus = game.rush
     ? Math.min(rushPrize(how), Math.max(0, RULES[state.mode].rush + RUSH_BANK - state.limit))
     : 0;
-  game.log.push({ t: state.elapsed, how, chain: links, points, wreck: w.id, bonus });
+  game.log.push({
+    t: state.elapsed,
+    how,
+    chain: links,
+    points,
+    wreck: w.id,
+    bonus,
+    ...(unit.rival && { rival: true }),
+  });
   state.limit += bonus;
   state.score += points;
   state.nitro = 100;

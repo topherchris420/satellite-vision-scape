@@ -1,6 +1,6 @@
 import * as T from "three";
 import { heading, path } from "./course";
-import { FLEET, LAMPS, PATCH } from "./fleetShapes";
+import { FLEET, GOLD, LAMPS, PATCH } from "./fleetShapes";
 import type { CivilianKind, JoyrideState, Rider, Wreck, WreckKind } from "./model";
 import type { Flares } from "./flares";
 import { TINTS } from "./traffic";
@@ -191,13 +191,14 @@ interface Look {
 }
 export const FIRST_CRUSH: Record<WreckKind, number> = {
   mustang: 0.3,
+  coupe: 0.41,
   cruiser: 0.5,
   sedan: 0.55,
   van: 0.5,
   truck: 0.3,
 };
 
-type Kind = CivilianKind | "cruiser";
+type Kind = Exclude<WreckKind, "mustang">;
 
 /** `cruiser` is the police car's own shape, made of the same stuff, for when it stops being police. */
 export function fleetArt(
@@ -210,13 +211,14 @@ export function fleetArt(
   const range = lite ? 150 : 290;
   const capacity = lite ? 10 : 20;
   const white = new T.Color(0xffffff);
+  const gold = new T.Color(GOLD);
   const tints = TINTS.map((c) => new T.Color(c));
   const root = new T.Group();
   root.name = "Traffic";
   art.root.add(root);
   const depth = lite ? undefined : art.keep(fleetDepth());
   const batches = new Map(
-    (["sedan", "van", "truck", "cruiser"] as Kind[]).map((kind) => {
+    (["sedan", "van", "truck", "cruiser", "coupe"] as Kind[]).map((kind) => {
       const g = art.keep(kind === "cruiser" ? cruiser : FLEET[kind](lite));
       const state = new T.InstancedBufferAttribute(new Float32Array(capacity * 4), 4);
       const fate = new T.InstancedBufferAttribute(new Float32Array(capacity * 4), 4);
@@ -257,7 +259,10 @@ export function fleetArt(
     if (mesh.count === capacity) return;
     const i = mesh.count++;
     mesh.setMatrixAt(i, m.compose(p, q, one));
-    mesh.setColorAt(i, kind === "cruiser" ? white : tints[tint % tints.length]);
+    mesh.setColorAt(
+      i,
+      kind === "cruiser" ? white : kind === "coupe" ? gold : tints[tint % tints.length],
+    );
     batch.state.set(state, i * 4);
     const { half } = CARS[kind];
     batch.fate.set([look.burn, look.lost, half.z, half.y * 2.1], i * 4);
@@ -268,7 +273,7 @@ export function fleetArt(
     }
   }
 
-  function lamps(kind: CivilianKind, stopping: boolean) {
+  function lamps(kind: CivilianKind | "coupe", stopping: boolean) {
     const { head, tail } = LAMPS[kind];
     for (const side of [-1, 1]) {
       out.set(0, 0, 1).applyQuaternion(q);
@@ -299,6 +304,23 @@ export function fleetArt(
       if (game) {
         const s = state.car.s;
         const rank = (r: { s: number }) => Math.abs(r.s - s);
+        const rival = state.police[0];
+        if (rival.rival && rival.active && rank(rival) <= range) {
+          place(rival);
+          const warning = rival.tell > 0.1;
+          add(
+            "coupe",
+            0,
+            [
+              Math.min(0.32, game.units[0].hurt * 0.31),
+              0.55,
+              warning ? 1 : 0,
+              (rival.s / 0.337) % (2 * Math.PI),
+            ],
+            fine,
+          );
+          lamps("coupe", warning);
+        }
         for (const c of game.civilians) {
           if (!c.active || rank(c) > range) continue;
           place(c);

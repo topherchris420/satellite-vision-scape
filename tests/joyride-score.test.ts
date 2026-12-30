@@ -65,7 +65,7 @@ describe("Takedown medals", () => {
 describe("boards", () => {
   test("keep the four keys players already have", () => {
     expect(BOARDS.slice(0, 4)).toEqual(["arcade", "expert", "arcade.air", "expert.air"]);
-    expect(new Set(BOARDS).size).toBe(20);
+    expect(new Set(BOARDS).size).toBe(28);
   });
 
   test("a run lands on the board it was entered for", () => {

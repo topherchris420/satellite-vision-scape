@@ -139,7 +139,14 @@ export class Emissions {
         const b = game.bangs[this.bangs];
         if (b.force < 0.12 || body.position.distanceToSquared(here.copy(b.p)) > 130 ** 2) continue;
         impulse.copy(b.v).multiplyScalar(0.52);
-        this.burst(b.p, impulse, STEEL, b.force, 38 + b.force * (b.pair ? 335 : 194), t - b.t);
+        this.burst(
+          b.p,
+          impulse,
+          b.surface === "wood" ? WOOD : STEEL,
+          b.force,
+          38 + b.force * (b.pair ? 335 : 194),
+          t - b.t,
+        );
       }
       if (game.ram.fired > this.ram) {
         this.ram = game.ram.fired;

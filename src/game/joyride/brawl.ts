@@ -1,7 +1,9 @@
 import { CLEARANCE, HALF_WIDTH, LENGTH, RAMPS, REACH, BLOCK_SHIFT } from "./course";
 import { hit } from "./contacts";
 import { roadHeight } from "./craters";
+import { driveRival } from "./duel";
 import type { JoyrideState, Pursuer } from "./model";
+import { crashOut } from "./pileup";
 import { RULES } from "./rules";
 import { burst, fell, freshUnit, HEAVY_AT, isYours, scatter } from "./takedown";
 import { closed, SIZE } from "./traffic";
@@ -227,16 +229,27 @@ function scenery(state: JoyrideState, i: number, previousS: number) {
   }
   for (const [k, r] of RAMPS.entries()) {
     const foot = r.s - r.length;
-    if (previousS < foot && u.s >= foot && Math.abs(u.x - r.x) < r.width / 2 + 0.4) {
+    if (!u.rival && previousS < foot && u.s >= foot && Math.abs(u.x - r.x) < r.width / 2 + 0.4) {
       const slope = r.height / r.length;
       const t = finish(u, u.speed * slope * 1.1 + 2);
       fell(state, i, yours ? "ramp" : null, { ...t, across: u.lateral, pitch: 1.4, roll: 2.6 });
       return;
     }
     const wall = r.blockade - REACH;
-    if (previousS < wall && u.s >= wall && Math.abs(u.x - r.x * BLOCK_SHIFT) < 4.7) {
+    if (
+      previousS < r.blockade + REACH &&
+      u.s >= wall &&
+      u.y <= CLEARANCE &&
+      (u.rival || previousS < wall) &&
+      Math.abs(u.x - r.x * BLOCK_SHIFT) < 4.7
+    ) {
       const speed = u.speed;
       if (!state.roadblocks[k * 2].active && !state.roadblocks[k * 2 + 1].active) continue;
+      if (u.rival && state.takedown!.duel!.boosting) {
+        burst(state, k, speed, false);
+        u.speed *= 0.93;
+        return;
+      }
       fell(state, i, yours ? "roadblock" : null, { ...finish(u, 5.2), along: speed * 0.55 });
       burst(state, k, speed * 0.7, yours);
       return;
@@ -250,6 +263,8 @@ function jostle(state: JoyrideState, i: number, j: number) {
     b = state.police[j];
   const game = state.takedown!;
   if (!a.active || !b.active) return;
+  if ((a.rival || b.rival) && (Math.abs(a.y - b.y) > 1.7 || state.elapsed < game.duel!.shield))
+    return;
   const dx = b.x - a.x,
     ds = b.s - a.s;
   const deep = WIDE + 0.06 - Math.abs(dx);
@@ -301,8 +316,10 @@ function jostle(state: JoyrideState, i: number, j: number) {
 /** A sideways skid can carry a cruiser through traffic before it reaches the rail. */
 function intoTraffic(state: JoyrideState, i: number) {
   const u = state.police[i];
-  if (!u.active || u.recovery <= 0 || !isYours(state, i)) return;
+  if (!u.active) return;
   const game = state.takedown!;
+  const yours = isYours(state, i);
+  if (u.rival ? u.y > 1.6 || state.elapsed < game.duel!.shield : u.recovery <= 0 || !yours) return;
   for (const car of game.civilians) {
     const size = SIZE[car.kind];
     const ds = car.s - u.s,
@@ -311,13 +328,14 @@ function intoTraffic(state: JoyrideState, i: number) {
     const length = Math.hypot(ds, dx) || 1;
     const closing = ((u.speed - car.speed) * ds + (u.lateral - car.lateral) * dx) / length;
     if (closing < 4.5) continue;
-    const share = CARS[car.kind].mass / (CARS[car.kind].mass + CARS.cruiser.mass);
+    const share =
+      CARS[car.kind].mass / (CARS[car.kind].mass + (u.rival ? CARS.coupe : CARS.cruiser).mass);
     const v = (car.speed - u.speed) * share;
     const way = Math.sign(dx) || Math.sign(u.lateral) || 1;
     const up = Math.min(11, 3 + 0.16 * closing);
     const along = u.speed + v;
     bang(game, state.elapsed, u.s + ds * 0.5, u.x + dx * 0.5, 0.9, closing / 14);
-    fell(state, i, "traffic", {
+    fell(state, i, yours ? "traffic" : null, {
       ...finish(u, up),
       along: along - Math.sign(ds) * 0.12 * closing * share,
       across: -way * 3.5,
@@ -338,7 +356,7 @@ function intoTraffic(state: JoyrideState, i: number) {
           yaw: way * 4,
           roll: way * 5,
         },
-        true,
+        yours,
       );
     }
     return;
@@ -355,8 +373,22 @@ function clash(state: JoyrideState, i: number) {
   const ds = u.s - c.s,
     dx = u.x - c.x;
   if (!u.active || Math.abs(ds) >= LONG || Math.abs(dx) >= WIDE) return;
-  if (c.y > CLEARANCE) return;
-  if (c.y > 0.45 && state.airtime > 0) {
+  if (u.rival && state.elapsed < Math.max(game.shield, game.duel!.shield)) return;
+  const height = u.rival ? c.y - u.y : c.y;
+  if (Math.abs(height) > CLEARANCE) return;
+  if (u.rival && height < -0.45 && game.duel!.airtime > 0) {
+    if (game.duel!.vertical > -1.5 || height < -1.26) return;
+    crashOut(
+      state,
+      "traffic",
+      { up: 1.6, roll: dx >= 0 ? 5 : -5, pitch: -2.2 },
+      Math.sign(dx) || 1,
+      ds / LONG,
+    );
+    game.duel!.vertical = 4.6;
+    return;
+  }
+  if (height > 0.45 && state.airtime > 0) {
     if (state.vertical > -1.5) return;
     // Down through the roof.
     fell(state, i, "stomp", {
@@ -372,7 +404,7 @@ function clash(state: JoyrideState, i: number) {
     return;
   }
   const tough = toughness(state, i);
-  const mass = (CARS.cruiser.mass * (unit.heavy ? 1.35 : 1)) / 1650;
+  const mass = ((u.rival ? CARS.coupe : CARS.cruiser).mass * (unit.heavy ? 1.35 : 1)) / 1650;
   const way = Math.sign(dx) || 1;
   const deepX = WIDE - Math.abs(dx),
     deepS = LONG - Math.abs(ds);
@@ -428,7 +460,7 @@ function clash(state: JoyrideState, i: number) {
     }
     // Theirs. A signalled swing throws you. Anything less is paint.
     const swing = u.lunge > 0;
-    const blow = swing ? RULES[state.mode].ram * 1.05 : Math.min(3, closing);
+    const blow = swing ? RULES[state.mode].ram * (u.rival ? 1.95 : 1.05) : Math.min(3, closing);
     state.lateral = -way * blow;
     u.lateral = way * closing * share * 0.5;
     u.lunge = u.tell = 0;
@@ -486,6 +518,15 @@ export function brawl(state: JoyrideState, dt: number) {
   const gaps = police.map((u) => (u.active ? Math.abs(u.s - car.s) : Infinity));
   for (let i = 0; i < police.length; i++) {
     const u = police[i];
+    if (u.rival) {
+      if (u.active) {
+        const previousS = u.s;
+        driveRival(state, dt);
+        scenery(state, i, previousS);
+        intoTraffic(state, i);
+      }
+      continue;
+    }
     if (!u.active) {
       const closing = car.s > LENGTH - 90 || game.crash;
       if (i < want && elapsed >= game.units[i].back && !closing) recruit(state, i);
@@ -505,7 +546,7 @@ export function brawl(state: JoyrideState, dt: number) {
   }
   for (let i = 0; i < police.length; i++)
     for (let j = i + 1; j < police.length; j++) jostle(state, i, j);
-  if (!game.crash) for (let i = 0; i < police.length; i++) clash(state, i);
+  for (let i = 0; i < police.length && !game.crash; i++) clash(state, i);
 
   // One warning on the screen at a time: whoever is closest to swinging.
   let loudest = -1;

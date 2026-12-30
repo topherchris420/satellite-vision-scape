@@ -49,7 +49,7 @@ import { RULES } from "@/game/joyride/rules";
 import { defaults, restore, type Settings } from "@/game/joyride/settings";
 import { Garage } from "./Garage";
 import { Replay } from "./Replay";
-import { instruments } from "./instruments";
+import { duelGap, instruments } from "./instruments";
 import { JoyrideOptions } from "./JoyrideOptions";
 import "./joyride.css";
 import "./menu.css";
@@ -377,7 +377,9 @@ export function Joyride() {
           : "") +
         (state.takedown?.rush
           ? "Dome Rush · " + Math.ceil(Math.max(0, state.limit - state.elapsed)) + " s left · "
-          : "") +
+          : state.takedown?.duel
+            ? "Duel · " + duelGap(state) + " · "
+            : "") +
         view;
       if (stats.current && stats.current.value !== value) stats.current.value = value;
       if (state.status === "running") return;
@@ -539,14 +541,18 @@ export function Joyride() {
   const title = paused
     ? "Paused"
     : screen === "escaped"
-      ? "Pursuit evaded"
-      : screen === "busted"
-        ? "Busted"
-        : screen === "timeout"
-          ? "Lockdown"
-          : screen === "wrecked"
-            ? "Wrecked"
-            : "Pine Gap";
+      ? result?.takedown?.duel
+        ? "Duel won"
+        : "Pursuit evaded"
+      : screen === "outrun"
+        ? "Outrun"
+        : screen === "busted"
+          ? "Busted"
+          : screen === "timeout"
+            ? "Lockdown"
+            : screen === "wrecked"
+              ? "Wrecked"
+              : "Pine Gap";
   const startMenu = !paused && !result && !options;
   return (
     <main className={"joy " + (playing ? "joy-live" : "")}>
@@ -717,9 +723,11 @@ export function Joyride() {
                             ? "Run it back"
                             : event === "rush"
                               ? "Start Dome Rush"
-                              : fighting
-                                ? "Start takedown"
-                                : "Start pursuit"}
+                              : event === "duel"
+                                ? "Start duel"
+                                : fighting
+                                  ? "Start takedown"
+                                  : "Start pursuit"}
                       {screen === "loading" ? (
                         <LoaderCircle className="joy-loader" size={18} />
                       ) : (
@@ -807,6 +815,14 @@ export function Joyride() {
 }
 
 /** What happened, in numbers. The difference to your last best is printed, not judged. */
+function duelFinish(run: JoyrideState) {
+  const metres = Math.abs(run.police[0].s - run.car.s);
+  const margin = metres < 0.5 ? "less than a metre" : Math.round(metres) + " m";
+  return run.status === "escaped"
+    ? "You beat the gold coupé by " + margin + "."
+    : "The gold coupé won by " + margin + ". Try a side ram as it draws level.";
+}
+
 function Summary({ outcome: { run, previous, paid } }: { outcome: Outcome }) {
   const escaped = run.status === "escaped";
   const game = run.takedown;
@@ -814,17 +830,19 @@ function Summary({ outcome: { run, previous, paid } }: { outcome: Outcome }) {
   return (
     <div className="joy-summary">
       <p>
-        {run.status === "busted"
-          ? "They boxed you in. Take the open side, or use nitrous to break through."
-          : run.status === "timeout"
-            ? game?.rush
-              ? "Time ran out. Hit a cruiser as its warning flashes to earn four seconds."
-              : "Time ran out. Save a boost for the straights."
-            : run.status === "wrecked"
-              ? game
-                ? "The car has taken all it can. Armour from the garage buys more hits."
-                : "Air One finished the car. Leave the red marker as soon as it stops following you."
-              : "You beat the lockdown with " + (run.limit - run.elapsed).toFixed(1) + " s left."}
+        {run.status === "outrun" || (escaped && game?.duel)
+          ? duelFinish(run)
+          : run.status === "busted"
+            ? "They boxed you in. Take the open side, or use nitrous to break through."
+            : run.status === "timeout"
+              ? game?.rush
+                ? "Time ran out. Hit a cruiser as its warning flashes to earn four seconds."
+                : "Time ran out. Save a boost for the straights."
+              : run.status === "wrecked"
+                ? game
+                  ? "The car has taken all it can. Armour from the garage buys more hits."
+                  : "Air One finished the car. Leave the red marker as soon as it stops following you."
+                : "You beat the lockdown with " + (run.limit - run.elapsed).toFixed(1) + " s left."}
       </p>
       <div>
         <b>{Math.floor(run.score).toLocaleString("en-US")} pts</b> {run.elapsed.toFixed(2)} s ·{" "}
@@ -836,6 +854,17 @@ function Summary({ outcome: { run, previous, paid } }: { outcome: Outcome }) {
         <p>
           <b>${paid.toLocaleString("en-US")} earned</b>
           {game.rush && <> · Dome Rush +{run.limit - RULES[run.mode].rush} s</>}
+          {game.duel && (
+            <>
+              {" "}
+              ·{" "}
+              {count(
+                game.log.filter((event) => event.rival).length,
+                "rival takedown",
+                "rival takedowns",
+              )}
+            </>
+          )}
           <br />
           Best chain {game.bestChain} · Near misses {game.nearMisses} · Oncoming{" "}
           {Math.floor(game.oncoming)} m · Crashes {game.crashes}
