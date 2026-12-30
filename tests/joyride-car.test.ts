@@ -238,16 +238,16 @@ test("the nitro flames hold still for anyone who asked for less motion", () => {
   const flame = () => {
     const tips: T.Mesh[] = [];
     body.traverse((o) => {
-      if (o instanceof T.Mesh && o.material instanceof T.ShaderMaterial) tips.push(o);
+      if (o instanceof T.Mesh && o.visible && o.material instanceof T.ShaderMaterial) tips.push(o);
     });
     return tips.map((t) => [t.scale.z, (t.material as T.ShaderMaterial).uniforms.clock.value]);
   };
-  burn(true, 1.23, true);
+  burn.update(true, 1.23, true);
   const still = flame();
   expect(still).toHaveLength(2);
-  burn(true, 4.56, true);
+  burn.update(true, 4.56, true);
   expect(flame()).toEqual(still);
-  burn(true, 4.56, false);
+  burn.update(true, 4.56, false);
   expect(flame()).not.toEqual(still);
   art.dispose();
 });

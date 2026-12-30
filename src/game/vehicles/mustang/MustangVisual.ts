@@ -8,7 +8,7 @@ import { DIALS, STEERING, WHEEL } from "./body";
 import { ContactShade } from "./ContactShade";
 import { isPortable } from "@/lib/portable";
 import { Dents } from "../softbody/Dents";
-import { buildMustangGeometry, finish, ownGeometry, toBody, type MustangGeometry, type MustangPiece } from "./geometry";
+import { buildMustangGeometry, finish, ownGeometry, toBody, type Finishes, type MustangGeometry, type MustangPiece } from "./geometry";
 import { finishesFor, glassMaterial, lampMaterial, paintMaterial, partMesh, solidMaterial } from "./materials";
 import { loadModel } from "./model";
 import { MustangPhysics } from "./MustangPhysics";
@@ -67,6 +67,8 @@ export class MustangVisual implements VehicleModel {
   private readonly m = new THREE.Matrix4();
   private readonly q = new THREE.Quaternion();
   private bodies: [THREE.Mesh, MustangPiece][] = [];
+  /** Front left, front right, rear left, rear right, each with the piece it was cut from. */
+  readonly rolling: [THREE.Mesh, MustangPiece][] = [];
   private headlights = false;
   private braking = false;
   private gone = false;
@@ -137,7 +139,11 @@ export class MustangVisual implements VehicleModel {
     };
     own(g.body, "body");
     this.doors.push(own(g.doors[0], "door-left"), own(g.doors[1], "door-right"));
-    for (let i = 0; i < 4; i++) this.wheels.push(common(g.wheels[i & 1], `wheel-${i & 1}`));
+    for (let i = 0; i < 4; i++) {
+      const wheel = common(g.wheels[i & 1], `wheel-${i & 1}`);
+      this.wheels.push(wheel);
+      this.rolling.push([wheel, g.wheels[i & 1]]);
+    }
     this.steering = common(g.steering, "steering-wheel");
     this.needles.push(common(g.needles[0], "tach"), common(g.needles[1], "speedo"));
     for (const n of this.needles) n.castShadow = false;
@@ -153,16 +159,19 @@ export class MustangVisual implements VehicleModel {
   /**
    * Arcade presentation has a chassis pose but no soft-body wheel transforms.
    * `travel` is how far each wheel stands above its place in the body, metres.
+   * `stance` sets the wheels further out (metres) and leans their tops in (radians).
    */
-  poseRigid(spin: number, steer: number, speed: number, travel?: readonly number[]): boolean {
+  poseRigid(spin: number, steer: number, speed: number, travel?: readonly number[], stance = { out: 0, camber: 0 }): boolean {
     if (!this.steering) return false;
     this.steering.quaternion.setFromAxisAngle(this.column, steer * this.spec.steering.wheelRatio);
     this.needles[1].quaternion.setFromAxisAngle(this.dialNormal, SWEEP * (1 - 2 * clamp(speed / SPEED_FULL, 0, 1)));
     for (let i = 0; i < this.wheels.length; i++) {
       const wheel = this.wheels[i];
       const y = WHEEL.radius + (travel?.[i] ?? 0);
-      wheel.position.set(i & 1 ? -WHEEL.track : WHEEL.track, y, i < 2 ? WHEEL.frontX : WHEEL.rearX);
-      wheel.rotation.set(spin, i < 2 ? steer : 0, 0, "YXZ");
+      const side = i & 1 ? -1 : 1;
+      wheel.position.set(side * (WHEEL.track + stance.out), y, i < 2 ? WHEEL.frontX : WHEEL.rearX);
+      // The lean is outside the spin, or the wheel would wobble.
+      wheel.rotation.set(spin, i < 2 ? steer : 0, side * stance.camber, "YZX");
     }
     return true;
   }
@@ -228,6 +237,24 @@ export class MustangVisual implements VehicleModel {
     this.shownScuff = car.scuffed;
     for (let i = 0; i < BODY_NODES; i++) shownDamage[i] = damage[i];
     for (const d of this.dents) d.apply(shift, damage);
+  }
+
+  /** Other finishes for this car alone: what is not named keeps the trim it was built with. */
+  refinish(trim: Partial<MustangVariant["trim"]>, over: Partial<Finishes>): void {
+    const finishes = { ...finishesFor({ ...this.variant.trim, ...trim }), ...over } as Finishes;
+    for (const [mesh, piece] of this.bodies) {
+      const made = finish(piece, finishes);
+      for (const name of ["color", "surface"] as const) {
+        const now = mesh.geometry.getAttribute(name) as THREE.BufferAttribute;
+        now.array.set(made[name].array);
+        now.needsUpdate = true;
+      }
+    }
+  }
+
+  /** The colour of the glow in front of the headlamps. */
+  tintHeadlights(color: THREE.ColorRepresentation): void {
+    this.glow.head.color.set(color);
   }
 
   /**

@@ -214,7 +214,8 @@ export function createScene(
     const ground = light.uniforms.pitCount.value ? cut : whole;
     [road.material, dirt.material] = ground;
     const yaw = heading(s) + car.yaw;
-    path(s, car.x, car.y, asphalt.chassis.value);
+    // Off its wheels its lamps point anywhere but down the road.
+    path(s, car.x, car.y + (state.takedown?.crash ? 9 : 0), asphalt.chassis.value);
     asphalt.lamps.value.set(Math.sin(yaw), Math.cos(yaw), state.braking || state.drifting ? 1 : 0);
     rain.update(elapsed, weather.rain, car.speed, heading(s), reduced);
     camera.updateWorldMatrix(true, false);

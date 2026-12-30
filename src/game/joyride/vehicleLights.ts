@@ -2,10 +2,14 @@ import * as THREE from "three";
 import { underBody, underTyres } from "../vehicles/mustang/ContactShade";
 import { SUN } from "./sunset";
 import { groundHeight } from "./course";
+import type { Look } from "./catalog";
 import type { Rider } from "./model";
 
 /** The patch of road the contact shade covers, metres, under a car the size of the Mustang. */
 const FOOTPRINT = { width: 3, length: 6 };
+
+/** The road a car's neon lights, metres. */
+const GLOW = { width: 5.2, length: 7.6 };
 
 /** All cars in a race share these assets, including cloned meshes and materials. */
 export class RaceArt {
@@ -15,6 +19,7 @@ export class RaceArt {
   readonly shadow = this.radial(2.7);
   readonly footprint = this.contact();
   readonly glare = this.radial(0.38);
+  readonly underglow = this.tubes();
   private readonly plane = this.keep(new THREE.PlaneGeometry(1, 1));
 
   keep<T extends { dispose(): void }>(resource: T): T {
@@ -61,6 +66,24 @@ export class RaceArt {
     map.minFilter = THREE.LinearMipmapLinearFilter;
     map.generateMipmaps = true;
     map.anisotropy = 4;
+    map.needsUpdate = true;
+    return map;
+  }
+
+  /** Four neon tubes behind the sills, seen as the light they throw on the road. */
+  private tubes(): THREE.Texture {
+    const [w, h] = [64, 96];
+    const pixels = new Uint8Array(w * h * 4).fill(255);
+    for (let j = 0; j < h; j++)
+      for (let i = 0; i < w; i++) {
+        const x = Math.abs((i + 0.5) / w - 0.5) * GLOW.width,
+          z = Math.abs((j + 0.5) / h - 0.5) * GLOW.length;
+        const out = Math.hypot(Math.max(0, x - 0.74), Math.max(0, z - 1.95));
+        const edge = Math.min(1, Math.max(0, GLOW.width / 2 - x, 0) / 0.5, Math.max(0, GLOW.length / 2 - z) / 0.5); // prettier-ignore
+        pixels[(j * w + i) * 4 + 3] = Math.round(255 * Math.exp(-out * 1.7) * edge * edge);
+      }
+    const map = this.keep(new THREE.DataTexture(pixels, w, h));
+    map.magFilter = map.minFilter = THREE.LinearFilter;
     map.needsUpdate = true;
     return map;
   }
@@ -138,12 +161,16 @@ export function underCar(art: RaceArt, body: THREE.Group, isPlayer: boolean, lit
   cast.name = "sun-shadow";
   cast.rotation.order = "YXZ";
   const sunYaw = Math.atan2(SUN.x, SUN.z);
-  const neon = art.patch(floor, 0x24e7ff, 0, 0, 4.05, 5.1);
+  const neon = isPlayer
+    ? art.patch(floor, 0x24e7ff, 0, 0, GLOW.width, GLOW.length)
+    : art.patch(floor, 0x24e7ff, 0, 0, 4.05, 5.1);
+  if (isPlayer) neon.material.map = art.underglow;
   const contact = new THREE.Group();
   floor.add(contact);
+  const beams: ReturnType<RaceArt["patch"]>[] = [];
   if (isPlayer && !lite) {
     for (const side of [-1, 1]) {
-      art.patch(contact, 0x77eaff, side * 0.8, 4, 2.5, 6);
+      beams.push(art.patch(contact, 0x77eaff, side * 0.8, 4, 2.5, 6));
       art.patch(contact, 0xff1b11, side * 0.55, -2.49, 1.14, 2.6);
     }
   }
@@ -162,11 +189,24 @@ export function underCar(art: RaceArt, body: THREE.Group, isPlayer: boolean, lit
     cast.material.opacity = 0.58 / (1 + gap);
     shade.material.opacity = 0.96 / (1 + gap * 1.1);
     shade.scale.set(wide + 0.26 * gap, long + 0.5 * gap, 1);
-    neon.material.opacity = 0.55 / (1 + gap);
+    neon.material.opacity = (isPlayer ? 0.6 : 0.55) / (1 + gap);
     contact.visible = gap < 0.22;
   }
-  return { floor, contact, neon, place };
+  return { floor, contact, neon, beams, place };
 }
+
+/** What nitrous burns like from the factory. */
+const FLAME = 0x28bbff;
+/** Where each exhaust lets go of its flame: across, up and along, then how far it turns out. */
+const NOZZLES: Record<Look["exhaust"], [x: number, y: number, z: number, out: number][]> = {
+  stock: [[0.627, 0.29, -2.19, 0]],
+  cannon: [[0.627, 0.292, -2.3, 0]],
+  quad: [
+    [0.565, 0.292, -2.27, 0],
+    [0.675, 0.292, -2.27, 0],
+  ],
+  side: [[0.99, 0.205, -0.775, 0.62]],
+};
 
 /** One burning nozzle, blowing back along -Z from its mouth: a metre long, before it is stretched. */
 function jet(art: RaceArt) {
@@ -187,7 +227,10 @@ function jet(art: RaceArt) {
       transparent: true,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
-      uniforms: { clock: new THREE.Uniform(0) },
+      uniforms: {
+        clock: new THREE.Uniform(0),
+        tint: new THREE.Uniform(new THREE.Color(FLAME)),
+      },
       vertexShader: `
         varying vec2 at; varying vec3 out_, eye, along;
         void main(){
@@ -197,7 +240,7 @@ function jet(art: RaceArt) {
           gl_Position=projectionMatrix*p;
         }`,
       fragmentShader: `
-        uniform float clock;
+        uniform float clock; uniform vec3 tint;
         varying vec2 at; varying vec3 out_, eye, along;
         void main(){
           vec3 v=normalize(eye);
@@ -211,8 +254,8 @@ function jet(art: RaceArt) {
           float beat=abs(fract(pow(l,.82)*4.4+.52)-.5)*2.;
           float diamond=pow(beat,3.)*exp(-l*2.4)*smoothstep(.02,.1,l);
           float core=smoothstep(.62,1.,deep)*(1.-smoothstep(.10,.72,l+.05*lick));
-          vec3 c=mix(vec3(.04,.62,1.),vec3(.10,.20,1.),smoothstep(.15,.9,l))*deep*deep*end*1.7;
-          c+=vec3(.50,.90,1.)*core*(1.25+2.4*diamond);
+          vec3 c=mix(tint*1.12,tint*tint*.9+tint*.08,smoothstep(.15,.9,l))*deep*deep*end*1.7;
+          c+=(.52+.48*tint)*core*(1.25+2.4*diamond);
           gl_FragColor=vec4(c,1.);
         }`,
     }),
@@ -220,28 +263,54 @@ function jet(art: RaceArt) {
   return { geometry, material };
 }
 
-/** The nozzles stay on the bumper. Only their glow spills onto the road. */
+/** The nozzles stay on the car. Only their glow spills onto the road. */
 export function nitro(art: RaceArt, body: THREE.Group, contact: THREE.Group, lite: boolean) {
   const flames = new THREE.Group(),
     spill = new THREE.Group();
   body.add(flames);
   contact.add(spill);
   const { geometry, material } = jet(art);
-  const tips: THREE.Mesh[] = [];
-  for (const side of [-1, 1]) {
-    const tip = new THREE.Mesh(geometry, material);
-    tips.push(tip);
-    tip.position.set(0.627 * side, 0.29, -2.19);
-    flames.add(tip);
+  const sides = [-1, 1].map((side) => ({
+    side,
+    tips: [0, 1].map(() => {
+      const tip = new THREE.Mesh(geometry, material);
+      tip.rotation.order = "YXZ";
+      flames.add(tip);
+      return tip;
+    }),
     // Low enough to glow, high enough that the road does not slice it.
-    art.halo(flames, 0x28bbff, 0.627 * side, 0.47, -2.63, 2.96, 0.94);
-    if (!lite) art.patch(spill, 0x0aaeff, 0.64 * side, -3.68, 1.3, 4);
+    glow: art.halo(flames, FLAME, 0.627 * side, 0.47, -2.63, 2.96, 0.94),
+    pool: lite ? null : art.patch(spill, 0x0aaeff, 0.64 * side, -3.68, 1.3, 4),
+  }));
+  function fit(exhaust: Look["exhaust"], hex: number) {
+    material.uniforms.tint.value.set(hex);
+    const nozzles = NOZZLES[exhaust];
+    for (const { side, tips, glow, pool } of sides) {
+      tips.forEach((tip, i) => {
+        tip.visible = i < nozzles.length;
+        const [x, y, z, out] = nozzles[i] ?? nozzles[0];
+        tip.position.set(x * side, y, z);
+        tip.rotation.y = -out * side;
+        // Two small pipes burn two small flames.
+        tip.scale.x = tip.scale.y = nozzles.length > 1 ? 0.72 : 1;
+      });
+      const [x, , z, out] = nozzles[0];
+      glow.position.set((x + out * 0.4) * side, 0.47, z - 0.44);
+      glow.material.color.set(hex);
+      pool?.position.set((x + 0.013 + out) * side, 0.024, z - 1.49);
+      pool?.material.color.set(hex);
+    }
   }
-  return (on: boolean, time: number, reducedMotion: boolean) => {
-    flames.visible = spill.visible = on;
-    material.uniforms.clock.value = reducedMotion ? 0 : time;
-    for (const tip of tips)
-      tip.scale.z = reducedMotion ? 1.2 : 1.24 + 0.16 * Math.sin(79 * time + tip.position.x);
+  fit("stock", FLAME);
+  return {
+    fit,
+    update(on: boolean, time: number, reducedMotion: boolean) {
+      flames.visible = spill.visible = on;
+      material.uniforms.clock.value = reducedMotion ? 0 : time;
+      for (const { tips } of sides)
+        for (const tip of tips)
+          tip.scale.z = reducedMotion ? 1.2 : 1.24 + 0.16 * Math.sin(79 * time + tip.position.x);
+    },
   };
 }
 

@@ -30,7 +30,7 @@ export function chassis() {
   const pose = { pitch: 0, roll: 0, heave: 0 };
   return {
     pose,
-    update(state: JoyrideState, dt: number, reduced: boolean) {
+    update(state: JoyrideState, dt: number, reduced: boolean, drop = 0) {
       if (state.elapsed < last) {
         for (const s of [pitch, roll, heave]) s.at = s.rate = 0;
         seen = lateral = sway = 0;
@@ -61,7 +61,8 @@ export function chassis() {
         settle(roll, airborne ? 0 : -sway * 0.0011, 150, 13, h);
         settle(heave, airborne ? 0.07 : state.water * -0.015, 190, 15, h);
       }
-      const amount = reduced ? 0.35 : 1;
+      // A car set on the floor has short, hard springs.
+      const amount = (reduced ? 0.35 : 1) * (1 - 7 * drop);
       pose.pitch = clamp(pitch.at, 0.055) * amount;
       pose.roll = clamp(roll.at, 0.075) * amount;
       pose.heave = clamp(heave.at, 0.085) * amount;
@@ -87,14 +88,14 @@ const SQUASH = 0.1;
 export function struts() {
   const travel = [0, 0, 0, 0];
   const at = new Vector3();
-  return (state: JoyrideState, body: Object3D, dt: number): readonly number[] => {
+  return (state: JoyrideState, body: Object3D, dt: number, drop = 0): readonly number[] => {
     const { car, ride, ramp, airtime } = state;
     // Quick enough to follow a hole, slow enough that a wheel drops rather than jumps.
     const follow = 1 - Math.exp(-45 * dt);
     for (const [i, [x, z]] of WHEELS.entries()) {
       at.set(x, 0, z).applyQuaternion(body.quaternion).add(body.position);
       const road = ramp >= 0 ? car.y + z * Math.sin(car.pitch) : ride.hub[i];
-      const want = airtime > 0 ? -DROOP : Math.max(-DROOP, Math.min(SQUASH, road - at.y));
+      const want = airtime > 0 ? -DROOP : Math.max(-DROOP, Math.min(SQUASH + drop, road - at.y));
       travel[i] += (want - travel[i]) * follow;
     }
     return travel;

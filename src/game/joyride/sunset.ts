@@ -266,6 +266,7 @@ export function asphalt(
       haze: new T.Uniform(new T.Color()),
       chassis: new T.Uniform(new T.Vector3()),
       lamps: new T.Uniform(new T.Vector3()),
+      headTint: new T.Uniform(new T.Color(1, 0.94, 0.8)),
       detailMap: new T.Uniform(detail),
       sun: new T.Uniform(SUN),
       noiseMap: new T.Uniform(tile),
@@ -281,10 +282,12 @@ export function asphalt(
      #endif
      uniform vec3 chassis,lamps;
      varying vec4 reflected;
+     // How squarely the eye stands behind the car, or below zero in front of it.
+     varying float astern;
      // Intersect the eye-to-virtual-lamp ray with the water film. Widen
      // along the ray to model rough asphalt and stretch on grazing views.
      vec2 projectLamp(vec2 point, float side){
-       vec2 lamp=chassis.xz+vec2(-lamps.x,lamps.y)*2.15+vec2(lamps.y,lamps.x)*side*.62;
+       vec2 lamp=chassis.xz+vec2(-lamps.x,lamps.y)*(astern<0.?-2.2:2.15)+vec2(lamps.y,lamps.x)*side*.62;
        vec2 diff=cameraPosition.xz-lamp;
        float height=chassis.y+.8;
        vec2 delta=point-lamp-diff*height/(max(.01,cameraPosition.y)+height);
@@ -294,6 +297,7 @@ export function asphalt(
      attribute vec2 lateral;
      void main(){
        roadRight=lateral;
+       astern=dot(normalize(cameraPosition.xz-chassis.xz),vec2(-lamps.x,lamps.y));
        // These coordinates are affine in the road plane. Project once
        // per ribbon vertex, rather than for every wet fragment.
        reflected=vec4(projectLamp(position.xz,-1.),projectLamp(position.xz,1.));
@@ -307,7 +311,8 @@ export function asphalt(
      }`,
     fragmentShader: `
      uniform vec2 screen;
-     uniform vec3 storm,haze,chassis,lamps;
+     uniform vec3 storm,haze,chassis,lamps,headTint;
+     varying float astern;
      uniform vec4 pool;
      varying vec4 reflected;
      float tail(vec2 delta, vec2 jitter) {
@@ -509,7 +514,8 @@ export function asphalt(
        #ifdef BROKEN
          reds*=1.-bury;
        #endif
-       col+=vec3(1.,.012,.016)*reds*wet*(.45+grit)*(1.55+lamps.z*2.3)/(1.+max(0.,chassis.y));
+       vec3 glow=astern<0.?headTint*2.1:vec3(1.,.012,.016)*(1.55+lamps.z*2.3);
+       col+=glow*smoothstep(.12,.5,abs(astern))*reds*wet*(.45+grit)/(1.+max(0.,chassis.y));
        float fog=1.-exp(-storm.z*storm.z*depth*depth);
        col=mix(col,haze,fog);
        gl_FragColor=vec4(col,1.);

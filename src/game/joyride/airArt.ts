@@ -523,6 +523,7 @@ export function airArt(
   return {
     ship: ship.root,
     smoke: smoke.mesh,
+    plumes: smoke,
     /** `mounted` when the camera is inside the car or on its bonnet. */
     update(state: JoyrideState, dt: number, comfort: Comfort, mounted = false) {
       if (state.elapsed < last || state.blasts.length < seen) clear();
