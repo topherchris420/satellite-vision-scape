@@ -13,6 +13,19 @@
   <a href="#run-locally"><strong>Run locally</strong></a>
 </p>
 
+<p align="center">
+  <strong>Joyride · Dome Rush</strong> · 28 seconds · Silent preview with flashing lights<br />
+  <a href="https://geotwn.vercel.app/joyride?watch=rush">
+    <picture>
+      <source media="(prefers-reduced-motion: reduce)" srcset="docs/media/pine-gap-joyride-dome-rush.jpg" />
+      <img src="docs/media/pine-gap-joyride-dome-rush.webp" width="640" alt="Watch Dome Rush with sound. The Mustang sideswipes a cruiser, rolls through a pile-up and escapes past the domes." />
+    </picture>
+  </a><br />
+  <a href="https://geotwn.vercel.app/joyride?watch=rush"><strong>▶ Watch with headphones</strong></a> ·
+  <a href="https://geotwn.vercel.app/joyride?challenge=rush"><strong>Race the film</strong></a> ·
+  <a href="https://geotwn.vercel.app/joyride"><strong>Play Joyride</strong></a>
+</p>
+
 <table align="center">
   <tr>
     <td width="50%" align="center">
@@ -29,7 +42,6 @@
 <p align="center">
   Two cruisers on your tail. Three jumps. 72 seconds.<br />
   <a href="https://geotwn.vercel.app/joyride"><strong>Play Joyride</strong></a> ·
-  <a href="docs/media/pine-gap-joyride-dome-rush.mp4?raw=true"><strong>Dome Rush · headphones</strong></a> · 0:28 ·
   <a href="docs/media/pine-gap-joyride-full-run.mp4?raw=true"><strong>Full run (remastered)</strong></a> · 0:57<br />
   <sub>The staged cinematic inspired this fictional course. The gameplay trailer and full run show the same scripted drive, captured frame by frame with the original HUD and game audio. Only the gameplay trailer adds camera angles.</sub>
 </p>
@@ -219,10 +231,10 @@ There are two ways into **99.9% SURE**. [Open Pine Gap in a browser](https://geo
 
 ### [Joyride](https://geotwn.vercel.app/joyride)
 
-[![Dome Rush in the rain. A cruiser rolls across the wet road beside the Mustang.](docs/media/pine-gap-joyride-dome-rush.jpg)](docs/media/pine-gap-joyride-dome-rush.mp4?raw=true)
-*▶ [Dome Rush, 28 seconds](docs/media/pine-gap-joyride-dome-rush.mp4?raw=true) · A scripted WebGPU run captured frame by frame. Ten takedowns, one crash and a seven-hit chain. Wear headphones for the binaural mix. Contains flashing lights.*
+[![Dome Rush in the rain. A cruiser rolls across the wet road beside the Mustang.](docs/media/pine-gap-joyride-dome-rush.jpg)](https://geotwn.vercel.app/joyride?watch=rush)
+*▶ [Dome Rush, 28 seconds](https://geotwn.vercel.app/joyride?watch=rush) · A scripted WebGPU run captured frame by frame. Ten takedowns, one crash and a seven-hit chain. Wear headphones for the binaural mix. Contains flashing lights.*
 
-**Race the film** from the Dome Rush player. Chase the cyan Mustang on the same wet road with a stock car and Air One overhead. The [scripted run](docs/JOYRIDE.md#race-the-film) took 21.82 seconds on the race clock. The extra time in the video comes from slow motion.
+**[Race the film](https://geotwn.vercel.app/joyride?challenge=rush)** from the Dome Rush player. Chase the cyan Mustang on the same wet road with a stock car and Air One overhead. The [scripted run](docs/JOYRIDE.md#race-the-film) took 21.82 seconds on the race clock. The extra time in the video comes from slow motion.
 
 The gold coupé pulls up beside you. Hold **Z** or **X** to check the window, listen for its exhaust, then tap **Q** or **E** to hit back. Land a counter as its warning builds and you get a full tank of nitrous for the next jump.
 
