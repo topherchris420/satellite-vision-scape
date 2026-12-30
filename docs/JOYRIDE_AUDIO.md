@@ -9,7 +9,7 @@ Press **F** and pause a run to see the renderer in use, source count and audio c
 | Setting | What reaches the headphones or speakers |
 | --- | --- |
 | Headphones | A direct pair of measured ear filters for each mono source, plus selected early reflections and diffraction. The report says **KEMAR** or **Personal HRTF** when this is active. |
-| Browser HRTF | A Web Audio HRTF panner with delay, gain and low-pass filtering per source. This is also the fallback when the measured path cannot load. |
+| Browser HRTF | A Web Audio HRTF panner with delay, gain and low-pass filtering per source. This is also the fallback when the measured path cannot load. While the browser loads its filters, each source keeps its direction in stereo. |
 | Speakers | Equal-power panning with per-source propagation. Useful when both ears can hear both speakers. |
 
 Web Audio needs a user gesture in many browsers. Start with a click, tap or key. The measured path also needs a secure context (localhost or HTTPS), AudioWorklet, WebAssembly SIMD and a supported sample rate. Joyride requests 48 kHz with interactive latency. If the device uses a different rate, the browser can resample the stereo output. If a different context rate is required, the ear filters support 32–96 kHz. Graphics selection and audio selection are independent.
@@ -95,4 +95,4 @@ node scripts/verify-joyride-audio.mjs http://localhost:5173
 node scripts/render-joyride-audio.mjs http://localhost:5173 headphones.wav
 ```
 
-The first script checks left/right symmetry and peak timing at 44.1, 48 and 96 kHz through an actual AudioWorklet. It also checks live source motion, a camera reversal and fallback when the bank is blocked. The second renders the listening test through an OfflineAudioContext, checks the channel energy and writes stereo 48 kHz 16-bit PCM. These tests measure routing and signal properties. They cannot establish personalised localisation or real-time performance on your device.
+The first script checks left/right symmetry and peak timing at 44.1, 48 and 96 kHz through an actual AudioWorklet. It also checks live source motion, camera reversal, direction during browser filter startup, a change to a synthetic personal profile and fallback when the default bank is blocked. The second renders the listening test through an OfflineAudioContext, checks the channel energy and writes stereo 48 kHz 16-bit PCM. These tests measure routing and signal properties. They cannot establish personalised localisation or real-time performance on your device.

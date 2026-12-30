@@ -71,6 +71,8 @@ try {
   const probe = async () =>
     page.evaluate(async () => {
       const { Soundstage } = await import("/src/game/joyride/sound/mixer.ts");
+      const { PROFILE_BYTES, readEarProfile, selectEarProfile } =
+        await import("/src/game/joyride/sound/profile.ts");
       const { newRun } = await import("/src/game/joyride/simulation.ts");
       const { path } = await import("/src/game/joyride/course.ts");
       const ctx = new AudioContext();
@@ -98,24 +100,37 @@ try {
         tone.start();
         return () => {};
       };
-      async function sample(mode, flip = false) {
-        stage.configure(mode, 1);
-        camera.quaternion = flip ? { x: 0, y: 1, z: 0, w: 0 } : { x: 0, y: 0, z: 0, w: 1 };
-        for (let i = 0; i < 16; i++) {
-          stage.begin(r, camera, 0.02, flip ? "Rear" : "Chase");
-          stage.loop("driver", path(0, -3, 1), { level: 0.2, radius: 10 }, make, null);
-          stage.end();
-          await new Promise((resolve) => setTimeout(resolve, 25));
-        }
-        const powers = meters.map((m) => {
+      const readMeters = () =>
+        meters.map((m) => {
           const a = new Float32Array(m.fftSize);
           m.getFloatTimeDomainData(a);
           return a.reduce((s, v) => s + v * v, 0);
         });
-        return { renderer: stage.renderer, powers };
+      async function sample(mode, flip = false) {
+        stage.configure(mode, 1);
+        camera.quaternion = flip ? { x: 0, y: 1, z: 0, w: 0 } : { x: 0, y: 0, z: 0, w: 1 };
+        let stable = 0;
+        for (let i = 0; i < 160; i++) {
+          stage.begin(r, camera, 0.02, flip ? "Rear" : "Chase");
+          stage.loop("driver", path(0, -3, 1), { level: 0.2, radius: 10 }, make, null);
+          stage.end();
+          await new Promise((resolve) => setTimeout(resolve, 25));
+          // The browser loads HRTF data asynchronously. Check the output
+          // *during* that cold start as well as once the table is ready.
+          if (mode === "native" && i >= 8) {
+            const [left, right] = readMeters();
+            if (right < 0.01 || right < left * 2)
+              throw Error("Lost direction loading HRTF: " + JSON.stringify({ i, left, right }));
+          }
+          if (stage.renderer !== "Stereo" || mode === "speakers") stable++;
+          else stable = 0;
+          if (stable >= 16) break;
+        }
+        return { renderer: stage.renderer, powers: readMeters() };
       }
       const report = [];
       try {
+        await stage.prepare();
         for (const [mode, flip] of [
           ["measured", false],
           ["measured", true],
@@ -124,9 +139,28 @@ try {
           ["measured", false],
         ])
           report.push(await sample(mode, flip));
+        // A synthetic right-heavy profile is deliberately unmistakable with
+        // the test oscillator on the left. No personal measurements required.
+        const data = new ArrayBuffer(PROFILE_BYTES);
+        const meta = new DataView(data);
+        meta.setUint32(0, 0x4a485232);
+        meta.setFloat32(4, 1.4, true);
+        meta.setFloat32(8, 0.086, true);
+        const coefficients = new Int16Array(data, 12);
+        for (let k = 0; k < coefficients.length; k += 257) {
+          coefficients[k + 1] = 1800;
+          coefficients[k + 129] = 7000;
+        }
+        selectEarProfile(readEarProfile(data));
+        await stage.prepare();
+        report.push(await sample("measured"));
+        selectEarProfile();
+        await stage.prepare();
+        report.push(await sample("measured"));
         stage.reset();
         if (stage.count) throw Error("Leaked source");
       } finally {
+        selectEarProfile();
         stage.dispose();
         await ctx.close();
       }
@@ -138,13 +172,13 @@ try {
     const measured = allow ? "KEMAR" : "Browser HRTF";
     assert.deepEqual(
       report.map((row) => row.renderer),
-      [measured, measured, "Stereo", "Browser HRTF", measured],
+      [measured, measured, "Stereo", "Browser HRTF", measured, "Personal HRTF", measured],
     );
     for (const [i, { powers }] of report.entries()) {
       const near = i % 2;
       assert(powers[near] > 0.01 && powers[near] > powers[1 - near] * 2, JSON.stringify(report));
     }
-    console.log("Live positions and camera reversal passed with " + measured + ".");
+    console.log("Live positions, reversal and profile changes passed with " + measured + ".");
   }
   assert.deepEqual(errors, []);
 } finally {

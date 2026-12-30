@@ -67,6 +67,7 @@ export class JoyrideAudio {
       for (const clip of ["dispatch", "motor", "rally", "boost", "jump"] as const)
         void this.load(ctx, clip);
     }
+    void this.mix?.stage.prepare();
     void this.audio.context?.resume().catch(() => {});
   }
 
@@ -104,6 +105,7 @@ export class JoyrideAudio {
       if (!ctx) return;
       const stage = new Soundstage(ctx, audio.sfxBus!);
       stage.configure(this.settings.audioMode, this.settings.headSize);
+      void stage.prepare();
       const mix = new Uproar(stage, audio.noiseBuffer!, this.emitters);
       audio.sfxBus!.gain.value = 0.8;
       void ctx.resume().catch(() => {});

@@ -71,6 +71,52 @@ export class Voice {
   }
 }
 
+/** Some browsers send a mono copy to both ears while loading the first
+ * HRTF table. Probe that table off the output graph. Until the channels
+ * differ, keep each source in directional stereo. Nothing connects these
+ * analysers to the game mix or to the device. */
+function warmHrtf(ctx: BaseAudioContext) {
+  const tone = ctx.createOscillator();
+  tone.frequency.value = 4000;
+  const probe = ctx.createPanner();
+  probe.panningModel = "HRTF";
+  probe.setPosition(1, 0, 0);
+  const split = ctx.createChannelSplitter(2);
+  tone.connect(probe).connect(split);
+  const ears = [ctx.createAnalyser(), ctx.createAnalyser()];
+  const samples = ears.map((meter, i) => {
+    meter.fftSize = 256;
+    split.connect(meter, i);
+    return new Float32Array(meter.fftSize);
+  });
+  const end = ctx.currentTime + 3;
+  tone.start();
+  tone.stop(end);
+  return {
+    ready() {
+      // A browser may restrict analyser readback. Never gate the user's
+      // choice on a successful read from the probe.
+      if (ctx.currentTime >= end) return true;
+      ears[0].getFloatTimeDomainData(samples[0]);
+      ears[1].getFloatTimeDomainData(samples[1]);
+      // Compare power. Two reads can straddle a render quantum.
+      let left = 0,
+        right = 0;
+      for (let i = 0; i < samples[0].length; i++) {
+        left += samples[0][i] ** 2;
+        right += samples[1][i] ** 2;
+      }
+      return right > 0.1 && right > left * 1.1;
+    },
+    dispose() {
+      tone.stop();
+      tone.disconnect();
+      probe.disconnect();
+      split.disconnect();
+    },
+  };
+}
+
 /** Native HRTF while the measured bank loads, or on platforms without SIMD
  * and AudioWorklet. The listener stays at (0,0,0) facing -Z. All azimuth,
  * elevation and distance updates use exactly the same head-relative rays. */
@@ -143,6 +189,8 @@ export class Soundstage {
   private discard = Infinity;
   private requested = false;
   private routed = false;
+  private warm?: ReturnType<typeof warmHrtf>;
+  private nativeReady = false;
   private disposed = false;
   private readonly abort = new AbortController();
 
@@ -201,7 +249,7 @@ export class Soundstage {
 
   get renderer() {
     if (this.active) return this.profile ? "Personal HRTF" : "KEMAR";
-    return this.mode === "speakers" ? "Stereo" : "Browser HRTF";
+    return this.mode === "speakers" || this.warm ? "Stereo" : "Browser HRTF";
   }
   get count() {
     return this.slots.reduce((n, v) => n + Number(!!v), 0);
@@ -217,9 +265,12 @@ export class Soundstage {
   private connect(v: Voice) {
     if (this.routed) v.input.connect(this.worklet!, 0, v.slot);
     if (!this.active) {
-      if (v.native) v.native.setHeadphones(this.mode !== "speakers");
+      const headphones = this.mode !== "speakers";
+      if (headphones && !this.nativeReady && !("startRendering" in this.ctx))
+        this.warm ??= warmHrtf(this.ctx);
+      if (v.native) v.native.setHeadphones(headphones && !this.warm);
       else {
-        v.native = nativePath(this.ctx, this.native, this.mode !== "speakers");
+        v.native = nativePath(this.ctx, this.native, headphones && !this.warm);
         v.input.connect(v.native.input);
       }
       if (v.direct.delay > 0) v.native.place(v.direct, this.field.cut + v.jumps);
@@ -228,6 +279,10 @@ export class Soundstage {
   private route() {
     const t = this.ctx.currentTime;
     this.active = !!this.worklet && this.mode === "measured";
+    if (this.active || this.mode === "speakers") {
+      this.warm?.dispose();
+      this.warm = undefined;
+    }
     if (this.active) this.routed = true;
     this.discard = t + 0.18;
     this.next = 0;
@@ -330,6 +385,12 @@ export class Soundstage {
   private place() {
     const now = this.ctx.currentTime;
     if (now < this.next) return;
+    if (this.warm?.ready()) {
+      this.nativeReady = true;
+      this.warm.dispose();
+      this.warm = undefined;
+      for (const v of this.slots) v?.native?.setHeadphones(true);
+    }
     if (!this.active && this.routed && now > this.discard) {
       this.routed = false;
       this.params.fill(0);
@@ -395,6 +456,8 @@ export class Soundstage {
   dispose() {
     this.disposed = true;
     this.abort.abort();
+    this.warm?.dispose();
+    this.warm = undefined;
     this.reset();
     this.worklet?.port.postMessage(null);
     this.worklet?.disconnect();
