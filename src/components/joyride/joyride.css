@@ -40,6 +40,15 @@
 .joy-menu[data-event="pursuit"] {
   --event-picture: url("/assets/joyride/pursuit.webp");
 }
+.joy-menu[data-event="takedown"][data-dry] {
+  --event-picture: url("/assets/joyride/takedown-dry.webp");
+}
+.joy-menu[data-event="duel"][data-dry] {
+  --event-picture: url("/assets/joyride/duel-dry.webp");
+}
+.joy-menu[data-event="rush"][data-dry] {
+  --event-picture: url("/assets/joyride/flight-dry.webp");
+}
 .joy-menu {
   --event-picture: url("/assets/joyride/rush.webp");
   overflow: auto;

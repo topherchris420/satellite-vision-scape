@@ -1,6 +1,6 @@
 # Joyride assets
 
-**`rush.webp`, `flight.webp`, `duel.webp` and `pursuit.webp`** are original staged
+**`rush.webp`, `flight.webp`, `duel.webp`, `pursuit.webp` and the three `*-dry.webp` images** are original staged
 frames rendered in Joyride. They use the game's models, fictional course and
 historical exterior reconstruction. They illustrate each event in the menu.
 

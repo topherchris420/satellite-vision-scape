@@ -666,6 +666,7 @@ export function Joyride() {
         <section
           ref={menu}
           data-event={event}
+          data-dry={fighting && settings.dry ? "" : undefined}
           className={
             "joy-menu " + (paused || result ? "joy-overlay" : startMenu ? "joy-start" : "")
           }
