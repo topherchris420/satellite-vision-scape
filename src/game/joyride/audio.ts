@@ -15,6 +15,9 @@ const MATERIAL = {
   blockade: "steel",
   container: "steel",
   barricade: "wood",
+  slam: "steel",
+  traffic: "steel",
+  tumble: "steel",
   missile: "steel",
   blast: "steel",
 } as const;

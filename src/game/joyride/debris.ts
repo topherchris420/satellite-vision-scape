@@ -1,6 +1,5 @@
 import { Matrix4, Quaternion, Vector3 } from "three";
-import { locate } from "./airstrike";
-import { heading } from "./course";
+import { groundHeight, groundSlope, heading, HALF_WIDTH, locate, rightEdge } from "./course";
 import { roadHeight, roadSlope } from "./craters";
 import type { JoyrideState } from "./model";
 
@@ -9,20 +8,27 @@ import type { JoyrideState } from "./model";
  * uses (github.com/jrouwe/JoltPhysics, MIT), cut down to loose boxes on one
  * height field: a non-penetration impulse at each corner that touches, friction
  * limited by it, no bounce below a set speed, a little overlap allowed, and
- * sleep once a body has stopped moving. Nothing drives into them.
+ * sleep once a body has stopped moving. A wrecked car is one more such box.
  */
 const G = 9.81;
-const RESTITUTION = 0.28;
-const FRICTION = 0.72;
+
+/** What a box is made of, and whether the rails and ramps are there for it. */
+export interface Stuff {
+  bounce: number;
+  friction: number;
+  /** Share of speed and of spin lost a second. */
+  air: number;
+  settle: number;
+  solid: boolean;
+}
+/** Stone on broken stone loses spin faster than a clean shape would. */
+export const STONE: Stuff = { bounce: 0.28, friction: 0.72, air: 0.05, settle: 0.6, solid: false };
 /** Jolt's defaults. Below this closing speed a contact does not bounce, m/s. */
 const MIN_BOUNCE = 1;
 const SLOP = 0.02;
 const BAUMGARTE = 0.2;
-const LINEAR_DAMPING = 0.05;
 const SLEEP_AFTER = 0.5;
 const SLEEP_SPEED = 0.03;
-/** Stone on broken stone loses spin faster than a clean shape would. */
-const ANGULAR_DAMPING = 0.6;
 const ROUNDS = 6;
 export const DEBRIS_STEP = 1 / 90;
 
@@ -87,16 +93,22 @@ function apply(l: Lump, r: Vector3, n: Vector3, impulse: number) {
   l.spin.add(inverseInertia(l, tmp, dv));
 }
 
-export function tumble(l: Lump, state: Pick<JoyrideState, "craters">, dt: number) {
+/** The road for loose stones, and with the ramps on it for anything the size of a car. */
+function ground(state: Pick<JoyrideState, "craters">, s: number, x: number, solid: boolean) {
+  const height = roadHeight(state, s, x);
+  return solid ? Math.max(height, groundHeight(s, x)) : height;
+}
+
+export function tumble(l: Lump, state: Pick<JoyrideState, "craters">, dt: number, stuff = STONE) {
   if (l.rest) return;
   l.v.y -= G * dt;
-  l.v.multiplyScalar(Math.max(0, 1 - LINEAR_DAMPING * dt));
-  l.spin.multiplyScalar(Math.max(0, 1 - ANGULAR_DAMPING * dt));
+  l.v.multiplyScalar(Math.max(0, 1 - stuff.air * dt));
+  l.spin.multiplyScalar(Math.max(0, 1 - stuff.settle * dt));
 
   const size = l.half.length();
   let deepest = 0,
     out: Vector3 | null = null;
-  if (l.p.y < size + 0.25) {
+  if (stuff.solid || l.p.y < size + 0.25) {
     basis.makeRotationFromQuaternion(l.turn).extractBasis(ex, ey, ez);
     const { s, x } = locate(l.p, l.s);
     l.s = s;
@@ -104,6 +116,20 @@ export function tumble(l: Lump, state: Pick<JoyrideState, "craters">, dt: number
       sin = Math.sin(a),
       cos = Math.cos(a);
     const contacts: Contact[] = [];
+    const touch = (r: Vector3, n: Vector3, deep: number) => {
+      const closing = along(l, r, n);
+      const t1 = new Vector3(n.y, -n.x, 0);
+      // A wall that runs across the view has no slope to take the tangent from.
+      if (t1.lengthSq() < 1e-6) t1.set(0, 1, 0);
+      t1.normalize();
+      const t2 = new Vector3().crossVectors(n, t1);
+      const bounce = closing < -MIN_BOUNCE ? -stuff.bounce * closing : 0;
+      contacts.push({ r, n, t1, t2, bounce, push: 0, drag1: 0, drag2: 0 });
+      if (deep > deepest) {
+        deepest = deep;
+        out = n;
+      }
+    };
     for (let i = 0; i < 8; i++) {
       arm
         .set(0, 0, 0)
@@ -113,30 +139,29 @@ export function tumble(l: Lump, state: Pick<JoyrideState, "craters">, dt: number
       at.copy(l.p).add(arm);
       const cs = s + arm.x * sin - arm.z * cos,
         cx = x + arm.x * cos + arm.z * sin;
-      const gap = at.y - roadHeight(state, cs, cx);
+      if (stuff.solid) {
+        const right = rightEdge(cs);
+        const over = cx > right ? cx - right : cx < -HALF_WIDTH ? -HALF_WIDTH - cx : 0;
+        if (over > 0) {
+          const inward = cx > 0 ? -1 : 1;
+          touch(arm.clone(), new Vector3(inward * cos, 0, inward * sin), over);
+        }
+      }
+      const gap = at.y - ground(state, cs, cx, stuff.solid);
       if (gap > 0) continue;
       const slope = roadSlope(state, cs, cx);
+      if (stuff.solid) slope.ds += groundSlope(cs, cx);
       const n = new Vector3(
         -slope.dx * cos - slope.ds * sin,
         1,
         -slope.dx * sin + slope.ds * cos,
       ).normalize();
-      const r = arm.clone();
-      const closing = along(l, r, n);
-      const t1 = new Vector3(n.y, -n.x, 0).normalize();
-      const t2 = new Vector3().crossVectors(n, t1);
-      const bounce = closing < -MIN_BOUNCE ? -RESTITUTION * closing : 0;
-      contacts.push({ r, n, t1, t2, bounce, push: 0, drag1: 0, drag2: 0 });
-      const deep = -gap * n.y;
-      if (deep > deepest) {
-        deepest = deep;
-        out = n;
-      }
+      touch(arm.clone(), n, -gap * n.y);
     }
     for (let k = 0; k < ROUNDS && contacts.length; k++) {
       for (const c of contacts) {
         // Friction first, from the push found last time round, as Jolt does.
-        const most = FRICTION * c.push;
+        const most = stuff.friction * c.push;
         let was = c.drag1;
         c.drag1 = was - along(l, c.r, c.t1) * massAt(l, c.r, c.t1);
         let next = c.drag2 - along(l, c.r, c.t2) * massAt(l, c.r, c.t2);

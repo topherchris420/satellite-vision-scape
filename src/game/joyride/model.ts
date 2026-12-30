@@ -1,3 +1,5 @@
+import type { Lump } from "./debris";
+import type { Build, Tune } from "./garage";
 import type { Mode } from "./rules";
 
 /** All positions are in metres, angles in radians and timestamps in simulation seconds. */
@@ -108,7 +110,10 @@ export interface Impact {
     | "landing"
     | "crater"
     | "blast"
-    | "missile";
+    | "missile"
+    | "slam"
+    | "traffic"
+    | "tumble";
   /** -1 left to 1 right, and -1 rear to 1 front. */
   x: number;
   z: number;
@@ -122,6 +127,118 @@ export interface Impact {
  */
 export type Play = "none" | "ram" | "box" | "cut";
 
+/** How a cruiser was taken out. */
+export type How =
+  | "rail"
+  | "slam"
+  | "shunt"
+  | "traffic"
+  | "roadblock"
+  | "ramp"
+  | "stomp"
+  | "pileup"
+  | "missile"
+  | "revenge";
+
+export type CivilianKind = "sedan" | "van" | "truck";
+/** Traffic. Oncoming cars have a negative speed. */
+export interface Civilian extends Rider {
+  id: number;
+  kind: CivilianKind;
+  /** Which paint it wears. */
+  tint: number;
+  lane: number;
+  /** The speed it keeps when nothing is in the way. */
+  cruise: number;
+  lateral: number;
+  /** You have gone by it, so it has paid what it is going to pay. */
+  passed: boolean;
+}
+
+export type WreckKind = "cruiser" | "mustang" | CivilianKind;
+/** A car that has stopped being one: a rigid box in world space until it lies still. */
+export interface Wreck {
+  id: number;
+  kind: WreckKind;
+  tint: number;
+  born: number;
+  body: Lump;
+  /** Where it is across the road, how far it reaches each way, and how fast it goes. */
+  x: number;
+  reach: { s: number; x: number; y: number };
+  along: number;
+  across: number;
+  /** Until then, whatever it hits is your doing. */
+  credit: number;
+  lastBang: number;
+  burning: boolean;
+}
+
+/** Metal on metal somewhere in the scene, for whoever draws it and plays it. */
+export interface Bang {
+  t: number;
+  p: Vec;
+  v: Vec;
+  force: number;
+}
+
+/** What Takedown knows about a cruiser beyond how it drives. Same order as `police`. */
+export interface Unit {
+  /** 0 is fresh. At 1 the next solid blow finishes it. */
+  hurt: number;
+  /** When you last hit it. */
+  shoved: number;
+  /** Heavier car, harder to move. They come at four stars. */
+  heavy: boolean;
+  /** Its replacement joins at this time. */
+  back: number;
+  /** It makes no move before this. */
+  rest: number;
+}
+
+export interface TakedownEvent {
+  t: number;
+  how: How;
+  chain: number;
+  points: number;
+  wreck: number;
+}
+
+export interface Takedown {
+  build: Build;
+  tune: Tune;
+  units: Unit[];
+  /** Everything this run will meet, in the order the road brings it. */
+  road: Civilian[];
+  met: number;
+  civilians: Civilian[];
+  wrecks: Wreck[];
+  made: number;
+  bangs: Bang[];
+  log: TakedownEvent[];
+  chain: number;
+  bestChain: number;
+  cash: number;
+  /** You, off your wheels: since when, and which wreck is yours. */
+  crash: { since: number; wreck: Wreck } | null;
+  crashes: number;
+  lastRecovery: number;
+  /** Nothing in the road can hurt you before this. */
+  shield: number;
+  nearMisses: number;
+  lastNear: number;
+  /** Metres driven into oncoming traffic, in all and in one go. */
+  oncoming: number;
+  oncomingNow: number;
+  checks: number;
+  lastCheck: number;
+  /** Roadblocks driven straight through. */
+  breaches: number;
+  lastBreach: number;
+  /** Blasts already looked at. */
+  seen: number;
+}
+
 export interface JoyrideInput {
   /** Pedals take a trigger's travel (0 to 1) or a key. */
   throttle: boolean | number;
@@ -133,6 +250,8 @@ export interface JoyrideInput {
 
 export interface JoyrideState {
   mode: Mode;
+  /** Null in the classic chase, where the police cannot be fought. */
+  takedown: Takedown | null;
   /** Null on the classic course. */
   heli: Helicopter | null;
   missiles: Missile[];

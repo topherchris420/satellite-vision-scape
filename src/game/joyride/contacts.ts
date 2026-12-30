@@ -6,6 +6,11 @@ const WEAR: Partial<Record<Impact["kind"], number>> = {
   landing: 0.03,
   blast: 0.07,
   crater: 0.09,
+  // Paint traded on purpose. The slams are the point of the mode.
+  slam: 0.02,
+  traffic: 0.05,
+  // Counted once by the crash itself, not at every bounce.
+  tumble: 0,
 };
 
 /** Log a contact once, with its place on the car. Bodywork is worn, never repaired mid-run. */
@@ -18,7 +23,8 @@ export function hit(
 ) {
   state.impacts.push({ t: state.elapsed, kind, force, x, z });
   state.lastImpact = state.elapsed;
-  state.damage = Math.min(1, state.damage + force * (WEAR[kind] ?? 0.13));
+  const armour = state.takedown?.tune.armour ?? 1;
+  state.damage = Math.min(1, state.damage + force * (WEAR[kind] ?? 0.13) * armour);
 }
 
 export function crash(

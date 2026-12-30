@@ -1,9 +1,11 @@
 import { Vector3 } from "three";
 import { crash, hit } from "./contacts";
-import { curvature, GATES, heading, LENGTH, path, sectorAt } from "./course";
+import { GATES, heading, LENGTH, locate, path, sectorAt } from "./course";
 import { addCrater, breakable, roadHeight } from "./craters";
 import type { Helicopter, JoyrideState, Missile, Vec } from "./model";
 import { RULES } from "./rules";
+
+export { locate };
 
 /**
  * Air One: a police helicopter and what it fires. It flies the same road the
@@ -38,23 +40,6 @@ const at = new Vector3(),
   want = new Vector3(),
   nose = new Vector3(),
   flow = new Vector3();
-
-/** The road coordinate of a point in the world. `hint` is any place within a bend of it. */
-export function locate(p: Vec, hint: number): { s: number; x: number } {
-  let s = hint,
-    x = 0;
-  for (let i = 0; i < 12; i++) {
-    path(s, 0, 0, at);
-    const a = heading(s);
-    const dx = p.x - at.x,
-      dz = p.z - at.z;
-    const along = dx * Math.sin(a) - dz * Math.cos(a);
-    x = dx * Math.cos(a) + dz * Math.sin(a);
-    s += clamp(along / Math.max(0.4, 1 - x * curvature(s)), -40, 40);
-    if (Math.abs(along) < 1e-7) break;
-  }
-  return { s, x };
-}
 
 export function newHelicopter(): Helicopter {
   return {
@@ -209,14 +194,18 @@ export function detonate(state: JoyrideState, p: Vec, speed: number, id: number,
       clamp((x - car.x) / 0.9, -1, 1),
       s < car.s ? -1 : 1,
     );
-    state.damage = Math.min(1, state.damage + rules.wound * mercy);
+    state.damage = Math.min(
+      1,
+      state.damage + rules.wound * mercy * (state.takedown?.tune.armour ?? 1),
+    );
     state.lateral += side * 4.5;
     state.shaken = Math.max(state.shaken, 0.8);
     state.struck++;
     state.lastStruck = state.elapsed;
     if (state.airtime > 0) state.vertical += 2;
     else state.ride.vy += 3.3;
-    if (state.damage >= 1) state.status = "wrecked";
+    // In Takedown the car is still tumbling. The run ends when it lands.
+    if (state.damage >= 1 && !state.takedown) state.status = "wrecked";
   } else {
     if (power > 0) {
       state.lateral = clamp(state.lateral + side * 9 * power, -12, 12);

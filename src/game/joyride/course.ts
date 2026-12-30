@@ -21,6 +21,8 @@ export const RAMPS = [
   { s: 1230, x: -2.2, width: 6.6, length: 18, height: 3.8, blockade: 1294 },
   { s: 2110, x: 2.2, width: 6.6, length: 20, height: 4.4, blockade: 2201 },
 ] as const;
+/** A roadblock is parked this share of the way to its ramp's own line. */
+export const BLOCK_SHIFT = 0.32;
 /** Three acts, each with its own stunt. */
 export const SECTORS = [
   { from: 0, name: "Radome perimeter" },
@@ -119,6 +121,24 @@ export function path(s: number, x = 0, y = 0, out = new Vector3()): Vector3 {
   );
 }
 
+const middle = new Vector3();
+/** The road coordinate of a point in the world. `hint` is any place within a bend of it. */
+export function locate(p: { x: number; z: number }, hint: number): { s: number; x: number } {
+  let s = hint,
+    x = 0;
+  for (let i = 0; i < 12; i++) {
+    path(s, 0, 0, middle);
+    const a = heading(s);
+    const dx = p.x - middle.x,
+      dz = p.z - middle.z;
+    const along = dx * Math.sin(a) - dz * Math.cos(a);
+    x = dx * Math.cos(a) + dz * Math.sin(a);
+    s += Math.max(-40, Math.min(along / Math.max(0.4, 1 - x * curvature(s)), 40));
+    if (Math.abs(along) < 1e-7) break;
+  }
+  return { s, x };
+}
+
 export function groundHeight(s: number, x: number): number {
   for (const ramp of RAMPS) {
     const run = s - (ramp.s - ramp.length);
@@ -126,6 +146,14 @@ export function groundHeight(s: number, x: number): number {
       return (ramp.height * run) / ramp.length;
     }
   }
+  return 0;
+}
+
+/** Rise per metre along the road: the ramps, and nothing else. */
+export function groundSlope(s: number, x: number): number {
+  for (const r of RAMPS)
+    if (s >= r.s - r.length && s <= r.s && Math.abs(x - r.x) <= r.width / 2)
+      return r.height / r.length;
   return 0;
 }
 
