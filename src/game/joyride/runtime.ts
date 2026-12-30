@@ -219,7 +219,7 @@ export async function createRuntime(
     const focus = cut === "takedown" ? far : 0;
     camera.updateProjectionMatrix();
     world.strain(budget.pixels / (ceiling * settings.resolution ** 2));
-    const shot = { ...choice, focus, packDepth: composite?.enabled };
+    const shot = { ...choice, focus, packDepth: composite?.enabled, rear: actors.rear(camera, dt) };
     world.render(camera, state, shot, actors.submit, actors.movers);
     composite?.draw(camera, state, body, shot);
     if (running) audio.update(state, lapse, dt, camera, body, cut ?? (rear ? "Rear" : VIEWS[view]));

@@ -2,6 +2,7 @@ import * as T from "three";
 import { roadFinish } from "../effects/RoadFinish";
 import { heading, LENGTH, path, PUDDLES } from "./course";
 import type { Comfort } from "./actors";
+import type { RearView } from "./mirrors";
 import { eventArt } from "./eventArt";
 import type { JoyrideState } from "./model";
 import { film, type Mover, type Shot } from "./film";
@@ -30,6 +31,7 @@ export interface Exposure extends Comfort {
   /** Borrow the weather of this moment of a run, and hold it. */
   hour?: number;
   packDepth?: boolean;
+  rear?: RearView;
 }
 
 /** `photo` is the HDRI for the sky, or null to draw one. */
@@ -199,7 +201,7 @@ export function createScene(
   function render(
     camera: T.PerspectiveCamera,
     state: JoyrideState,
-    { reducedMotion: reduced, flashing, focus = 0, hour, packDepth = false }: Exposure,
+    { reducedMotion: reduced, flashing, focus = 0, hour, packDepth = false, rear }: Exposure,
     submit?: (frustum: T.Frustum, origin: T.Vector3) => void,
     movers: Mover[] = [],
   ) {
@@ -252,29 +254,54 @@ export function createScene(
     asphalt.dip.value = hour === undefined ? 1 : 0.16;
     asphalt.lamps.value.set(Math.sin(yaw), Math.cos(yaw), state.braking || state.drifting ? 1 : 0);
     rain.update(elapsed, weather.rain, car.speed, heading(s), reduced);
-    camera.updateWorldMatrix(true, false);
-    frustum.setFromProjectionMatrix(
-      projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse),
-    );
-    scrub.update(camera.position, frustum, reduced ? 0 : elapsed);
-    const distance = Math.min(lite ? 275 : 470, 2.25 / haze.density);
-    for (let i = 0; i < chunks.length; i++) {
-      const end = i * CHUNK;
-      const { group, bounds, clip } = chunks[i];
-      group.visible =
-        end >= s - distance && end - CHUNK <= s + distance && frustum.intersectsBox(bounds);
-      if (group.visible) for (const update of clip) update(frustum);
-    }
-    for (const update of landmarks) update(frustum);
     const destination = renderer.getRenderTarget();
+    const height = materials.beacons.uniforms.viewportHeight;
+    const distance = Math.min(lite ? 275 : 470, 2.25 / haze.density);
+    // Camera-relative instances and the compact scenery indices must be
+    // selected separately for the road behind and the road ahead.
+    function select(eye: T.PerspectiveCamera, range: number) {
+      eye.updateWorldMatrix(true, false);
+      frustum.setFromProjectionMatrix(
+        projection.multiplyMatrices(eye.projectionMatrix, eye.matrixWorldInverse),
+      );
+      scrub.update(eye.position, frustum, reduced ? 0 : elapsed);
+      for (let i = 0; i < chunks.length; i++) {
+        const end = i * CHUNK;
+        const { group, bounds, clip } = chunks[i];
+        group.visible =
+          end >= s - range && end - CHUNK <= s + range && frustum.intersectsBox(bounds);
+        if (group.visible) for (const update of clip) update(frustum);
+      }
+      for (const update of landmarks) update(frustum);
+      ridges.position.set(eye.position.x, 0, eye.position.z);
+      dirt.position.set(eye.position.x, -0.04, eye.position.z);
+      scene.updateMatrixWorld();
+      submit?.(frustum, eye.position);
+    }
+    if (rear) {
+      const visible = rear.car.visible;
+      const planar = road.material.uniforms.reflectionMap;
+      const saved = planar.value;
+      try {
+        // The rear camera sits above the boot. Never render its own
+        // texture or sample the front view's reflection of the asphalt.
+        rear.car.visible = false;
+        planar.value = null;
+        height.value = rear.target.height;
+        road.material.uniforms.screen.value.set(rear.target.width, rear.target.height);
+        select(rear.camera, Math.min(distance, lite ? 145 : 245));
+        renderer.setRenderTarget(rear.target);
+        renderer.render(scene, rear.camera);
+      } finally {
+        renderer.setRenderTarget(destination);
+        rear.car.visible = visible;
+        planar.value = saved;
+      }
+    }
     if (destination) resolutionXY.set(destination.width, destination.height);
     else renderer.getDrawingBufferSize(resolutionXY);
     road.material.uniforms.screen.value.copy(resolutionXY);
-    const height = materials.beacons.uniforms.viewportHeight;
-    ridges.position.set(camera.position.x, 0, camera.position.z);
-    dirt.position.set(camera.position.x, -0.04, camera.position.z);
-    scene.updateMatrixWorld();
-    submit?.(frustum, camera.position);
+    select(camera, distance);
     if (target && !dry) {
       mirror.projectionMatrix.copy(camera.projectionMatrix);
       mirror.projectionMatrixInverse.copy(camera.projectionMatrixInverse);

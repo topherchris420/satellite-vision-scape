@@ -8,6 +8,7 @@ import { VehicleMaterialLibrary } from "../vehicles/VehicleMaterials";
 import { VehicleVisual } from "../vehicles/VehicleVisual";
 import { MustangVisual } from "../vehicles/mustang/MustangVisual";
 import { MUSTANG_SPEC, MUSTANGS } from "../vehicles/mustang/spec";
+import { rearMirrors } from "./mirrors";
 import { mountedBody } from "./mounted";
 import { batchPatrol, compactRig, patrolInstances } from "./compactRig";
 import { airArt } from "./airArt";
@@ -85,6 +86,7 @@ async function driver(
   const mount = mountedBody(car.root, art);
   const wear = bodywork(car.root, wardrobe.kit);
   const best = rival(art, car.root, lite);
+  const rear = rearMirrors(car.root, art, lite);
   const springs = chassis();
   const wheels = struts();
   const floor = underCar(art, car.root, true, lite);
@@ -162,6 +164,7 @@ async function driver(
   ) => {
     // Looking through either side window needs the complete door mesh.
     mount(cockpit && !sideways, hood && !sideways);
+    rear.mount(cockpit);
     const r = state.car;
     wear.update(state);
     // The bonnet camera looks over the kit, not through it.
@@ -209,7 +212,7 @@ async function driver(
     return car.root;
   };
   const paint = () => (car.root.getObjectByName("body") as PaintedBody).material[0].color;
-  return { update, dress, paint, teach: street?.teach, root: car.root, boost };
+  return { update, dress, paint, teach: street?.teach, root: car.root, boost, rear: rear.draw };
 }
 
 /** Build the game's response unit once. The pool shares all its meshes and lamp materials. */
@@ -391,6 +394,7 @@ export async function createActors(
     scene.add(art.root);
     return {
       dress: player.dress,
+      rear: player.rear,
       emitters: {
         patrol: chase.audible,
         aircraft: air.ship,

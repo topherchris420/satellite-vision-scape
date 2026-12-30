@@ -87,6 +87,8 @@ The garage is kept in this browser. Damaged or edited storage falls back to what
 
 ## The camera
 
+In **Cockpit**, the rear-view mirror shows the road behind you. Check the wing mirrors for a car moving into either neighbouring lane. Turn your head with **Z / X**, the right stick held down or a drag. A single rear camera above the boot feeds three curved lenses. Each samples a different part of the image as you turn. They share one viewpoint, so very close cars have approximate parallax. The extra view switches off when you leave the seat.
+
 A big takedown leaves the car for about a second and shows the hit in slow motion. Your own crash slows down too, and holding nitrous slows it further. Both change only how fast you see the simulation, never what happens in it. **Takedown camera** off keeps you in your seat. **Camera motion: Reduced** removes slow motion and cuts altogether.
 
 ### Crash replay
@@ -165,6 +167,7 @@ The scene pass encodes view depth in the alpha channel. The GPU copies that surf
 | Road | Procedural noise, normal, roughness and wear maps, craters | The same |
 | Reflections in the road | A mirrored view of the scene and the cars, smeared towards you as a wet surface does | Signs, lamps and tail lights only |
 | Reflections in the paint | Sky, street lamps, neon signs, tunnel ribs, rail and road | Sky only |
+| Cockpit mirrors | One 832 × 208 view at up to 30 Hz | One 384 × 96 view at up to 18 Hz |
 | Sun shadows | Soft, wider the further they fall | A simple shape under each vehicle |
 | Tyre marks | Tread pressed into the surface | Flat |
 | Radomes, leaves and skin | Light passes through | Plain |
