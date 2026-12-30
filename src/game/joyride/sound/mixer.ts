@@ -293,9 +293,16 @@ export class Soundstage {
     // Send a pose immediately. On a slow frame the graphics loop may not
     // have produced another pose by the time the crossfade completes.
     if (this.active) this.place();
-    // Let both delay lines fill before fading between them.
+    // A new graph has no tails to preserve. Use the selected ears right
+    // from sample zero, especially in an offline render of a short impact.
     this.measured.gain.cancelScheduledValues(t);
     this.native.gain.cancelScheduledValues(t);
+    if (!this.count) {
+      this.measured.gain.setValueAtTime(+this.active, t);
+      this.native.gain.setValueAtTime(+!this.active, t);
+      return;
+    }
+    // Let both delay lines fill before fading between them.
     this.measured.gain.setTargetAtTime(+this.active, t + 0.04, glide);
     this.native.gain.setTargetAtTime(+!this.active, t + 0.04, glide);
   }

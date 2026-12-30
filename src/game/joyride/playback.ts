@@ -2,6 +2,7 @@ import { Vector3, type PerspectiveCamera } from "three";
 import { CONTAINERS, groundHeight, path, rightEdge } from "./course";
 import { over } from "./director";
 import type { JoyrideState } from "./model";
+import type { Film, FilmFrame } from "./movie";
 import type { ReplayTape } from "./replay";
 
 const angles = [
@@ -96,8 +97,10 @@ interface Transport {
     dt: number,
     seek: boolean,
     still: boolean,
-  ): void;
+    film?: FilmFrame,
+  ): HTMLCanvasElement;
   photo(): Promise<Blob>;
+  film(): Film;
   sound(playing: boolean): void;
   end(): void;
   fail(): void;
@@ -115,6 +118,8 @@ export function playback(tape: ReplayTape, transport: Transport, reducedMotion: 
     jump = true,
     closed = false,
     raf = 0;
+  let encoding: AbortController | null = null;
+  let progress = 0;
 
   function read() {
     return {
@@ -127,17 +132,18 @@ export function playback(tape: ReplayTape, transport: Transport, reducedMotion: 
       playing,
       rate,
       angle: lens.name,
+      exporting: encoding ? progress : null,
     };
   }
   let notify: ((current: ReturnType<typeof read>) => void) | undefined;
   let capture: { resolve: (frame: Blob) => void; reject: (error: Error) => void } | null = null;
   function draw() {
-    if (closed || raf) return;
+    if (closed || raf || encoding) return;
     raf = requestAnimationFrame(frame);
   }
   function frame(now: number) {
     raf = 0;
-    if (closed) return;
+    if (closed || encoding) return;
     const dt = last === null ? 0 : Math.min(0.18, (now - last) / 1000);
     last = now;
     const lapse = playing && !jump ? Math.min(shot.duration - time, dt * rate) : 0;
@@ -174,7 +180,7 @@ export function playback(tape: ReplayTape, transport: Transport, reducedMotion: 
     if (playing) draw();
   }
   function toggle(on = !playing) {
-    if (closed) return;
+    if (closed || encoding) return;
     if (on && time >= shot.duration) {
       time = 0;
       jump = true;
@@ -187,19 +193,80 @@ export function playback(tape: ReplayTape, transport: Transport, reducedMotion: 
   function close() {
     if (closed) return;
     closed = true;
+    encoding?.abort();
     cancelAnimationFrame(raf);
     capture?.reject(new Error("Replay closed"));
     capture = null;
     transport.end();
+  }
+  function returnToFrame() {
+    encoding = null;
+    jump = true;
+    draw();
+  }
+  async function movie() {
+    if (closed || capture || encoding) throw new Error("Camera not available");
+    const control = new AbortController();
+    encoding = control;
+    progress = 0;
+    playing = false;
+    last = null;
+    cancelAnimationFrame(raf);
+    raf = 0;
+    transport.sound(false);
+    notify?.(read());
+    try {
+      const film = transport.film();
+      const copy = tape.open(index);
+      const { makeMovie } = await import("./movie");
+      return await makeMovie(
+        film,
+        copy.duration,
+        rate,
+        (output, at, lapse, dt) =>
+          transport.draw(
+            copy.seek(at),
+            lens,
+            copy.clip.subject,
+            at - copy.impact,
+            lapse,
+            dt,
+            at === 0,
+            false,
+            output,
+          ),
+        (percent) => {
+          if (encoding === control && percent !== progress && !closed) {
+            progress = percent;
+            notify?.(read());
+          }
+        },
+        control.signal,
+      );
+    } catch (error) {
+      if (!control.signal.aborted) throw error;
+    } finally {
+      if (encoding === control) returnToFrame();
+    }
   }
   draw();
   return {
     read,
     close,
     toggle,
+    movie,
+    canRecord:
+      typeof VideoEncoder !== "undefined" &&
+      (!transport.film().mix ||
+        (typeof AudioEncoder !== "undefined" && typeof OfflineAudioContext !== "undefined")),
+    cancelMovie() {
+      if (!encoding) return;
+      encoding.abort();
+      returnToFrame();
+    },
     photo() {
       return new Promise<Blob>((resolve, reject) => {
-        if (closed || capture) return reject(new Error("Camera not available"));
+        if (closed || capture || encoding) return reject(new Error("Camera not available"));
         capture = { resolve, reject };
         toggle(false);
       });
@@ -208,6 +275,7 @@ export function playback(tape: ReplayTape, transport: Transport, reducedMotion: 
       notify = fn;
     },
     next(direction: number) {
+      if (closed || encoding) return;
       index = (index + direction + tape.clips.length) % tape.clips.length;
       shot = tape.open(index);
       time = 0;
@@ -215,23 +283,28 @@ export function playback(tape: ReplayTape, transport: Transport, reducedMotion: 
       toggle(true);
     },
     scrub(seconds: number) {
+      if (closed || encoding) return;
       time = clamp(seconds, 0, shot.duration);
       jump = true;
       toggle(false);
     },
     speed() {
+      if (closed || encoding) return;
       rate = rate === 1 ? 0.25 : rate * 2;
       draw();
     },
     cycle() {
+      if (closed || encoding) return;
       lens.cycle();
       draw();
     },
     orbit(x: number, y: number) {
+      if (closed || encoding) return;
       lens.orbit(x, y);
       draw();
     },
     zoom(by: number) {
+      if (closed || encoding) return;
       lens.zoom(by);
       draw();
     },

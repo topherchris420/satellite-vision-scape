@@ -285,7 +285,10 @@ export function Joyride() {
       const player = replay.current;
       if (player) {
         if (action === "confirm") player.toggle();
-        if (action === "pause" || action === "restart") closeReplay();
+        if (action === "pause" || action === "restart") {
+          if (player.read().exporting !== null) player.cancelMovie();
+          else closeReplay();
+        }
         if (action === "camera") player.cycle();
         if (action === "previous" || action === "next") player.next(action === "previous" ? -1 : 1);
         return;

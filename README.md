@@ -237,7 +237,7 @@ The gold coupé pulls up beside you. Hold **Z** or **X** to check the window, li
 
 Spend your earnings on upgrades, tune the handling or change the look in the garage. Switch **Rain** to **Dry** for more grip and a clear view of the domes. Records account for weather and the optional police helicopter.
 
-**Watch** with **C** for chase, hood, cockpit and wide, or **V** to look back. Drag the view or hold the right-stick button and tilt to look sideways. Press **Esc** to pause or **R** to restart. After a close takedown or a crash, open **Crash replay** from pause or results. Drag to orbit, scrub to freeze, step with the arrow keys and save a clean photo.
+**Watch** with **C** for chase, hood, cockpit and wide, or **V** to look back. Drag the view or hold the right-stick button and tilt to look sideways. Press **Esc** to pause or **R** to restart. After a close takedown or a crash, open **Crash replay** from pause or results. Drag to orbit, scrub to freeze and step with the arrow keys. Save a photo or, in browsers with compatible WebCodecs encoders, [save a clip](docs/JOYRIDE.md#crash-replay) with the spatial effects.
 
 **Listen** with stereo headphones. Try **Options → Spatial sound → Headphones** and **Test sound**. The [Web Audio renderer](docs/JOYRIDE_AUDIO.md) filters each source for each ear using measured head responses. Turn in the cockpit and the sound follows the view. Use the built-in KEMAR filters, [load personal measurements](docs/JOYRIDE_AUDIO.md#personal-ear-measurements) or switch to browser HRTF or speakers.
 

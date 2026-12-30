@@ -10,6 +10,8 @@ Joyride's storm sky is made from the HDRI [Table Mountain 1 (Pure Sky)](https://
 
 Joyride's measured headphone filters derive from Bill Gardner and Keith Martin, *HRTF Measurements of a KEMAR Dummy-Head Microphone*, MIT Media Lab Machine Listening Group, 1994. The [asset credits](../public/assets/joyride/CREDITS.md) include the use terms. The [audio guide](JOYRIDE_AUDIO.md) describes the processing.
 
+Saving a Joyride crash film loads Mediabunny 1.66.8 under the [Mozilla Public License 2.0](https://www.mozilla.org/MPL/2.0/). The [unmodified source package](https://registry.npmjs.org/mediabunny/-/mediabunny-1.66.8.tgz) includes the licence.
+
 Joyride's suspension and debris follow the contact and spring methods of [Jolt Physics](https://github.com/jrouwe/JoltPhysics) (MIT, © 2021 Jorrit Rouwe). They were written for this project in TypeScript. The Jolt engine is not bundled.
 
 The domes, dishes and buildings beside the Joyride road come from the same antenna manifest and approximate site layout as the rest of the project. The names, liveries and event boards in Joyride are its own. No other game's names, art or sound are used.

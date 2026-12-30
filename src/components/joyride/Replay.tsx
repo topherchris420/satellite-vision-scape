@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 import {
   Camera,
+  Clapperboard,
   ChevronLeft,
   ChevronRight,
   Download,
@@ -14,25 +15,39 @@ import { STEP } from "@/game/joyride/simulation";
 import { HOWS } from "./instruments";
 import "./replay.css";
 
+function download(file: Blob, name: string) {
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(file);
+  link.download = name;
+  link.click();
+  window.setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+}
+
 export function Replay({ player, close }: { player: Playback; close: () => void }) {
   const [position, setPosition] = useState(player.read);
-  const [saving, save] = useState<"ready" | "saving" | "error">("ready");
+  const [saving, save] = useState<"ready" | "saving" | "error" | "movie-error">("ready");
   const drag = useRef({ x: 0, y: 0 });
-  const { index, count, duration, impact, time, shot, playing, angle, rate } = position;
+  const { index, count, duration, impact, time, shot, playing, angle, rate, exporting } = position;
+  const name = "Joyride-" + (index + 1) + "-";
   const ended = time >= duration;
   const toggle = () => player.toggle();
   async function photo() {
     save("saving");
     try {
       const frame = await player.photo();
-      const link = document.createElement("a");
-      link.href = URL.createObjectURL(frame);
-      link.download = "Joyride-" + (index + 1) + "-" + time.toFixed(2) + ".png";
-      link.click();
-      window.setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+      download(frame, name + time.toFixed(2) + ".png");
       save("ready");
     } catch {
       save("error");
+    }
+  }
+  async function movie() {
+    save("ready");
+    try {
+      const file = await player.movie();
+      if (file) download(file, name + angle.replace(" ", "-") + "-" + rate + "x.webm");
+    } catch {
+      save("movie-error");
     }
   }
   useEffect(() => {
@@ -40,7 +55,8 @@ export function Replay({ player, close }: { player: Playback; close: () => void 
     function key(e: KeyboardEvent) {
       if (e.code === "Escape") {
         e.preventDefault();
-        close();
+        if (player.read().exporting !== null) player.cancelMovie();
+        else close();
         return;
       }
       if (e.code === "Space" && !(e.target instanceof HTMLButtonElement)) {
@@ -53,7 +69,10 @@ export function Replay({ player, close }: { player: Playback; close: () => void 
       } else if (e.code === "KeyC" && !e.repeat) player.cycle();
     }
     function hide() {
-      if (document.hidden) player.toggle(false);
+      if (document.hidden) {
+        player.cancelMovie();
+        player.toggle(false);
+      }
     }
     window.addEventListener("keydown", key);
     document.addEventListener("visibilitychange", hide);
@@ -72,6 +91,24 @@ export function Replay({ player, close }: { player: Playback; close: () => void 
       (e.clientY - drag.current.y) / box.clientHeight,
     );
     drag.current = { x: e.clientX, y: e.clientY };
+  }
+  if (exporting !== null) {
+    return (
+      <section className="joy-replay joy-export" aria-label="Saving replay">
+        <footer>
+          <div>
+            <b>Saving clip · {exporting}%</b>
+            <progress value={exporting} max={100} aria-label="Clip progress" />
+            <p>
+              {angle} · {rate}× · Keep this tab open
+            </p>
+          </div>
+          <button onClick={player.cancelMovie} title="Cancel (Esc)">
+            Cancel
+          </button>
+        </footer>
+      </section>
+    );
   }
   return (
     <section className="joy-replay" aria-label="Crash replay">
@@ -105,8 +142,20 @@ export function Replay({ player, close }: { player: Playback; close: () => void 
                 " secondary hit"}
           </p>
         </div>
+        {player.canRecord && (
+          <button
+            className="joy-save"
+            aria-label="Save clip"
+            title="Save the full replay in this view and speed as WebM"
+            disabled={saving === "saving"}
+            onClick={movie}
+          >
+            <Clapperboard size={18} />
+            <span>Save clip</span>
+          </button>
+        )}
         <button
-          className="joy-save"
+          className="joy-photo"
           aria-label="Save photo"
           title="Save photo without controls"
           disabled={saving === "saving"}
@@ -121,6 +170,9 @@ export function Replay({ player, close }: { player: Playback; close: () => void 
       </header>
       <footer>
         {saving === "error" && <p role="alert">Couldn’t save this frame. Try another angle.</p>}
+        {saving === "movie-error" && (
+          <p role="alert">Couldn’t encode WebM in this browser. You can still save a photo.</p>
+        )}
         <div className="joy-transport">
           <button disabled={count < 2} onClick={() => player.next(-1)} aria-label="Previous impact">
             <ChevronLeft size={20} />

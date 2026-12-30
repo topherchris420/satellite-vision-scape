@@ -1,4 +1,4 @@
-import { GameAudio } from "../audio/GameAudio";
+import { GameAudio, gameOutput, noiseBuffer } from "../audio/GameAudio";
 import type { Object3D, PerspectiveCamera } from "three";
 import type { JoyrideState } from "./model";
 import type { Settings } from "./settings";
@@ -94,6 +94,40 @@ export class JoyrideAudio {
     void this.audio.context?.suspend().catch(() => {});
   }
 
+  private replayMix(ctx: BaseAudioContext, bus: GainNode, noise: AudioBuffer) {
+    const stage = new Soundstage(ctx, bus);
+    const settings = this.settings!;
+    stage.configure(settings.audioMode, settings.headSize);
+    const ready = stage.prepare();
+    const mix = new Uproar(stage, noise, this.emitters);
+    bus.gain.value = 0.8;
+    return {
+      ready,
+      frame: (
+        state: JoyrideState,
+        lapse: number,
+        dt: number,
+        camera: PerspectiveCamera,
+        body: Object3D,
+        view: string,
+        seek: boolean,
+      ) => {
+        if (seek) mix.seek(state);
+        mix.update(state, lapse, dt, camera, body, view, this.buffers);
+      },
+      dispose: () => stage.dispose(),
+    };
+  }
+
+  /** Render the same point sources against a film clock. No microphone,
+   * system audio, radio or shared output from the running game. */
+  filmMix(ctx: OfflineAudioContext) {
+    const { master } = gameOutput(ctx);
+    const bus = ctx.createGain();
+    bus.connect(master);
+    return this.replayMix(ctx, bus, noiseBuffer(ctx));
+  }
+
   /** A separate, effects-only mix keeps the paused run's voices, reverb
    * tails, dispatch and music sample positions exactly where they were. */
   replay() {
@@ -103,30 +137,15 @@ export class JoyrideAudio {
       audio.unlock(MIX_OPTIONS);
       const ctx = audio.context;
       if (!ctx) return;
-      const stage = new Soundstage(ctx, audio.sfxBus!);
-      stage.configure(this.settings.audioMode, this.settings.headSize);
-      void stage.prepare();
-      const mix = new Uproar(stage, audio.noiseBuffer!, this.emitters);
-      audio.sfxBus!.gain.value = 0.8;
+      const mix = this.replayMix(ctx, audio.sfxBus!, audio.noiseBuffer!);
       void ctx.resume().catch(() => {});
       return {
+        frame: mix.frame,
         play(on: boolean) {
           void (on ? ctx.resume() : ctx.suspend()).catch(() => {});
         },
-        frame: (
-          state: JoyrideState,
-          lapse: number,
-          dt: number,
-          camera: PerspectiveCamera,
-          body: Object3D,
-          view: string,
-          seek: boolean,
-        ) => {
-          if (seek) mix.seek(state);
-          mix.update(state, lapse, dt, camera, body, view, this.buffers);
-        },
         dispose() {
-          stage.dispose();
+          mix.dispose();
           audio.dispose();
         },
       };

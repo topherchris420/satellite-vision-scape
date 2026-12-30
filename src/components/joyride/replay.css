@@ -48,12 +48,18 @@
   border-left: 1px solid #fff9;
   padding-left: 9px;
 }
-.joy-replay .joy-save {
+.joy-replay header button:first-of-type {
   margin-left: auto;
 }
-@media (max-width: 530px) {
-  .joy-replay .joy-save span {
+@media (max-width: 650px) {
+  .joy-replay header {
+    gap: 5px;
+  }
+  .joy-replay header button span {
     display: none;
+  }
+  .joy-replay header button {
+    flex-shrink: 0;
   }
 }
 .joy-replay header h2 {
@@ -132,6 +138,41 @@
   max-width: none;
   text-align: center;
 }
+.joy-replay.joy-export {
+  justify-content: flex-end;
+}
+.joy-export footer {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+}
+.joy-export footer div {
+  flex: 1;
+}
+.joy-export footer p {
+  text-align: left;
+}
+.joy-export progress {
+  display: block;
+  width: 100%;
+  height: 6px;
+  margin: 7px 0;
+  appearance: none;
+  border: 0;
+  border-radius: 4px;
+  overflow: hidden;
+  background: #ffffff32;
+  accent-color: var(--aqua);
+}
+.joy-export progress::-webkit-progress-bar {
+  background: transparent;
+}
+.joy-export progress::-webkit-progress-value {
+  background: var(--aqua);
+}
+.joy-export progress::-moz-progress-bar {
+  background: var(--aqua);
+}
 @media (max-width: 530px) {
   .joy-replay footer p span {
     display: none;
@@ -162,7 +203,7 @@
     padding: 5px 8px 1px;
     width: min(100%, 435px);
   }
-  .joy-replay footer p {
+  .joy-replay footer p:not([role="alert"]) {
     display: none;
   }
   .joy-timeline {

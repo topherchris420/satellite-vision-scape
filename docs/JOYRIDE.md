@@ -95,7 +95,11 @@ A big takedown leaves the car for about a second and shows the hit in slow motio
 
 ### Crash replay
 
-After a nearby takedown or your own crash, open **Crash replay** on the pause or results screen. Select a hit, choose Trackside, Follow or High angle with **C**, drag to orbit and scroll to zoom. Play at ¼, ½ or full speed. Scrub to freeze, step one 120 Hz tick with ← or →, or add Shift for a quarter second. Save a clean PNG without the HUD. Resume the same race with **Esc**.
+After a nearby takedown or your own crash, open **Crash replay** on the pause or results screen. Select a hit, choose Trackside, Follow or High angle with **C**, drag to orbit and scroll to zoom. Play at ¼, ½ or full speed. Scrub to freeze, step one 120 Hz tick with ← or →, or add Shift for a quarter second. Press **Esc** to return to the pause or results screen.
+
+**Save photo** downloads a PNG at the current time. **Save clip** renders the entire selected hit from your chosen angle, orbit, zoom and speed. Both leave the HUD out. The video uses your sound mode and ear filters for the effects. Turning sound off makes a silent clip. Music, dispatch, microphone and system audio stay out of the file.
+
+Clip export needs a browser with WebCodecs and WebM encoding on HTTPS or localhost. The result is a 30 fps WebM up to 1280 × 720 or 720 × 1280, with VP9 or VP8 video and 48 kHz stereo Opus when sound is on. A slow GPU takes longer to save the same frames. Keep the tab visible while saving. **Cancel**, **Esc** or switching tabs stops the export. You return to the same paused frame. Encoding runs on the device and uploads nothing.
 
 `replay.ts` records the controls consumed by each step and clones a checkpoint every three simulation seconds. It groups close impacts into clips. Seeking reconstructs a copy from a checkpoint. Playback has its own camera and audio and cannot award points or update the live race, garage, ghosts or records. Clips last for the current run only.
 
@@ -207,6 +211,7 @@ Press **F** in a run, then pause to check the actual graphics and audio paths, s
 ```sh
 node scripts/verify-joyride-audio.mjs http://localhost:5173
 node scripts/verify-joyride-gpu.mjs http://localhost:5173
+WEBGPU=1 node scripts/verify-joyride-clip.mjs http://localhost:5173
 EVENT=duel WEBGPU=1 BINAURAL=1 node scripts/perf-joyride.mjs http://localhost:5173
 ```
 

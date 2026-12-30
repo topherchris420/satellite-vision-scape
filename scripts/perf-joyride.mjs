@@ -1,7 +1,7 @@
 // Exercise the real route at its existing adaptive settings, with no synthetic state.
 // Start Pine Gap with "bun run preview", then run "node scripts/perf-joyride.mjs".
 // Use a headed window by default to exercise the laptop's normal graphics driver.
-import { chromium } from "playwright";
+import { joyrideBrowser } from "./joyride-browser.mjs";
 import { strict as assert } from "node:assert";
 
 const base = process.argv[2] ?? "http://127.0.0.1:3000";
@@ -11,32 +11,7 @@ const spatial = process.env.BINAURAL === "1";
 const event = process.env.EVENT ?? "takedown";
 const events = { takedown: "Takedown", rush: "Dome Rush", duel: "Duel", pursuit: "Pursuit" };
 assert(Object.hasOwn(events, event), "EVENT must be takedown, rush, duel or pursuit");
-// In headless Linux the default compositor can stall when it presents
-// SwiftShader's first frame. Use the offscreen Vulkan path for this test.
-const softwareArgs =
-  process.platform === "linux"
-    ? [
-        ...(process.env.ANGLE === "gl-egl"
-          ? [
-              "--use-angle=gl-egl",
-              "--use-gl=angle",
-              "--disable-accelerated-2d-canvas",
-              "--disable-gpu-rasterization",
-              "--disable-gpu-driver-bug-workarounds",
-            ]
-          : ["--use-angle=vulkan"]),
-        "--enable-features=Vulkan",
-        "--disable-vulkan-surface",
-        "--use-vulkan=swiftshader",
-        "--ignore-gpu-blocklist",
-        "--enable-unsafe-swiftshader",
-      ]
-    : ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"];
-const browser = await chromium.launch({
-  executablePath: process.env.CHROMIUM || undefined,
-  headless: software,
-  args: software ? [...softwareArgs, ...(gpu ? ["--enable-unsafe-webgpu"] : [])] : [],
-});
+const browser = await joyrideBrowser(software, gpu);
 const ceiling = software ? 420000 : 180000;
 const deadline = setTimeout(() => {
   console.error(`Joyride did not complete its four views in ${ceiling / 60000} minutes.`);

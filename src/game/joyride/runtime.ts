@@ -364,16 +364,29 @@ export async function createRuntime(
       review = playback(
         tape,
         {
-          draw(frame, lens, id, offset, lapse, dt, seek, still) {
+          draw(frame, lens, id, offset, lapse, dt, seek, still, film) {
             if (seek) composite?.reset();
-            resize(still);
+            if (film) {
+              if (canvas.width !== film.width || canvas.height !== film.height)
+                renderer.setSize(film.width, film.height, false);
+              camera.aspect = film.width / film.height;
+            } else resize(still);
             camera.clearViewOffset();
             const body = actors.update(frame, lapse, choice, false, false, null);
             const focus = lens.frame(camera, frame, id, offset, seek ? 0 : dt);
             const shot = { ...choice, focus, packDepth: composite?.enabled };
             world.render(camera, frame, shot, actors.submit, actors.movers);
             composite?.draw(camera, frame, body, shot);
-            track?.frame(frame, lapse, dt, camera, body, lens.name, seek);
+            const effects = film ? film.mix : track;
+            effects?.frame(frame, lapse, dt, camera, body, lens.name, seek);
+            return output && !output.hidden ? output : canvas;
+          },
+          film() {
+            return {
+              width: (canvas.clientWidth || 1) * devicePixelRatio,
+              height: (canvas.clientHeight || 1) * devicePixelRatio,
+              mix: settings.sound ? (ctx) => audio.filmMix(ctx) : undefined,
+            };
           },
           sound: (on) => track?.play(on),
           // Capture before the compositor presents and discards the buffer.
