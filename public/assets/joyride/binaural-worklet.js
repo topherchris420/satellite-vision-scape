@@ -4,7 +4,11 @@ class JoyrideEars extends AudioWorkletProcessor {
   constructor({ processorOptions: { module, filters, taps, voices, fields } }) {
     super();
     this.kernel = new WebAssembly.Instance(module).exports;
-    if (this.kernel.fields() !== fields || this.kernel.voices() !== voices)
+    if (
+      this.kernel.fields() !== fields ||
+      this.kernel.voices() !== voices ||
+      this.kernel.directions() * (2 * taps + 1) !== filters.length
+    )
       throw new Error("Incompatible Joyride spatial kernel");
     const { memory, inputs, outputs, controls } = this.kernel;
     const floats = (ptr, size) => new Float32Array(memory.buffer, ptr, size);

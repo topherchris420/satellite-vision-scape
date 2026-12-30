@@ -11,6 +11,7 @@ import {
   CAPACITY,
   decodeFilters,
   DIRECTIONS,
+  FILTER_COUNT,
   PATHS,
   STRIDE,
   weights,
@@ -38,6 +39,7 @@ function kernel(rate = 48000) {
     outputs(): number;
     controls(): number;
     fields(): number;
+    directions(): number;
     voices(): number;
     filters(): number;
     mix(n: number, dirty: number): void;
@@ -45,6 +47,7 @@ function kernel(rate = 48000) {
   k.init(taps, rate);
   expect(k.fields()).toBe(PATHS * STRIDE);
   expect(k.voices()).toBe(CAPACITY);
+  expect(k.directions()).toBe(FILTER_COUNT);
   const floats = (ptr: number, n: number) => new Float32Array(k.memory.buffer, ptr, n);
   floats(k.filters(), filters.length).set(filters);
   const input = floats(k.inputs(), CAPACITY * 128),
@@ -114,9 +117,9 @@ describe("direct headphone rendering", () => {
           y: Math.sin(el),
           z: -Math.cos(angle) * Math.cos(el),
         });
-        expect(a.subarray(0, 4).every((n) => n >= 0 && n < DIRECTIONS && Number.isInteger(n))).toBe(
-          true,
-        );
+        expect(
+          a.subarray(0, 4).every((n) => n >= 0 && n < FILTER_COUNT && Number.isInteger(n)),
+        ).toBe(true);
         expect(a.subarray(4).reduce((s, v) => s + v, 0)).toBeCloseTo(1, 5);
         expect(Math.min(...a)).toBeGreaterThanOrEqual(0);
         if (j === 90) expect(a[2]).toBe(709);
@@ -130,6 +133,50 @@ describe("direct headphone rendering", () => {
     expect(a[5]).toBeCloseTo(1);
     expect(() => decodeFilters(new ArrayBuffer(123), 48000)).toThrow();
     expect(() => decodeFilters(packed, 192000)).toThrow();
+  });
+
+  test("a source crossing immediately under the listener stays centred", () => {
+    const { filters, taps } = decodeFilters(packed, 48000);
+    const stride = 2 * taps + 1;
+    const resolve = (elevation: number, azimuth: number) => {
+      const pitch = (elevation * Math.PI) / 180,
+        yaw = (azimuth * Math.PI) / 180;
+      const p = new Float32Array(8);
+      weights(p, 0, {
+        x: Math.cos(pitch) * Math.sin(yaw),
+        y: Math.sin(pitch),
+        z: -Math.cos(pitch) * Math.cos(yaw),
+      });
+      const taps = new Float32Array(stride);
+      for (let j = 0; j < 4; j++)
+        for (let i = 0; i < stride; i++) taps[i] += filters[p[j] * stride + i] * p[j + 4];
+      return taps;
+    };
+    // All 56 measured directions at the lower boundary are preserved.
+    for (let i = 0; i < 56; i++) {
+      const measurement = filters.subarray(stride * i, stride * (i + 1));
+      const row = resolve(-40, (-360 * i) / 56);
+      expect(power(row.map((v, j) => v - measurement[j]))).toBeLessThan(1e-11);
+      const adjacent = resolve(-40.0001, (-360 * i) / 56);
+      expect(Math.abs(row[0] - adjacent[0])).toBeLessThan(0.0001);
+    }
+    expect(filters.length).toBe((DIRECTIONS + 1) * stride);
+    const below = resolve(-90, 0);
+    expect(Math.abs(below[0])).toBeLessThan(1e-6);
+    expect(power(below.subarray(1, taps + 1))).toBeGreaterThan(0.1);
+    expect(power(below.subarray(1, taps + 1))).toBeCloseTo(power(below.subarray(taps + 1)), 5);
+    for (let i = -180; i < 180; i += 4) {
+      const a = resolve(-89.999, i),
+        b = resolve(-89.999, i + 180);
+      expect(Math.abs(a[0] - b[0])).toBeLessThan(0.002);
+      expect(power(a.slice(1).map((v, j) => v - b[j + 1]))).toBeLessThan(1e-7);
+      let last = 0;
+      for (let pitch = -90; pitch <= -40; pitch++) {
+        const delay = Math.abs(resolve(pitch, i)[0]);
+        expect(delay).toBeGreaterThanOrEqual(last - 1e-5);
+        last = delay;
+      }
+    }
   });
 
   for (const rate of [32000, 44100, 48000, 96000])

@@ -9,7 +9,7 @@
 #define RING 65536
 #define MASK (RING-1)
 #define TAPS 256
-#define DIRS 710
+#define DIRS 711 // 710 measurements plus the estimated lower pole
 #define FIELDS 36
 
 // One mono history feeds direct, road, structure, edge and cabin arrivals.
@@ -39,6 +39,7 @@ API(filters) float *filters(void) { return ir; }
 API(controls) float *controls(void) { return &ctl[0][0]; }
 API(fields) int fields(void) { return PATHS*FIELDS; }
 API(voices) int voices(void) { return VOICES; }
+API(directions) int directions(void) { return DIRS; }
 API(init) void init(int taps, float sampleRate) {
     length = taps;
     rate = sampleRate;

@@ -20,7 +20,7 @@ describe("tab-local headphone measurements", () => {
     const profile = readEarProfile(bytes.buffer);
     expect(profile.distance).toBeCloseTo(0.8);
     expect(profile.ear).toBeCloseTo(0.079);
-    expect(decodeFilters(profile.data, 48000).filters.length).toBe(710 * 257);
+    expect(decodeFilters(profile.data, 48000).filters.length).toBe(711 * 257);
     expect(metadata.getUint32(0)).toBe(0x4a485232);
     expect(earProfile()).toBeUndefined();
     try {
