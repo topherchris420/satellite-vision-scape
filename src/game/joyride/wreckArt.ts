@@ -358,6 +358,15 @@ export function wreckArt(
         const b = game.bangs[heard];
         strike(b, calm);
         if (b.force < 0.25) continue;
+        if (b.pair) {
+          // A resolved contact names both cars, even after a skipped frame.
+          for (const w of game.wrecks) {
+            if (!b.pair.includes(w.id)) continue;
+            fleet.dent(w, 0.36 * b.force);
+            if (b.force > 0.4) burst(w, 0.55 * b.force, calm);
+          }
+          continue;
+        }
         const hit = game.wrecks.find(
           (w) => at.copy(w.body.p).sub(v.set(b.p.x, b.p.y, b.p.z)).length() < CARS[w.kind].half.z + 1.2,
         ); // prettier-ignore

@@ -5,7 +5,7 @@ import { crashOut, follow } from "./pileup";
 import type { Civilian, JoyrideState, Wreck } from "./model";
 import { burst, fell, isYours, scatter } from "./takedown";
 import { nerve, SIZE, traffic } from "./traffic";
-import { bang, CARS, roll, shove, touching } from "./wreck";
+import { bang, CARS, pile, roll, shove, touching } from "./wreck";
 
 /** Everything in Takedown that is not your own steering, in the order it happens. */
 const CAPTURE_TIME = 2.6;
@@ -243,25 +243,6 @@ function carnage(state: JoyrideState, w: Wreck) {
   }
 }
 
-/** Two wrecks share a push along the line between them. */
-function crush(a: Wreck, b: Wreck) {
-  if (a.body.rest && b.body.rest) return;
-  const ds = b.body.s - a.body.s,
-    dx = b.x - a.x;
-  if (Math.abs(ds) >= a.reach.s + b.reach.s || Math.abs(dx) >= a.reach.x + b.reach.x) return;
-  if (Math.abs(a.body.p.y - b.body.p.y) >= a.reach.y + b.reach.y) return;
-  const d = Math.hypot(ds, dx) || 1;
-  const ns = ds / d,
-    nx = dx / d;
-  const closing = (a.along - b.along) * ns + (a.across - b.across) * nx;
-  if (closing <= 0.5) return;
-  const ma = CARS[a.kind].mass,
-    mb = CARS[b.kind].mass;
-  const j = (1.2 * closing) / (1 / ma + 1 / mb);
-  shove(a, (-j / ma) * ns, (-j / ma) * nx, 0.2);
-  shove(b, (j / mb) * ns, (j / mb) * nx, 0.2);
-}
-
 /** A missile does not care whose car it is. If it was meant for you, the credit is yours. */
 function friendlyFire(state: JoyrideState) {
   const game = state.takedown!;
@@ -345,9 +326,8 @@ export function combat(state: JoyrideState, previousS: number, heat: number, dt:
   const knock = roll(state, dt);
   for (const w of game.wrecks)
     if (!w.body.rest && Math.hypot(w.along, w.across) > 2.5) carnage(state, w);
-  for (let i = 0; i < game.wrecks.length; i++)
-    for (let j = i + 1; j < game.wrecks.length; j++) crush(game.wrecks[i], game.wrecks[j]);
-  if (game.crash) follow(state, knock);
+  const impact = pile(state);
+  if (game.crash) follow(state, Math.max(knock, impact));
   if (state.heat > heat) state.heat = heat + (state.heat - heat) * SIMMER;
   // No bodywork left. It lets go of the road one last time.
   if (state.damage >= 1 && !game.crash) {

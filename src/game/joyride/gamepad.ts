@@ -87,12 +87,14 @@ export function padReader() {
         steer,
         boost: (down(A) && !swallowed) || down(RB),
         handbrake: down(B),
+        ram: Math.abs(pad.axes[2] ?? 0) >= 0.63 ? Math.sign(pad.axes[2]) : 0,
       };
       return {
         input,
         rear: down(LB),
         used:
           steer !== 0 ||
+          input.ram !== 0 ||
           input.throttle > 0 ||
           input.brake > 0 ||
           pad.buttons.some((b) => b.pressed),
@@ -110,6 +112,7 @@ export function combine(a: JoyrideInput, b: JoyrideInput): JoyrideInput {
     steer: Math.abs(b.steer) > Math.abs(a.steer) ? b.steer : a.steer,
     boost: a.boost || b.boost,
     handbrake: a.handbrake || b.handbrake,
+    ram: a.ram || b.ram || 0,
   };
 }
 

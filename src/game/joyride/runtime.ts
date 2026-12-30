@@ -55,6 +55,7 @@ export async function createRuntime(canvas: HTMLCanvasElement, hooks: Hooks, ini
     running = false,
     last = 0,
     accumulator = 0;
+  let pendingRam = 0;
   let view = 0,
     rear = false,
     boostFov = 0,
@@ -187,6 +188,7 @@ export async function createRuntime(canvas: HTMLCanvasElement, hooks: Hooks, ini
 
   function pause() {
     running = false;
+    pendingRam = 0;
     cancelAnimationFrame(raf);
     audio.pause();
     rear = false;
@@ -222,9 +224,12 @@ export async function createRuntime(canvas: HTMLCanvasElement, hooks: Hooks, ini
       hold: controls.boost,
     });
     accumulator += dt * pace;
+    // Preserve a short press on high refresh displays and during slow motion.
+    pendingRam = controls.ram || pendingRam;
     while (accumulator >= STEP) {
       if (state.takedown && accumulator < STEP * 2) frames.keep(state);
-      step(state, controls);
+      step(state, pendingRam ? { ...controls, ram: pendingRam } : controls);
+      pendingRam = 0;
       recorder.record(state);
       accumulator -= STEP;
     }

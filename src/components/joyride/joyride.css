@@ -272,10 +272,10 @@
   gap: 1px;
   background: #080922ce;
 }
-.joy-pedals button:nth-child(3) {
+.joy-pedals button:nth-last-child(3) {
   margin-left: auto;
 }
-.joy-pedals button:nth-child(4) {
+.joy-pedals button:nth-last-child(2) {
   color: var(--acid);
   border-color: var(--acid);
 }
@@ -283,6 +283,24 @@
   color: var(--aqua);
   border-color: var(--aqua);
   width: clamp(61px, 17vw, 96px);
+}
+.joy-pedals .joy-jab {
+  gap: 0;
+  border-color: var(--pink);
+  background: #390d28e0;
+}
+.joy-brawl button:nth-child(2) {
+  margin-right: auto;
+}
+@media (max-width: 540px) {
+  .joy-brawl button,
+  .joy-brawl button:last-child {
+    min-width: 0;
+    width: 14%;
+  }
+  .joy-brawl .joy-jab {
+    flex-direction: column;
+  }
 }
 .joy-pedals button:active,
 .joy-tools button:active {

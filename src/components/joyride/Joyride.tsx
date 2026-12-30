@@ -117,7 +117,16 @@ type Screen =
   | "paused"
   | "error"
   | Exclude<JoyrideState["status"], "running">;
-type Action = "left" | "right" | "gas" | "brake" | "nitro" | "drift" | "rear";
+type Action =
+  | "left"
+  | "right"
+  | "gas"
+  | "brake"
+  | "nitro"
+  | "drift"
+  | "rear"
+  | "ramLeft"
+  | "ramRight";
 const actions: Record<string, Action> = {
   ArrowLeft: "left",
   KeyA: "left",
@@ -131,6 +140,8 @@ const actions: Record<string, Action> = {
   ShiftLeft: "nitro",
   ShiftRight: "nitro",
   KeyV: "rear",
+  KeyQ: "ramLeft",
+  KeyE: "ramRight",
 };
 
 export function Joyride() {
@@ -139,6 +150,7 @@ export function Joyride() {
   const stats = useRef<HTMLOutputElement>(null);
   const runtime = useRef<Runtime | null>(null);
   const buttons = useRef(new Map<string, Action>());
+  const tapped = useRef(0);
   const [screen, setScreen] = useState<Screen>("loading");
   const current = useRef<Screen>("loading");
   const [touch, setTouch] = useState(false);
@@ -177,6 +189,7 @@ export function Joyride() {
   const play = useCallback((restart: boolean) => {
     if (!runtime.current || current.current === "error") return;
     buttons.current.clear();
+    tapped.current = 0;
     if (restart) setOutcome(null);
     panel.current = false;
     setOptions(false);
@@ -309,7 +322,9 @@ export function Joyride() {
         steer: Number(down.has("right")) - Number(down.has("left")),
         boost: down.has("nitro"),
         handbrake: down.has("drift"),
+        ram: tapped.current || Number(down.has("ramRight")) - Number(down.has("ramLeft")),
       };
+      tapped.current = 0;
       const both = frame ? combine(keys, frame.input) : keys;
       if ((auto.current || chosen.current.autoGas) && !both.brake) both.throttle = true;
       return both;
@@ -324,6 +339,7 @@ export function Joyride() {
       if (!alive) return;
       instruments(hud.current!, state, {
         touch: auto.current,
+        pad: padInUse,
         view,
         fps: showFps.current ? fps : undefined,
         gap,
@@ -438,6 +454,8 @@ export function Joyride() {
       if (e.code === "KeyC" && !e.repeat) runtime.current?.cycle();
       if (actions[e.code]) {
         e.preventDefault();
+        if (!e.repeat && e.code === "KeyQ") tapped.current = -1;
+        if (!e.repeat && e.code === "KeyE") tapped.current = 1;
         held.set(e.code, actions[e.code]);
       }
     }
@@ -470,6 +488,8 @@ export function Joyride() {
       onPointerDown(e: PointerEvent<HTMLButtonElement>) {
         e.preventDefault();
         e.currentTarget.setPointerCapture(e.pointerId);
+        if (action === "ramLeft") tapped.current = -1;
+        if (action === "ramRight") tapped.current = 1;
         buttons.current.set("touch" + e.pointerId, action);
       },
       onLostPointerCapture: release,
@@ -558,13 +578,23 @@ export function Joyride() {
             </button>
           </div>
           {touch && (
-            <div className="joy-pedals">
+            <div className={"joy-pedals" + (fighting ? " joy-brawl" : "")}>
               <button aria-label="Steer left" {...hold("left")}>
                 <ChevronLeft />
               </button>
               <button aria-label="Steer right" {...hold("right")}>
                 <ChevronRight />
               </button>
+              {fighting && (
+                <>
+                  <button aria-label="Ram left" className="joy-jab" {...hold("ramLeft")}>
+                    <ChevronLeft size={17} /> Ram
+                  </button>
+                  <button aria-label="Ram right" className="joy-jab" {...hold("ramRight")}>
+                    Ram <ChevronRight size={17} />
+                  </button>
+                </>
+              )}
               <button {...hold("brake")}>Brake</button>
               <button {...hold("drift")}>Drift</button>
               <button {...hold("nitro")}>
@@ -643,7 +673,8 @@ export function Joyride() {
                   </h2>
                   <p>
                     {fighting
-                      ? "Slam cruisers into rails, traffic and each other. Every takedown fills your nitrous. If you crash, steer the wreck into one of them."
+                      ? (touch ? "Tap Ram" : pad ? "Flick the right stick" : "Tap Q or E") +
+                        " to hit left or right. Counter a flashing cruiser for extra cash. Every takedown refills nitro."
                       : "Slide hard turns to refill nitrous, then boost over the cruisers. When one lines up beside you, brake or swerve."}
                   </p>
                 </>
@@ -800,6 +831,13 @@ function Summary({ outcome: { run, previous, paid } }: { outcome: Outcome }) {
           <br />
           Best chain {game.bestChain} · Near misses {game.nearMisses} · Oncoming{" "}
           {Math.floor(game.oncoming)} m · Crashes {game.crashes}
+          {game.collisions > 0 && (
+            <>
+              <br />
+              {count(game.collisions, "wreck collision", "wreck collisions")} · Hardest hit{" "}
+              {Math.round(game.biggestHit / 1000).toLocaleString("en-US")} kJ
+            </>
+          )}
         </p>
       )}
       <p>

@@ -23,6 +23,7 @@ import type { JoyrideInput, JoyrideState, Rider } from "./model";
 import { crashOut, tumbleOn } from "./pileup";
 import { conditions } from "./presentation";
 import { pursuer, pursuit } from "./pursuit";
+import { ramSpeed, tapRam } from "./ram";
 import { RULES, type Mode } from "./rules";
 import { restingRide, suspend } from "./ride";
 import { burst, newTakedown } from "./takedown";
@@ -294,6 +295,7 @@ function drive(state: JoyrideState, input: JoyrideInput) {
       -lateralSpeed,
       lateralSpeed,
     );
+    if (state.takedown?.ram.side) ramSpeed(state, dt);
     const most = rules.stability ? 0.43 : 0.62;
     const slip = locked ? 0.55 : slide ? clamp(0.23 + (c.speed - 29) * 0.008, 0, most) : 0;
     state.driftAngle = approach(
@@ -528,6 +530,7 @@ export function step(state: JoyrideState, input: JoyrideInput) {
   const prev = state.car.s;
   const { takedown: game, heat } = state;
   state.elapsed += STEP;
+  if (game) tapRam(state, input.ram);
   // Off your wheels there is nothing to drive. The wreck goes where it goes.
   if (game?.crash) tumbleOn(state, input, STEP);
   else {

@@ -14,7 +14,8 @@ export const POINTS = 1000;
 export const PAY = 150;
 
 /** What a takedown pays. What you did yourself is worth more than what followed from it. */
-export const worth = (how: How) => (how === "revenge" ? 2 : how === "pileup" ? 0.5 : 1);
+export const worth = (how: How) =>
+  how === "revenge" ? 2 : how === "counter" ? 1.5 : how === "pileup" ? 0.5 : 1;
 export const pay = (how: How, links: number) => (PAY + 50 * Math.min(links - 1, 5)) * worth(how);
 
 export const freshUnit = (heavy = false): Unit => ({
@@ -36,6 +37,9 @@ export function newTakedown(build: Build): Takedown {
     wrecks: [],
     made: 0,
     bangs: [],
+    collisions: 0,
+    biggestHit: 0,
+    ram: { held: 0, side: 0, fired: -9, hit: -9, kicks: 0 },
     log: [],
     chain: 0,
     bestChain: 0,

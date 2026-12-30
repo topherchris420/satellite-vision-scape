@@ -1,5 +1,6 @@
 import { Euler, Matrix4, Quaternion, Vector3 } from "three";
 import { CONTAINERS, heading, HALF_WIDTH, locate, path, YARD } from "./course";
+import { collide } from "./collision";
 import { tumble, type Lump, type Stuff } from "./debris";
 import type { JoyrideState, Rider, Takedown, Wreck, WreckKind } from "./model";
 
@@ -197,6 +198,58 @@ export function roll(state: JoyrideState, dt: number): number {
         force: Math.min(1, jolt / 13),
       });
       if (w === mine) knock = Math.max(knock, jolt);
+    }
+  }
+  return knock;
+}
+
+/** A real secondary impact can pass credit along, never extend its deadline. */
+export function pile(state: JoyrideState) {
+  const { elapsed } = state;
+  const game = state.takedown!;
+  const cars = game.wrecks;
+  let knock = 0;
+  for (let i = 0; i < cars.length; i++) {
+    const a = cars[i];
+    for (let j = i + 1; j < cars.length; j++) {
+      const b = cars[j];
+      const ma = CARS[a.kind].mass,
+        mb = CARS[b.kind].mass;
+      const hit = collide(a.body, ma, b.body, mb);
+      if (!hit) continue;
+      for (const w of [a, b]) {
+        w.body.spin.clampLength(0, SPIN);
+        measure(w);
+      }
+      if (hit.speed < 3 || hit.energy < 1400) continue;
+      const mine = game.crash?.wreck;
+      if (a === mine || b === mine) knock = Math.max(knock, hit.impulse / (a === mine ? ma : mb));
+      const until = a === mine || b === mine ? elapsed + 3.2 : Math.max(a.credit, b.credit);
+      if (until > elapsed) {
+        a.credit = Math.max(a.credit, until);
+        b.credit = Math.max(b.credit, until);
+      }
+      // One patch can remain in contact for several steps. Count the hit once.
+      let repeat = false;
+      for (let k = game.bangs.length - 1; k >= 0 && elapsed - game.bangs[k].t < 0.12; k--) {
+        const pair = game.bangs[k].pair;
+        if (pair?.[0] === a.id && pair[1] === b.id) {
+          repeat = true;
+          break;
+        }
+      }
+      if (repeat) continue;
+      const { at, velocity, energy } = hit;
+      game.collisions++;
+      game.biggestHit = Math.max(game.biggestHit, energy);
+      game.bangs.push({
+        t: elapsed,
+        p: { x: at.x, y: at.y, z: at.z },
+        v: { x: velocity.x, y: velocity.y, z: velocity.z },
+        force: Math.min(1, Math.sqrt(energy / 145000)),
+        pair: [a.id, b.id],
+        joules: energy,
+      });
     }
   }
   return knock;

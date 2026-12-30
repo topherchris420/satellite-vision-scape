@@ -3,7 +3,7 @@ import { hit } from "./contacts";
 import { roadHeight } from "./craters";
 import type { JoyrideState, Pursuer } from "./model";
 import { RULES } from "./rules";
-import { burst, fell, freshUnit, HEAVY_AT, isYours } from "./takedown";
+import { burst, fell, freshUnit, HEAVY_AT, isYours, scatter } from "./takedown";
 import { closed, SIZE } from "./traffic";
 import { bang, CARS } from "./wreck";
 
@@ -298,6 +298,53 @@ function jostle(state: JoyrideState, i: number, j: number) {
   }
 }
 
+/** A sideways skid can carry a cruiser through traffic before it reaches the rail. */
+function intoTraffic(state: JoyrideState, i: number) {
+  const u = state.police[i];
+  if (!u.active || u.recovery <= 0 || !isYours(state, i)) return;
+  const game = state.takedown!;
+  for (const car of game.civilians) {
+    const size = SIZE[car.kind];
+    const ds = car.s - u.s,
+      dx = car.x - u.x;
+    if (Math.abs(ds) > size.long + 2.32 || Math.abs(dx) > size.wide + 0.97) continue;
+    const length = Math.hypot(ds, dx) || 1;
+    const closing = ((u.speed - car.speed) * ds + (u.lateral - car.lateral) * dx) / length;
+    if (closing < 4.5) continue;
+    const share = CARS[car.kind].mass / (CARS[car.kind].mass + CARS.cruiser.mass);
+    const v = (car.speed - u.speed) * share;
+    const way = Math.sign(dx) || Math.sign(u.lateral) || 1;
+    const up = Math.min(11, 3 + 0.16 * closing);
+    const along = u.speed + v;
+    bang(game, state.elapsed, u.s + ds * 0.5, u.x + dx * 0.5, 0.9, closing / 14);
+    fell(state, i, "traffic", {
+      ...finish(u, up),
+      along: along - Math.sign(ds) * 0.12 * closing * share,
+      across: -way * 3.5,
+      pitch: Math.sign(ds) * (1.2 + 0.1 * closing),
+    });
+    if (car.kind === "truck" && closing < 40) {
+      car.speed = along;
+      car.cruise = 0;
+    } else {
+      scatter(
+        state,
+        car,
+        {
+          along: along + Math.sign(ds) * 0.12 * closing * (1 - share),
+          across: way * 5,
+          up: up * (1 - share * 0.62),
+          pitch: -Math.sign(ds) * 3,
+          yaw: way * 4,
+          roll: way * 5,
+        },
+        true,
+      );
+    }
+    return;
+  }
+}
+
 /** You and a cruiser. */
 function clash(state: JoyrideState, i: number) {
   const c = state.car,
@@ -343,20 +390,40 @@ function clash(state: JoyrideState, i: number) {
     }
     if (closing <= 0.4) return;
     const share = 1 / (1 + mass);
-    if (mine >= theirs && mine > 1.6) {
+    const jab = game.ram.side === way && mine > 1.6;
+    if (jab || (mine >= theirs && mine > 1.6)) {
       // Yours. The heavier the bar, the further it goes.
       const push = ((4.4 + 1.3 * mine) * ram) / Math.sqrt(tough);
-      const boost = state.boosting ? 1.15 : 1;
+      const boost = (state.boosting ? 1.15 : 1) * (jab ? 1.28 : 1);
+      const counter = jab && (u.tell >= 0.58 || u.lunge > 0);
+      const spin = jab && ds > 1.4 && mine > 5 && c.speed > 26;
+      if (jab) {
+        game.ram.side = 0;
+        game.ram.hit = state.elapsed;
+      }
       u.lateral = way * Math.min(14, push * boost);
       u.recovery = 0.75 + 0.05 * mine;
       unit.hurt += ((mine - 1) * 0.085 * ram * boost) / tough;
       unit.shoved = state.elapsed;
-      state.lateral = way * mine * 0.25;
+      state.lateral = way * mine * (jab ? -0.18 : 0.25);
       c.speed *= 0.992;
       const force = clamp(mine / 11, 0.2, 1);
-      hit(state, "slam", force, way, 0.1);
+      hit(state, "slam", force, way, clamp(ds / LONG, -1, 1));
       bang(game, state.elapsed, (c.s + u.s) / 2, c.x + way * 0.97, 0.7, force);
-      if (unit.hurt >= 1) fell(state, i, "slam", finish(u, 3.8 + mine * 0.2));
+      if (counter || spin) {
+        const kick = Math.min(1, (mine + Math.max(0, theirs)) / 16);
+        fell(state, i, counter ? "counter" : "spin", {
+          ...finish(u, 4.6 + kick * 4.7),
+          across: way * (5 + kick * 6),
+          yaw: way * (spin ? -8 : 3.8),
+          roll: way * (counter ? 8.4 : 4.2),
+        });
+      } else if (unit.hurt >= 1)
+        fell(state, i, "slam", {
+          ...finish(u, 3.8 + mine * 0.2),
+          // A side strike sends the wreck on towards the rail it has yet to meet.
+          across: jab ? u.lateral * 0.8 : -u.lateral * 0.35,
+        });
       return;
     }
     // Theirs. A signalled swing throws you. Anything less is paint.
@@ -434,6 +501,7 @@ export function brawl(state: JoyrideState, dt: number) {
     const rank = gaps.filter((g, j) => g < gaps[i] || (g === gaps[i] && j < i)).length;
     drive(state, i, rank, dt);
     scenery(state, i, previousS);
+    intoTraffic(state, i);
   }
   for (let i = 0; i < police.length; i++)
     for (let j = i + 1; j < police.length; j++) jostle(state, i, j);

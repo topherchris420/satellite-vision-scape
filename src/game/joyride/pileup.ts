@@ -44,7 +44,8 @@ export function crashOut(
     { credit: Infinity },
   );
   w.burning = kind === "missile";
-  game.crash = { since: state.elapsed, wreck: w };
+  game.crash = { since: state.elapsed, wreck: w, kicked: false };
+  game.ram.side = 0;
   game.crashes++;
   game.chain = 0;
   game.oncomingNow = 0;

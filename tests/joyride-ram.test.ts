@@ -1,0 +1,128 @@
+import { describe, expect, test } from "bun:test";
+import { STOCK } from "../src/game/joyride/garage";
+import { crashOut } from "../src/game/joyride/pileup";
+import { ramReady, RAM_COST } from "../src/game/joyride/ram";
+import { newRun, step } from "../src/game/joyride/simulation";
+import { combine, padReader } from "../src/game/joyride/gamepad";
+import { idle } from "./joyride-helpers";
+
+const gas = { ...idle, throttle: true };
+
+function openRoad() {
+  const r = newRun("arcade", false, STOCK);
+  r.car.speed = 42;
+  r.car.s = 520;
+  const game = r.takedown!;
+  game.met = game.road.length;
+  for (const unit of game.units) unit.back = Infinity;
+  for (const u of r.police) u.active = false;
+  return { r, game };
+}
+
+describe("side ram", () => {
+  test("the opening move can be read and countered for 1.5×; the same input in pursuit is inert", () => {
+    const r = newRun("arcade", true, STOCK);
+    const classic = newRun(),
+      untouched = newRun();
+    for (let i = 0; i < 230; i++) {
+      const side = r.police[0].tell >= 0.58 ? -1 : 0;
+      const input = { ...gas, ram: side };
+      step(r, input);
+      step(classic, input);
+      step(untouched, gas);
+    }
+    expect(classic).toEqual(untouched);
+    const game = r.takedown!;
+    expect(game.log[0]).toMatchObject({ how: "counter", points: 1500, chain: 1 });
+    expect(game.cash).toBe(225);
+    expect(r.nitro).toBe(100);
+    expect(game.crashes).toBe(0);
+  });
+  test("a miss spends one charge, moves across a lane, never homes in and requires a new press", () => {
+    const { r, game } = openRoad();
+    const held = { ...gas, ram: 1 };
+    step(r, held);
+    expect(r.nitro).toBeCloseTo(100 - RAM_COST + 1.85 / 120);
+    expect(r.car.x).toBeLessThan(0.1);
+    const fired = game.ram.fired;
+    for (let i = 0; i < 160; i++) step(r, held);
+    expect(game.ram.fired).toBe(fired);
+    expect(game.log).toHaveLength(0);
+    expect(r.car.x).toBeGreaterThan(3);
+    expect(r.car.x).toBeLessThan(5);
+    expect(ramReady(r)).toBe(true);
+    step(r, gas);
+    step(r, { ...gas, ram: -1 });
+    expect(game.ram.fired).toBe(r.elapsed);
+  });
+  test("a quarter panel hit sends the nose around, symmetrically on both sides", () => {
+    for (const side of [-1, 1]) {
+      const { r, game } = openRoad();
+      Object.assign(r.police[0], { s: 523, x: side * 3, speed: 42, active: true });
+      for (let i = 0; i < 32 && game.log.length === 0; i++) step(r, { ...gas, ram: side });
+      expect(game.log[0].how).toBe("spin");
+      expect(game.wrecks[0].body.spin.y * side).toBeGreaterThan(5);
+      expect(game.wrecks[0].across * side).toBeGreaterThan(3);
+    }
+  });
+  test("there's no midair thrust on a jump, or free ram from a standing start or empty tank", () => {
+    for (const changes of [{ airtime: 0.2 }, { nitro: 5 }, { ramp: 1 }, { load: 0 }]) {
+      const { r } = openRoad();
+      Object.assign(r, changes);
+      expect(ramReady(r)).toBe(false);
+    }
+    expect(ramReady(newRun("arcade", false, STOCK))).toBe(false);
+  });
+  test("the last shot in a wreck can be steered once, with no carry-over from the previous press", () => {
+    const { r, game } = openRoad();
+    step(r, { ...gas, ram: 1 });
+    crashOut(r, "traffic", { across: 0 }, 1, 1);
+    for (let i = 0; i < 20; i++) step(r, { ...gas, ram: 1 });
+    expect(game.ram.kicks).toBe(0);
+    const before = game.crash!.wreck.across;
+    step(r, { ...gas, ram: -1 });
+    expect(game.crash!.wreck.across).toBeLessThan(before - 8);
+    expect(ramReady(r)).toBe(false);
+    for (let i = 0; i < 20; i++) step(r, { ...gas, ram: i % 2 ? -1 : 1 });
+    expect(game.ram.kicks).toBe(1);
+  });
+  test("a stunned cruiser can be sent through a van", () => {
+    const { r, game } = openRoad();
+    r.car.x = -4;
+    const u = r.police[0];
+    Object.assign(u, { s: 530, x: 0, speed: 42, active: true, recovery: 0.8, lateral: 9 });
+    game.units[0].shoved = r.elapsed;
+    game.civilians.push({
+      ...u,
+      id: 101,
+      kind: "van",
+      lane: 2.2,
+      x: 2.2,
+      s: 532,
+      tint: 2,
+      cruise: 17,
+      speed: 17,
+      lateral: 0,
+      passed: false,
+    });
+    for (let i = 0; i < 12; i++) step(r, gas);
+    expect(game.log.map((e) => e.how)).toEqual(["traffic"]);
+    expect(game.wrecks.map((w) => w.kind)).toEqual(["cruiser", "van"]);
+    expect(game.civilians.length).toBe(0);
+  });
+  test("the right stick has its own dead zone and leaves steering intact", () => {
+    const pad = padReader();
+    for (const v of [-1, 0, 0.23, 1]) {
+      const frame = pad.read({
+        connected: true,
+        mapping: "standard",
+        axes: [1, 0, v, 0],
+        buttons: [],
+      });
+      expect(combine(gas, frame.input)).toMatchObject({
+        steer: 1,
+        ram: Math.abs(v) < 0.63 ? 0 : v,
+      });
+    }
+  });
+});

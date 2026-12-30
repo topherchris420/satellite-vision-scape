@@ -129,6 +129,8 @@ export type Play = "none" | "ram" | "box" | "cut";
 
 /** How a cruiser was taken out. */
 export type How =
+  | "counter"
+  | "spin"
   | "rail"
   | "slam"
   | "shunt"
@@ -180,6 +182,9 @@ export interface Bang {
   p: Vec;
   v: Vec;
   force: number;
+  /** Contact pair and kinetic energy dissipated in joules for a secondary hit. */
+  pair?: [number, number];
+  joules?: number;
 }
 
 /** What Takedown knows about a cruiser beyond how it drives. Same order as `police`. */
@@ -215,12 +220,16 @@ export interface Takedown {
   wrecks: Wreck[];
   made: number;
   bangs: Bang[];
+  collisions: number;
+  biggestHit: number;
+  /** A side ram is edge-triggered and has to meet another body to do damage. */
+  ram: { held: number; side: number; fired: number; hit: number; kicks: number };
   log: TakedownEvent[];
   chain: number;
   bestChain: number;
   cash: number;
   /** You, off your wheels: since when, and which wreck is yours. */
-  crash: { since: number; wreck: Wreck } | null;
+  crash: { since: number; wreck: Wreck; kicked: boolean } | null;
   crashes: number;
   lastRecovery: number;
   /** Nothing in the road can hurt you before this. */
@@ -246,6 +255,8 @@ export interface JoyrideInput {
   steer: number;
   boost: boolean;
   handbrake: boolean;
+  /** Tap left (-1) or right (1). Only Takedown listens. */
+  ram?: number;
 }
 
 export interface JoyrideState {
