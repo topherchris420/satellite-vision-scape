@@ -4,40 +4,60 @@ A race on a fictional road beside the reconstruction of Pine Gap.
 
 ## The place
 
-**What is real.** The 19 domes and 9 uncovered dishes stand where the [public 2016 survey](PINE_GAP_REFERENCE.md) puts them, at their surveyed sizes. Buildings, tanks, car parks, internal roads and the fence line are the project's approximate exteriors. All of it is moved and turned as one piece, so every distance inside the site is kept (`facility.ts`).
+The site's 19 domes and nine open dishes keep their relative positions and sizes from the [public 2016 antenna survey](PINE_GAP_REFERENCE.md). `facility.ts` rotates and translates the reconstruction as a single unit alongside an invented road. The event map, radar, 3D scenery and acoustic reflections all use the same placement. The radar draws the antenna footprints and larger buildings as you approach.
 
-**What is not.** The road, its works yard, ramps and lamps are fiction, and so are the patrol, the helicopter and everything that happens. The ranges on the horizon are the reconstruction's synthetic relief, not a survey. There are no interiors, and nothing here describes access, security or operations. The boards and flags at the start and finish belong to the race.
+Through the windscreen you see red earth, spinifex, mulga and ghost gums, then the seams of geodesic panels and the supports under the open dishes. Look through the side windows for the parked utes, tanks, fence line, low buildings and dry creek. These exteriors, the trees and the distant ranges are approximate. The survey is a historical reference. The game makes no claim about the site today and depicts no interiors, real access route or operations.
 
-**What you see.** Red sand, spinifex, mulga and ghost gums for the first kilometre, with the domes on the horizon. The road reaches the site at about 1.4 km and passes within 25 m of a dome.
+The entire race, including the works yard, traffic, jumps, lamps, signs, helicopter and patrol, is fiction. Traffic keeps left. The marked lanes to the right of the white centre lines carry oncoming vehicles.
 
-## The events
+## Events
 
-| | Takedown | Pursuit |
-| --- | --- | --- |
-| Lockdown, Arcade / Expert | 84 / 70 s | 72 / 64 s |
-| Traffic | Yes | No |
-| Patrol | Can be wrecked, and is replaced | Can only be dodged |
-| Hitting something solid | Your car is thrown, and you can steer the wreck | Costs speed and bodywork |
-| Garage upgrades and tuning | Yes, on their own boards | None. Looks only |
-| Medals | Its own six | The six it always had |
+| Event | Distance | Arcade / Expert | Start and finish |
+| --- | --- | --- | --- |
+| Takedown | 2.49 km | 72 / 64 s | Launch from rest. Fight through traffic and beat lockdown. |
+| Dome Rush | 1.13 km | 18 / 15 s plus bonuses | Start by the domes at 144 km/h with three cruisers. Clear the last jump and escape. |
+| Duel | 2.49 km | 72 / 64 s | Start alongside a gold coupé at 86.4 km/h. Cross first before lockdown. |
+| Pursuit | 2.49 km | 72 / 64 s | Dodge the patrol without traffic, side rams or performance upgrades. |
 
-Pursuit gives the same result, to the last digit, as before Takedown was added. `tests/joyride-classic.test.ts` holds it to that, so old records, medals and ghosts stay fair.
+In **Dome Rush** a takedown adds three seconds, a counter or revenge hit adds four and a secondary pile-up adds one. The whole run can earn 20 extra seconds. The HUD reports what was actually added.
 
-Records are kept apart by event, by driving mode, with and without the helicopter, and in Takedown for a stock and a changed car: twelve boards.
+In **Duel** the rival picks gaps in traffic, avoids wrecks, aims for ramps and spends its own nitrous. It can attack you as you draw level. Its acceleration never scales with your lead. Both cars can land on one another. A wrecked opponent keeps moving and can cross the finish while tumbling. It recovers after 2.4 seconds close to its wreck, with 1.4 seconds of protection. If both cars finish on the same simulation step, their crossing times are interpolated.
 
-## Takedown
+Each event separates Arcade from Expert and helicopter on from off. Combat events also separate stock from tuned cars. That makes 28 local boards, each with its own medals, time, score and ghost. Takedown's new traffic, scoring and clock start fresh times, scores and ghosts. Earlier Takedown medals carry over and the old saves remain intact. Pursuit keeps legacy results and storage keys. `tests/joyride-classic.test.ts` checks its simulation against recorded outcomes.
 
-A cruiser is finished when it is slammed into the rail, hit hard from the side or from behind, sent into traffic, a roadblock, a ramp or another wreck, landed on, or caught by a missile meant for you.
+## Driving and fighting
 
-- **Pay.** A takedown fills the nitrous and pays $150 and 1,000 points. Another within 8 seconds makes a chain, and each link adds $50, up to $400. One you cause with your own wreck pays double. One that only follows from another pays half. An escape adds $500. Money is paid at the end of every run, also when you are caught.
-- **Wrecks.** They are rigid boxes in the 120 Hz step. They flip, slide, roll and burn, take others with them, and stay on the road as obstacles.
-- **Your crash.** For up to 2.5 seconds (2.9 in Expert) you steer the tumbling car instead of driving it. Then half the damage is beaten out and you are back on clear road, rolling, and shielded for 2.2 seconds. What a crash costs is time. When the bodywork is gone, the run is over.
-- **Nerve.** A near miss pays 200 points and a tenth of a tank. The wrong side of the road at speed pays 5 points a metre and fills the tank as you go.
-- **Traffic.** Sedans and vans going your way can be knocked ahead into cruisers. Trucks and oncoming cars stop you.
-- **Roadblocks.** Hit one on nitrous and it bursts. Without nitrous, it is a crash.
-- **Stars.** More heat brings more cruisers, up to four, and lets more of them attack at once. From four stars, half of them are heavier and take more to finish. A wrecked one is replaced after about 2.4 seconds.
+| Action | Keyboard | Standard controller | Touch |
+| --- | --- | --- | --- |
+| Drive | WASD or arrows | Left stick, RT and LT | Steering and brake buttons, auto gas |
+| Drift / nitrous | Space / Shift | B / A or RB | Drift / Nitro |
+| Side ram | Tap Q left or E right | Flick the right stick | Tap a Ram arrow |
+| Change camera | C | Y | Camera button |
+| Look sideways | Z or X, or drag the view | Hold the right-stick button and tilt | Drag the view |
+| Look back | Hold V | Hold LB | Rear view button |
+| Pause | Esc or P | Menu | Pause button |
 
-Traffic is laid out once from a fixed seed. There is no clock and no other random number in it, so the same inputs give the same run, wrecks included.
+**Side ram.** Spend 16% nitrous at 58 km/h or faster with the tyres planted. A tap drives the car sideways for up to 0.23 seconds. The next tap can fire 0.92 seconds after the first. Release and tap again to spend more. Miss near the barrier and the car can roll. Riding the rail slows you down.
+
+**Spin and counter.** Get your nose level with the other car's rear quarter and strike sideways at speed to spin it out. Hit a car in the last 42% of its warning or during its lunge to counter. A warning wedge shows the threatening side. Aim with the car. The ram has no target lock.
+
+**Other takedowns.** Pin the patrol against a rail. Shove a cruiser into traffic, another car, a roadblock or a ramp. Land on its roof or lead the helicopter's missile onto it.
+
+**Rewards.** The first ordinary takedown pays $150 and 1,000 points and fills the nitrous. Keep the chain alive with a hit within eight seconds. Each link adds $50 and 1,000 points up to $400 and 6,000 points. Counters multiply those rewards by 1.5, revenge hits from your own wreck double them and secondary pile-ups halve them. An escape adds $500. You keep earned cash at the end of a failed run too.
+
+**Traffic.** A near miss pays 200 points and a tenth of a tank. Driving into oncoming traffic at speed earns five points per metre and nitrous. The yard lane is outside this bonus zone. Knock a slower sedan or van into the patrol. Hitting trucks or oncoming traffic can throw your car. A powered nitrous shot can burst a roadblock. Traffic uses a fixed seed, so identical inputs give identical runs.
+
+**Heat.** Up to four cruisers can attack, or three with the gold coupé in Duel. From four stars, heavier units join the patrol. A replacement can arrive about 2.4 seconds after a wreck.
+
+## Crash physics
+
+Road handling, take-offs, impacts and recovery share the 120 Hz step. The initial ram or launch is tuned for arcade play. Once thrown, each car has its own oriented box, mass, inertia, angular velocity and contact points. The Mustang weighs 1,650 kg, the coupé 1,560 kg, a standard cruiser 2,100 kg and a truck 8,200 kg in the simulation.
+
+- `collision.ts` checks the 15 separating axes of two oriented boxes. It clips overlapping faces into contact patches and finds the closest points on crossing edges. Off-centre impulses account for the angular velocity at the contact, restitution and sliding friction.
+- `wreck.ts`, `debris.ts` and `pileup.ts` handle the ground, rails, traffic and secondary impacts. A high flip can clear a sedan and hit a taller truck. A resting wreck remains an obstacle. Credit for a chain reaction expires.
+- The strongest contacts leave local dents. Their position also drives the impact sound and ejects debris. The energy readout in a replay is an estimate from the collision impulses, not a vehicle safety measurement.
+
+During a crash, steer the wreck for up to 2.5 seconds in Arcade or 2.9 in Expert. After the first tenth of a second you can spend 16% nitrous for one last directional kick. If you have bodywork left, recover on clear road with half the damage repaired and 2.2 seconds of protection. The clock keeps running.
 
 ## The garage
 
@@ -61,6 +81,12 @@ The garage is kept in this browser. Damaged or edited storage falls back to what
 ## The camera
 
 A big takedown leaves the car for about a second and shows the hit in slow motion. Your own crash slows down too, and holding nitrous slows it further. Both change only how fast you see the simulation, never what happens in it. **Takedown camera** off keeps you in your seat. **Camera motion: Reduced** removes slow motion and cuts altogether.
+
+### Crash replay
+
+After a nearby takedown or your own crash, open **Crash replay** on the pause or results screen. Select a hit, choose Trackside, Follow or High angle with **C**, drag to orbit and scroll to zoom. Play at ¼, ½ or full speed. Scrub to freeze, step one 120 Hz tick with ← or →, or add Shift for a quarter second. Save a clean PNG without the HUD. Resume the same race with **Esc**.
+
+`replay.ts` records the controls consumed by each step and clones a checkpoint every three simulation seconds. It groups close impacts into clips. Seeking reconstructs a copy from a checkpoint. Playback has its own camera and audio and cannot award points or update the live race, garage, ghosts or records. Clips last for the current run only.
 
 ## The course
 
@@ -120,7 +146,11 @@ The springs and the lumps use methods from [Jolt Physics](https://github.com/jro
 
 ## Graphics
 
-**Options → Graphics** chooses the path. **Auto** picks for the device.
+**Options → Rendering → WebGPU auto** enables a WebGPU compositor when a compatible adapter is available. Three.js draws the geometry, shadows, reflections and lighting with WebGL 2 on both paths. WebGL 2 is required. WebGPU requires a secure context such as HTTPS or localhost.
+
+The scene pass encodes view depth in the alpha channel. The GPU copies that surface, simulates up to 4,096 fragments on Light or 16,384 on Full in WGSL, compacts the visible particles and draws them indirectly. Glass, wood chips, sparks, gravel and tyre spray pass behind cars and scenery. Bright impacts light nearby surfaces. The compositor also resolves the image at the display size. If the adapter or device fails, the WebGL scene stays playable. Select **WebGL 2** to bypass the extra passes.
+
+**Options → Graphics** chooses the scene quality. **Auto** picks for the device.
 
 | | Full | Light |
 | --- | --- | --- |
@@ -152,9 +182,21 @@ The lamps, signs and tunnel ribs in the paint are calculated from their position
 
 Sound, sparks, smoke, debris, dents, slow motion, camera, rumble, the HUD and the ghost read the simulation and never write to it. `tests/joyride-kit.test.ts` runs a chase with and without them and compares the results, and `tests/joyride-director.test.ts` does the same for slow motion.
 
-- Dents move the body's own vertices when a blow lands. They add no draw calls and no shader work.
+- The Mustang's dents move body vertices. Instanced wrecks carry two local impact sites into the colour and shadow shaders.
 - The ghost is your fastest escape in this browser, stored as ten poses a second (about 11 kB). It is one draw call.
 - Lightning strikes at seven fixed points of the last act. **Flashing lights** off keeps the distant bolt and leaves the light on the road steady.
+
+## Sound and verification
+
+Start with **Options → Spatial sound → Headphones** and use **Test sound** to listen to a drive-by, siren and overhead rotor. Turn off extra virtual surround and try the three head sizes. The [audio guide](JOYRIDE_AUDIO.md) explains the per-source ear filters, supported sample rates, fallbacks and reproducible listening tests.
+
+Press **F** in a run, then pause to check the actual graphics and audio paths, source count and frame intervals. With `bun run dev` on port 5173 and Playwright Chromium installed, the checks below exercise the real browser APIs. Use the port printed by Vite. The GPU check needs a WebGPU adapter.
+
+```sh
+node scripts/verify-joyride-audio.mjs http://localhost:5173
+node scripts/verify-joyride-gpu.mjs http://localhost:5173
+EVENT=duel WEBGPU=1 BINAURAL=1 node scripts/perf-joyride.mjs http://localhost:5173
+```
 
 ## Controllers
 
