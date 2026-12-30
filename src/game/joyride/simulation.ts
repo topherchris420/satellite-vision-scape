@@ -188,6 +188,8 @@ export function newRush(mode: Mode = "arcade", helicopter = false, build: Build 
 /** The rails give at a shallow angle and bite at a steep one. */
 function walls(state: JoyrideState, previousS: number, previousX: number) {
   const c = state.car;
+  const game = state.takedown;
+  if (game) game.railTime = state.scraping ? game.railTime + STEP : 0;
   state.scraping = false;
   const [left, right] = corridor(c.s, previousX);
   if (c.x >= left && c.x <= right) return;
@@ -204,7 +206,6 @@ function walls(state: JoyrideState, previousS: number, previousX: number) {
     state.lateral = 0;
     return;
   }
-  const game = state.takedown;
   if (game && closing > STEEP && c.speed > 24 && state.elapsed > game.shield) {
     crashOut(state, "wall", { across: -side * closing * 0.45, roll: side * 6 }, side, 0.7);
     return;
@@ -218,8 +219,12 @@ function walls(state: JoyrideState, previousS: number, previousX: number) {
   } else {
     state.scraping = c.speed > 6;
     state.lateral = drift;
-    // Rubbing along a rail drags you down to a crawl, but never pins you there.
-    c.speed = Math.max(0, c.speed - STEP * (3 + c.speed * 0.36) * (game ? 0.6 : 1));
+    // Let a glance slide. Hold against the wall and friction also removes
+    // forward momentum in proportion to the normal impulse. Cap that term
+    // at the tyre force limit, leaving a single heavy contact to crash().
+    const rub = game ? clamp((game.railTime - 0.12) / 0.25, 0, 1) : 0;
+    const friction = 0.52 * clamp(closing, 0, 48 * STEP) * rub;
+    c.speed = Math.max(0, c.speed - STEP * (3 + c.speed * 0.36) * (game ? 0.6 : 1) - friction);
     state.damage = Math.min(1, state.damage + STEP * 0.05 * (game?.tune.armour ?? 1));
   }
 }

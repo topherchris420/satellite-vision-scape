@@ -4,13 +4,42 @@ import { LENGTH, YARD } from "../src/game/joyride/course";
 import { STOCK } from "../src/game/joyride/garage";
 import { ghostPlayer, ghostRecorder, parseGhost } from "../src/game/joyride/ghost";
 import type { How, JoyrideInput } from "../src/game/joyride/model";
-import { blank, boardFor, boardOf, BOARDS, improve } from "../src/game/joyride/records";
+import {
+  blank,
+  boardFor,
+  boardOf,
+  BOARDS,
+  ghostKey,
+  improve,
+  readBest,
+  recordKey,
+} from "../src/game/joyride/records";
 import { RULES } from "../src/game/joyride/rules";
 import { newRun, newRush, step } from "../src/game/joyride/simulation";
 import { fell, RUSH_BANK } from "../src/game/joyride/takedown";
 import { brawler, BRAWLER } from "./joyride-helpers";
 
 describe("Dome Rush", () => {
+  test("earlier Takedown medals survive the new handling, Pursuit keeps its times and ghosts", () => {
+    const old = { time: 51.6, score: 12000, medals: ["revenge"] };
+    const current = { ...old, time: 48.3 };
+    const saved = new Map([
+      ["pine-gap.joyride.record.v2.takedown.tuned.arcade.air", JSON.stringify(old)],
+      ["pine-gap.joyride.record.v2.arcade", JSON.stringify({ ...old, medals: ["clear"] })],
+    ]);
+    const read = (key: string) => saved.get(key) ?? null;
+    const on = boardFor("arcade", true, "takedown", true);
+    expect(readBest(on, read)).toEqual({ ...blank(), medals: ["revenge"] });
+    expect(readBest("rush.tuned.arcade.air", read)).toEqual(blank());
+    expect(readBest("arcade", read)).toEqual({ ...old, medals: ["clear"] });
+    expect(ghostKey("arcade")).toBe("pine-gap.joyride.ghost.v1.arcade");
+    expect(ghostKey(on)).not.toBe("pine-gap.joyride.ghost.v1." + on);
+    saved.set(recordKey(on), JSON.stringify(current));
+    expect(readBest(on, read)).toEqual(current);
+    expect(new Set(BOARDS.map(ghostKey)).size).toBe(BOARDS.length);
+    expect(new Set(BOARDS.map(recordKey)).size).toBe(BOARDS.length);
+  });
+
   test("the roll-in starts on clear road with a live pack and a fresh clock", () => {
     const r = newRush("arcade", true);
     const game = r.takedown!;

@@ -44,6 +44,23 @@ export interface Best {
 }
 export const blank = (): Best => ({ score: 0, time: 0, medals: [] });
 
+// The new traffic, scoring and time limits change the line to beat in
+// Takedown. Leave the old data intact. The Pursuit simulation is unchanged.
+const revised = (on: Board) => on.startsWith("takedown.");
+const oldRecordKey = (on: Board) => "pine-gap.joyride.record.v2." + on;
+export const recordKey = (on: Board) =>
+  revised(on) ? "pine-gap.joyride.record.v3." + on : oldRecordKey(on);
+export const ghostKey = (on: Board) =>
+  (revised(on) ? "pine-gap.joyride.ghost.v2." : "pine-gap.joyride.ghost.v1.") + on;
+
+/** Keep earned badges even when the fastest time and point total start afresh. */
+export function readBest(on: Board, read: (key: string) => string | null): Best {
+  const saved = read(recordKey(on));
+  if (saved === null && revised(on))
+    return { ...blank(), medals: parseRecord(read(oldRecordKey(on))).medals };
+  return parseRecord(saved);
+}
+
 export function parseRecord(raw: string | null): Best {
   try {
     const saved = JSON.parse(raw ?? "null") as Partial<Best> | null;

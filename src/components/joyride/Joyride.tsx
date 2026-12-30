@@ -36,8 +36,10 @@ import {
   boardFor,
   boardOf,
   BOARDS,
+  ghostKey,
   improve,
-  parseRecord,
+  readBest,
+  recordKey,
   type Best,
   type Board,
 } from "@/game/joyride/records";
@@ -51,11 +53,8 @@ import "./joyride.css";
 import "./menu.css";
 import { Events, Difficulty, Briefing, CourseProfile } from "./RaceMenu";
 
-// The course and the scoring changed together, so these start fresh beside the old best score.
 const settingsKey = "pine-gap.joyride.settings.v1";
 const garageKey = "pine-gap.joyride.garage.v1";
-const recordKey = (on: Board) => "pine-gap.joyride.record.v2." + on;
-const ghostKey = (on: Board) => "pine-gap.joyride.ghost.v1." + on;
 const eachBoard = (best: (on: Board) => Best) =>
   Object.fromEntries(BOARDS.map((on) => [on, best(on)])) as Record<Board, Best>;
 /** Storage is optional: private browsing, a full quota or a blocked frame. */
@@ -237,7 +236,7 @@ export function Joyride() {
     // Read storage once, before the renderer is built from it.
     const base = defaults(matchMedia("(prefers-reduced-motion: reduce)").matches);
     chosen.current = restore(read(settingsKey), base);
-    kept.current = eachBoard((on) => parseRecord(read(recordKey(on))));
+    kept.current = eachBoard((on) => readBest(on, read));
     owned.current = parseGarage(read(garageKey));
     setGarage(owned.current);
     setSettings(chosen.current);

@@ -7,8 +7,8 @@ export type Mode = "arcade" | "expert";
 export const RULES = {
   arcade: {
     limit: 72,
-    /** Seconds to get out in Takedown, where crashing is part of it. */
-    takedown: 84,
+    /** Full-course events share a deadline. A takedown refills nitrous. */
+    takedown: 72,
     /** Rolling start. Takedowns can extend this clock. */
     rush: 18,
     /** Share of grip lost in full rain, in standing water, and on yard gravel. */
@@ -37,7 +37,7 @@ export const RULES = {
   },
   expert: {
     limit: 64,
-    takedown: 70,
+    takedown: 64,
     rush: 15,
     rain: 0.24,
     water: 0.42,

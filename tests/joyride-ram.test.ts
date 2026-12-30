@@ -4,7 +4,7 @@ import { crashOut } from "../src/game/joyride/pileup";
 import { ramReady, RAM_COST } from "../src/game/joyride/ram";
 import { newRun, step } from "../src/game/joyride/simulation";
 import { combine, padReader } from "../src/game/joyride/gamepad";
-import { idle } from "./joyride-helpers";
+import { BRAWLER, fight, idle } from "./joyride-helpers";
 
 const gas = { ...idle, throttle: true };
 
@@ -18,6 +18,37 @@ function openRoad() {
   for (const u of r.police) u.active = false;
   return { r, game };
 }
+
+describe("Takedown rails", () => {
+  test("a glance costs little, sustained pressure scrubs speed, steering away releases the car", () => {
+    for (const side of [-1, 1]) {
+      const { r, game } = openRoad();
+      r.car.s = 370;
+      r.car.x = side * 6.5;
+      const push = { ...gas, steer: side };
+      for (let i = 0; i < 12; i++) step(r, push);
+      expect(r.scraping).toBe(true);
+      expect(r.car.speed).toBeGreaterThan(41);
+      for (let i = 0; i < 68; i++) step(r, push);
+      expect(r.car.speed).toBeLessThan(32);
+      expect(r.car.speed).toBeGreaterThan(24);
+      expect(game.crashes).toBe(0);
+      for (let i = 0; i < 42; i++) step(r, { ...gas, steer: -side });
+      expect(game.railTime).toBe(0);
+      expect(side * r.car.x).toBeLessThan(6.4);
+      expect(r.scraping).toBe(false);
+    }
+  });
+
+  test("holding the accelerator alone cannot win the stock Arcade event", () => {
+    for (const helicopter of [false, true]) {
+      const r = newRun("arcade", helicopter, STOCK);
+      while (r.status === "running") step(r, gas);
+      expect(r.status).not.toBe("escaped");
+      expect(fight("arcade", BRAWLER, { helicopter }).run.status).toBe("escaped");
+    }
+  });
+});
 
 describe("side ram", () => {
   test("the opening move can be read and countered for 1.5×; the same input in pursuit is inert", () => {

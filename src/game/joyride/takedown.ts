@@ -35,6 +35,7 @@ export const freshUnit = (heavy = false): Unit => ({
 export function newTakedown(build: Build): Takedown {
   return {
     rush: false,
+    railTime: 0,
     build: { ...build },
     tune: tune(build),
     units: Array.from({ length: 4 }, () => freshUnit()),

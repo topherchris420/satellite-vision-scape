@@ -214,6 +214,8 @@ export interface TakedownEvent {
 export interface Takedown {
   /** The rolling-start sprint beside the radomes. */
   rush: boolean;
+  /** Seconds spent pushing continuously against a rail. */
+  railTime: number;
   build: Build;
   tune: Tune;
   units: Unit[];
