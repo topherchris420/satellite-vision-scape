@@ -107,6 +107,8 @@ type Action =
   | "nitro"
   | "drift"
   | "rear"
+  | "lookLeft"
+  | "lookRight"
   | "ramLeft"
   | "ramRight";
 const actions: Record<string, Action> = {
@@ -122,6 +124,8 @@ const actions: Record<string, Action> = {
   ShiftLeft: "nitro",
   ShiftRight: "nitro",
   KeyV: "rear",
+  KeyZ: "lookLeft",
+  KeyX: "lookRight",
   KeyQ: "ramLeft",
   KeyE: "ramRight",
 };
@@ -134,6 +138,7 @@ export function Joyride() {
   const runtime = useRef<Runtime | null>(null);
   const buttons = useRef(new Map<string, Action>());
   const tapped = useRef(0);
+  const glance = useRef({ id: -1, start: 0, value: 0 });
   const [screen, setScreen] = useState<Screen>("loading");
   const [loading, setLoading] = useState("Loading game");
   const current = useRef<Screen>("loading");
@@ -186,6 +191,7 @@ export function Joyride() {
     if (!runtime.current || current.current === "error") return;
     buttons.current.clear();
     tapped.current = 0;
+    glance.current = { id: -1, start: 0, value: 0 };
     if (restart) setOutcome(null);
     panel.current = false;
     setOptions(false);
@@ -227,6 +233,8 @@ export function Joyride() {
   const pause = useCallback(() => {
     if (current.current !== "playing") return;
     runtime.current?.pause();
+    glance.current.id = -1;
+    glance.current.value = 0;
     buttons.current.clear();
     show("paused");
   }, []);
@@ -327,7 +335,11 @@ export function Joyride() {
     function input() {
       const down = new Set(held.values());
       const frame = poll();
-      runtime.current?.lookBack(down.has("rear") || !!frame?.rear);
+      const look = Number(down.has("lookRight")) - Number(down.has("lookLeft"));
+      runtime.current?.lookBack(
+        down.has("rear") || !!frame?.rear,
+        look || glance.current.value || frame?.glance || 0,
+      );
       const keys = {
         throttle: down.has("gas"),
         brake: down.has("brake"),
@@ -574,7 +586,24 @@ export function Joyride() {
       {watching ? (
         <Replay player={watching} close={closeReplay} />
       ) : playing ? (
-        <div className="joy-controls" onContextMenu={(e) => e.preventDefault()}>
+        <div
+          className="joy-controls"
+          onContextMenu={(e) => e.preventDefault()}
+          onPointerDown={(e) => {
+            if (e.target !== e.currentTarget || e.button !== 0 || glance.current.id !== -1) return;
+            glance.current = { id: e.pointerId, start: e.clientX, value: 0 };
+            e.currentTarget.setPointerCapture(e.pointerId);
+          }}
+          onPointerMove={(e) => {
+            const look = glance.current;
+            if (e.pointerId !== look.id) return;
+            const width = Math.min(225, e.currentTarget.clientWidth * 0.28);
+            look.value = Math.max(-1, Math.min(1, (e.clientX - look.start) / width));
+          }}
+          onLostPointerCapture={(e) => {
+            if (glance.current.id === e.pointerId) glance.current = { id: -1, start: 0, value: 0 };
+          }}
+        >
           <div className="joy-tools">
             <button aria-label="Pause" title="Pause (Esc)" onClick={pause}>
               <Pause />
@@ -789,17 +818,18 @@ export function Joyride() {
                   <kbd>Y</kbd> camera · Hold <kbd>LB</kbd> to look back · <kbd>Menu</kbd> pause ·{" "}
                   <kbd>View</kbd> retry
                   <br />
-                  D-pad up / down and <kbd>A</kbd> work this menu
+                  Hold <kbd>RS</kbd> and tilt to look · D-pad and <kbd>A</kbd> for menus
                 </p>
               ) : touch ? (
                 <p className="joy-keys">
-                  Auto gas is on. Hold Drift in a turn to slide. Tap the camera to change views.
+                  Auto gas is on. Hold Drift in a turn. Drag the view to look sideways.
                 </p>
               ) : (
                 <p className="joy-keys">
                   <kbd>WASD</kbd> / arrows · <kbd>Shift</kbd> nitro · <kbd>Space</kbd> drift
                   <br />
-                  <kbd>C</kbd> chase / hood / cockpit / wide · Hold <kbd>V</kbd> to look back
+                  <kbd>C</kbd> camera · <kbd>V</kbd> rear · <kbd>Z</kbd> / <kbd>X</kbd> or drag to
+                  look
                   <br />
                   <kbd>F</kbd> FPS · <kbd>Esc</kbd> pause · <kbd>R</kbd> retry
                 </p>

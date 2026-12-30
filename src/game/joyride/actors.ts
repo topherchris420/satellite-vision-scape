@@ -158,8 +158,10 @@ async function driver(
     cockpit: boolean,
     hood: boolean,
     ghost: Rider | null,
+    sideways: boolean,
   ) => {
-    mount(cockpit, hood);
+    // Looking through either side window needs the complete door mesh.
+    mount(cockpit && !sideways, hood && !sideways);
     const r = state.car;
     wear.update(state);
     // The bonnet camera looks over the kit, not through it.
@@ -403,8 +405,9 @@ export async function createActors(
         cockpit = false,
         hood = false,
         ghost: Rider | null = null,
+        sideways = false,
       ) {
-        const body = player.update(state, dt, reducedMotion, cockpit, hood, ghost);
+        const body = player.update(state, dt, reducedMotion, cockpit, hood, ghost, sideways);
         chase.update(state, flashing);
         const other = state.police[0];
         coupe.visible = !!other.rival && other.active && Math.abs(other.s - state.car.s) < 140;

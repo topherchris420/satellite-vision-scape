@@ -8,6 +8,28 @@ import type { JoyrideState } from "./model";
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 const TICK = 1 / 240;
 
+/** Turn toward a shoulder, then centre the view when the control is released.
+ * This is display time, independent of the driver's steering and impact clock. */
+export function glanceRig() {
+  let target = 0,
+    position = 0;
+  return {
+    aim(fraction: number) {
+      target = clamp(fraction, -1, 1);
+    },
+    reset() {
+      target = position = 0;
+    },
+    update(dt: number, allowed: boolean, reduced: boolean) {
+      if (!allowed) return (position = 0);
+      const rate = target ? 13 : 19;
+      position += (target - position) * (reduced ? 1 : 1 - Math.exp(-dt * rate));
+      if (Math.abs(position - target) < 0.002) position = target;
+      return position;
+    },
+  };
+}
+
 export function cameraRig() {
   const pose = { back: 0, side: 0, up: 0, roll: 0, shake: 0 };
   let sideRate = 0,

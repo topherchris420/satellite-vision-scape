@@ -5,14 +5,14 @@ import { createActors } from "./actors";
 import { JoyrideAudio } from "./audio";
 import { between } from "./between";
 import type { Look } from "./catalog";
-import { path } from "./course";
-import { director, type Cut } from "./director";
+import { corridor, groundHeight, path } from "./course";
+import { director, over, type Cut } from "./director";
 import { STOCK, type Build } from "./garage";
 import { ghostPlayer, ghostRecorder, type Ghost, type GhostPlayer } from "./ghost";
 import type { JoyrideInput, JoyrideState } from "./model";
 import { playback, type Playback } from "./playback";
 import { replayTape, type ReplayTape } from "./replay";
-import { cameraRig } from "./rig";
+import { cameraRig, glanceRig } from "./rig";
 import type { Mode } from "./rules";
 import { createScene } from "./scene";
 import type { Settings } from "./settings";
@@ -103,6 +103,7 @@ export async function createRuntime(
     disposed = false;
   const report = frameReport();
   const rig = cameraRig();
+  const glance = glanceRig();
   const frames = between();
   const shots = director();
   let tape: ReplayTape | null = null;
@@ -142,7 +143,8 @@ export async function createRuntime(
     const choice = comfort();
     const calm = choice.reducedMotion;
     const ghost = settings.ghost && ghostLine ? ghostLine.pose(state.elapsed) : null;
-    const body = actors.update(state, lapse, choice, cockpit, hood, ghost);
+    const look = glance.update(dt, seated, calm);
+    const body = actors.update(state, lapse, choice, cockpit, hood, ghost, look !== 0);
     const sway = rig.update(state, lapse, calm);
     const dir = rear && !cut ? -1 : 1;
     const distance = (wide ? 10.8 : 7.6) + sway.back * dir;
@@ -167,21 +169,43 @@ export async function createRuntime(
         .add(body.position);
       camera.quaternion.copy(body.quaternion);
       camera.rotateY(Math.PI);
+      if (look) {
+        // Eyes pivot a few centimetres in front of the neck. Camera pose
+        // also locates the two ears, including during a partial turn.
+        if (cockpit) camera.translateZ(0.077);
+        camera.rotateY(-look * (cockpit ? 1.27 : 1.12));
+        if (cockpit) camera.translateZ(-0.077);
+      }
       camera.rotateX(cockpit ? -0.131 : -0.105);
       camera.rotateX(shake * 0.16 * Math.sin(state.elapsed * 63));
       // A blow tips the head. Only pitch would move the near plane over the bodywork.
       if (!calm) camera.rotateZ((sway.roll - state.driftAngle * 0.035) * dir);
     } else {
-      path(
-        c.s - dir * (distance + portrait * 2.5),
+      const yaw = look * 0.84;
+      const reach = distance + portrait * 2.5;
+      const s = c.s - dir * reach * Math.cos(yaw);
+      let x =
         c.x * 0.95 +
-          (rear ? 0 : rig.lag) +
-          sway.side +
-          (wide ? 1.75 * Math.cos(state.elapsed * 0.3) * (calm ? 0 : 1) : 0),
-        c.y + elevation + sway.up + shake * Math.sin(state.elapsed * 63),
-        camera.position,
+        (rear ? 0 : rig.lag) +
+        sway.side +
+        (wide ? 1.75 * Math.cos(state.elapsed * 0.3) * (calm ? 0 : 1) : 0);
+      const y = c.y + elevation + sway.up + shake * Math.sin(state.elapsed * 63);
+      if (look) {
+        const [left, right] = corridor(s, c.x);
+        x = Math.max(left, Math.min(right, x - reach * Math.sin(yaw)));
+      }
+      path(s, x, y, camera.position);
+      if (look) {
+        const roof = state.takedown ? over(state, camera.position) : y;
+        camera.position.y = Math.max(roof, groundHeight(s, x) + 1.1);
+      }
+      const ahead = wide ? 11 : 6;
+      path(
+        c.s + dir * ahead * Math.cos(yaw),
+        c.x * 0.85 + ahead * Math.sin(yaw),
+        0.52 + c.y * 0.66,
+        target,
       );
-      path(c.s + dir * (wide ? 11 : 6), c.x * 0.85, 0.52 + c.y * 0.66, target);
       camera.lookAt(target);
       if (!calm) camera.rotateZ(sway.roll);
     }
@@ -233,6 +257,7 @@ export async function createRuntime(
     pendingRam = 0;
     cancelAnimationFrame(raf);
     audio.pause();
+    glance.reset();
     rear = false;
   }
 
@@ -432,8 +457,9 @@ export async function createRuntime(
     cycle() {
       view = nextView(view);
     },
-    lookBack(on: boolean) {
+    lookBack(on: boolean, side = 0) {
       rear = on;
+      glance.aim(side);
     },
     /** With a build it is a Takedown run, without one the classic chase. */
     play(
