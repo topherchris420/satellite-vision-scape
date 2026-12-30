@@ -504,6 +504,7 @@
 }
 .joy-choice {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
 }
 .joy-choice label {
@@ -553,6 +554,40 @@
 .joy-content.joy-options {
   width: min(100%, 560px);
 }
+.joy-menu:has(.joy-options) {
+  background-color: #09071c;
+  background-image:
+    linear-gradient(90deg, #09071c 0%, #09071ced 41%, #09071c66 100%),
+    url("/assets/joyride/rush.webp");
+}
+.joy-listen {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 15px;
+  margin: 18px 0 24px;
+  padding: 10px;
+  background: #171934f2;
+  border-radius: 8px;
+  overflow: hidden;
+  font-size: 14px;
+}
+.joy-listen button {
+  flex: none;
+  color: var(--aqua);
+  border-color: #38edff77;
+}
+.joy-listen small {
+  margin-top: 2px;
+  min-height: 1.4em;
+}
+.joy-listen progress {
+  position: absolute;
+  inset: auto 0 0;
+  width: 100%;
+  height: 3px;
+  accent-color: var(--aqua);
+}
 .joy-medals {
   list-style: none;
   display: grid;
@@ -594,6 +629,23 @@
   }
 }
 @media (max-width: 480px) {
+  .joy-choice label {
+    flex: auto;
+  }
+  .joy-choice label > span {
+    font-size: 12px;
+    min-width: 0;
+    padding: 0 5px;
+    height: 100%;
+  }
+  .joy-listen {
+    gap: 10px;
+    font-size: 13px;
+  }
+  .joy-listen button {
+    min-width: 108px;
+    padding: 0 6px;
+  }
   .joy-switches {
     grid-template-columns: 1fr;
   }

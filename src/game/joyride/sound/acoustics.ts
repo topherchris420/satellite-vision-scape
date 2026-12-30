@@ -7,6 +7,9 @@ import { weights } from "./hrtf";
 import { sphereImage } from "./reflections";
 
 export const SOUND_SPEED = 343;
+export type SoundScene = Pick<JoyrideState, "water" | "takedown"> & {
+  car: Pick<JoyrideState["car"], "s">;
+};
 const clamp = (a: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, a));
 const direction = new Vector3(),
   point = new Vector3(),
@@ -154,7 +157,7 @@ export class Acoustics {
   }
 
   begin(
-    state: JoyrideState,
+    state: SoundScene,
     camera: Pick<PerspectiveCamera, "position" | "quaternion">,
     dt: number,
     view: string,

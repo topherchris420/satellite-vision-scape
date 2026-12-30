@@ -1,7 +1,7 @@
 import type { PerspectiveCamera } from "three";
-import type { JoyrideState, Vec } from "../model";
+import type { Vec } from "../model";
 import type { Settings } from "../settings";
-import { Acoustics, Motion, Ray, type Send } from "./acoustics";
+import { Acoustics, Motion, Ray, type Send, type SoundScene } from "./acoustics";
 import { CAPACITY, measuredNode, PATHS, STRIDE } from "./hrtf";
 
 /** One physical source. Oscillators at the same contact may share its inlet.
@@ -27,7 +27,7 @@ export class Voice {
   retired = false;
 
   constructor(
-    readonly ctx: AudioContext,
+    readonly ctx: BaseAudioContext,
     readonly slot: number,
     readonly serial: number,
     readonly send: Send,
@@ -69,7 +69,7 @@ export class Voice {
 /** Native HRTF while the measured bank loads, or on platforms without SIMD
  * and AudioWorklet. The listener stays at (0,0,0) facing -Z. All azimuth,
  * elevation and distance updates use exactly the same head-relative rays. */
-function nativePath(ctx: AudioContext, bus: AudioNode, headphones: boolean) {
+function nativePath(ctx: BaseAudioContext, bus: AudioNode, headphones: boolean) {
   const delay = ctx.createDelay(0.65);
   const air = ctx.createBiquadFilter();
   air.type = "lowpass";
@@ -141,7 +141,7 @@ export class Soundstage {
   private readonly abort = new AbortController();
 
   constructor(
-    readonly ctx: AudioContext,
+    readonly ctx: BaseAudioContext,
     bus: AudioNode,
   ) {
     this.native = ctx.createGain();
@@ -151,11 +151,11 @@ export class Soundstage {
     this.measured.connect(bus);
   }
 
-  private prepare() {
+  prepare() {
     if (this.requested || this.disposed || this.mode !== "measured") return;
     this.requested = true;
     // Startup is never gated on an asset download or permission for worklets.
-    void measuredNode(this.ctx, this.abort.signal)
+    return measuredNode(this.ctx, this.abort.signal)
       .then((node) => {
         if (!node) return;
         if (this.disposed) {
@@ -192,7 +192,7 @@ export class Soundstage {
     this.head = head;
     if (mode === this.mode) return;
     this.mode = mode;
-    this.prepare();
+    void this.prepare();
     this.route();
   }
   private connect(v: Voice) {
@@ -223,8 +223,8 @@ export class Soundstage {
     this.native.gain.setTargetAtTime(+!this.active, t + 0.04, glide);
   }
 
-  begin(state: JoyrideState, camera: Camera, dt: number, view: string) {
-    this.prepare();
+  begin(state: SoundScene, camera: Camera, dt: number, view: string) {
+    void this.prepare();
     this.dt = dt;
     this.field.begin(state, camera, dt, view);
     for (const v of this.slots) {

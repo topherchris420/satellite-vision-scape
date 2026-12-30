@@ -1,6 +1,62 @@
+import { Headphones, Square } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import type { Settings } from "@/game/joyride/settings";
+import { CHECK_SECONDS, listen, type Listening } from "@/game/joyride/sound/check";
 
 type Change = <K extends keyof Settings>(key: K, value: Settings[K]) => void;
+
+function SoundCheck({ sound, audioMode, headSize }: Settings) {
+  const active = useRef<ReturnType<typeof listen>>(null);
+  const [position, update] = useState<Listening | "unavailable" | null>(null);
+  const playing = position && position !== "unavailable" ? position : null;
+  const stop = () => {
+    active.current?.close();
+    active.current = null;
+    update(null);
+  };
+  useEffect(() => () => active.current?.close(), []);
+  useEffect(() => {
+    if (!sound) stop();
+    else active.current?.configure({ audioMode, headSize });
+  }, [sound, audioMode, headSize]);
+
+  function toggle() {
+    if (active.current) return stop();
+    active.current = listen({ audioMode, headSize }, (value) => {
+      if (!value || value === "unavailable") active.current = null;
+      update(value);
+    });
+    update(active.current ? { renderer: "", cue: "Starting…", elapsed: 0 } : "unavailable");
+  }
+
+  return (
+    <div className="joy-listen">
+      <button onClick={toggle} disabled={!sound}>
+        {playing ? <Square size={15} fill="currentColor" /> : <Headphones size={17} />}
+        {playing ? "Stop test" : "Test sound"}
+      </button>
+      <div role="status">
+        <b>
+          {playing
+            ? playing.cue
+            : !sound
+              ? "Sound off"
+              : position === "unavailable"
+                ? "Audio unavailable"
+                : "Drive-by · " + CHECK_SECONDS + " s"}
+        </b>
+        <small>
+          {playing
+            ? playing.renderer
+            : !sound
+              ? "Enable sound above to listen."
+              : "Start with low volume."}
+        </small>
+      </div>
+      {playing && <progress aria-label="Sound test" value={playing.elapsed} max={CHECK_SECONDS} />}
+    </div>
+  );
+}
 
 function Choice<K extends keyof Settings>({
   legend,
@@ -83,7 +139,7 @@ export function JoyrideOptions({
           ["speakers", "Speakers"],
         ]}
         change={change}
-        note="Headphones uses measured ear responses for each source. Turn off virtual surround on your device. Browser HRTF is the lighter fallback."
+        note="Headphones uses measured ear responses for each source. Turn off virtual surround on your device. Browser HRTF uses less CPU."
       />
       {settings.audioMode === "measured" && (
         <Choice
@@ -99,6 +155,7 @@ export function JoyrideOptions({
           note="Changes the timing between ears. Pick the setting that makes passing cars easiest to locate."
         />
       )}
+      <SoundCheck {...settings} />
       <Choice
         legend="Graphics"
         name="graphics"
