@@ -248,6 +248,7 @@ function police(art: RaceArt, lib: VehicleMaterialLibrary, lite: boolean) {
   }
   // Four chasers plus the pair stationed on the next landing strip.
   const bodies = Array.from({ length: 6 }, () => source.root.clone());
+  const audible: (THREE.Object3D | null)[] = [];
   const submit = lite ? undefined : patrolInstances(art, bodies);
   const pool = bodies.map((body, i) => {
     const hubs = source.wheels.map(({ spin }) => body.getObjectByName(spin.name)!);
@@ -278,17 +279,20 @@ function police(art: RaceArt, lib: VehicleMaterialLibrary, lite: boolean) {
     // Even when a blockade is visible, never hide a cruiser close enough to hit.
     for (let i = 0; i < state.police.length; i++) {
       const r = state.police[i];
+      audible[i] = null;
       // The unit making a move is always drawn, however far off it signals.
       const range = i === state.playUnit ? 120 : lite ? (i < 2 ? 56 : 30) : 105;
-      if (r.active && used < pool.length && Math.abs(r.s - state.car.s) < range)
+      if (r.active && used < pool.length && Math.abs(r.s - state.car.s) < range) {
+        audible[i] = pool[used].body;
         show(r, state.elapsed, flashing, r.tell, state.play === "box" && r.tell >= 1);
+      }
     }
     for (let i = used; i < pool.length; i++)
       pool[i].body.visible = pool[i].floor.floor.visible = false;
   }
   /** Everything drawn for them, but not the light and shade they lay on the road. */
   const shown = [...bodies, ...art.root.children.filter((o) => o instanceof THREE.InstancedMesh)];
-  return { update, submit, bodies, shown, shell };
+  return { update, submit, bodies, shown, shell, audible };
 }
 
 /** Each striped barricade is one rigid prop, not a set of individually simulated boards. */
@@ -373,6 +377,7 @@ export async function createActors(
     scene.add(art.root);
     return {
       dress: player.dress,
+      emitters: { patrol: chase.audible, aircraft: air.ship },
       update(
         state: JoyrideState,
         dt: number,

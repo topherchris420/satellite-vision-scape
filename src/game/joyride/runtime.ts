@@ -55,7 +55,6 @@ export async function createRuntime(
       : settings.graphics === "light";
   const camera = new PerspectiveCamera(55, 1, 0.08, 1450);
   const target = new Vector3();
-  const audio = new JoyrideAudio();
   // Start the two backends together. Asking for a device after the entire
   // WebGL scene is queued can stall adapter selection behind shader linking.
   const composite = gpu ? compositor(canvas, output!, lite) : null;
@@ -66,6 +65,7 @@ export async function createRuntime(
     renderer.dispose();
     throw e;
   });
+  const audio = new JoyrideAudio(actors.emitters);
   try {
     await world.warm(camera);
   } catch (e) {

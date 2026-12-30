@@ -7,7 +7,7 @@ import { conditions, strikeClock } from "./presentation";
 import { Soundstage } from "./sound/mixer";
 import {
   blast,
-  blades,
+  aircraftSound,
   burst,
   crush,
   horn,
@@ -19,6 +19,11 @@ import {
   tyre,
   wind,
 } from "./sound/voices";
+
+export interface Emitters {
+  patrol: (Object3D | null)[];
+  aircraft: Object3D;
+}
 
 const intake = powertrain(false),
   exhaust = powertrain(true);
@@ -51,11 +56,12 @@ export class Uproar {
   constructor(
     readonly stage: Soundstage,
     private readonly noise: AudioBuffer,
+    private readonly emitters: Emitters,
   ) {
     this.wheel = tyre(noise);
     this.pass = passing(noise);
     this.hiss = wind(noise);
-    this.rotors = blades(noise);
+    this.rotors = aircraftSound(noise);
     this.jet = jet(noise);
   }
 
@@ -161,9 +167,10 @@ export class Uproar {
     for (const [i, u] of r.police.entries()) {
       if (!u.active || Math.abs(u.s - r.car.s) > 140) continue;
       const heavy = r.takedown?.units[i]?.heavy;
+      const body = this.emitters.patrol[i];
       stage.loop(
         "siren" + i,
-        path(u.s, u.x, u.y + 1.98, at),
+        body ? contact(body, 0, 1.98, 0) : path(u.s, u.x, u.y + 1.98, at),
         { ...outside, radius: 25 },
         sirens[i],
         {
@@ -174,12 +181,18 @@ export class Uproar {
           pace,
         },
       );
-      stage.loop("patrol" + i, path(u.s + 1.34, u.x, u.y + 0.72, at), outside, this.pass, {
-        hz: (heavy ? 54 : 71) + u.speed * 1.82,
-        gain: 0.079 + 0.036 * u.tell,
-        cutoff: 540 + u.speed * 12,
-        pace,
-      });
+      stage.loop(
+        "patrol" + i,
+        body ? contact(body, 0, 0.72, 1.34) : path(u.s + 1.34, u.x, u.y + 0.72, at),
+        outside,
+        this.pass,
+        {
+          hz: (heavy ? 54 : 71) + u.speed * 1.82,
+          gain: 0.079 + 0.036 * u.tell,
+          cutoff: 540 + u.speed * 12,
+          pace,
+        },
+      );
     }
     for (const c of r.takedown?.civilians ?? []) {
       const ahead = c.s - r.car.s;
@@ -215,12 +228,7 @@ export class Uproar {
     const { stage, noise } = this;
     const h = r.heli;
     if (h && Math.abs(h.s - r.car.s) < 210) {
-      stage.loop("rotor", path(h.s, h.x, h.y + 1.6, at), { ...outside, radius: 35 }, this.rotors, {
-        hz: 11 + h.speed * 0.018,
-        gain: 0.19,
-        cutoff: 315 + 2 * h.speed,
-        pace,
-      });
+      this.rotors(stage, this.emitters.aircraft.matrixWorld, h.speed, pace, 0.2);
     }
     for (const m of r.missiles)
       stage.loop("rocket" + m.id, m.p, { ...outside, radius: 16 }, this.jet, { gain: 0.54, pace });

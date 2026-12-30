@@ -1,16 +1,15 @@
-import { Quaternion, Vector3 } from "three";
+import { Matrix4, Quaternion, Vector3 } from "three";
 import { GameAudio } from "../../audio/GameAudio";
 import { heading, path } from "../course";
 import type { Settings } from "../settings";
 import { Soundstage } from "./mixer";
-import { blades, burst, crush, passing, ping, powertrain, siren } from "./voices";
+import { aircraftSound, burst, crush, passing, ping, powertrain, siren } from "./voices";
 
 export const CHECK_SECONDS = 12;
 export type Listening = { renderer: string; cue: string; elapsed: number };
 type Preferences = Pick<Settings, "audioMode" | "headSize">;
 const car = { level: 1, radius: 10, bounce: true };
 const sirenSend = { ...car, radius: 17 };
-const aircraft = { ...car, radius: 20 };
 const engine = powertrain(true);
 const yelp = siren(1);
 const scene = { car: { s: 640 }, water: 0.42, takedown: null };
@@ -96,11 +95,14 @@ export function listen(
 /** Advance the test on the audio clock. Also used for offline output checks. */
 export function driveBy(stage: Soundstage, buffer: AudioBuffer) {
   const motor = passing(buffer);
-  const rotor = blades(buffer);
+  const rotor = aircraftSound(buffer);
   const camera = {
     position: path(scene.car.s, 0, 1.62),
     quaternion: new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), -heading(scene.car.s)),
   };
+  const aircraft = new Matrix4()
+    .makeRotationFromQuaternion(camera.quaternion)
+    .multiply(new Matrix4().makeRotationY(Math.atan2(28, -20)));
   const position = new Vector3();
   const at = (x: number, y: number, z: number) =>
     position
@@ -146,12 +148,8 @@ export function driveBy(stage: Soundstage, buffer: AudioBuffer) {
     }
     if (time >= 6.05 && time < 10.5) {
       const t = time - 8.1;
-      stage.loop("overhead", at(t * 28, 15.8, -t * 20), aircraft, rotor, {
-        hz: 12,
-        gain: 0.31,
-        cutoff: 463,
-        pace: 1,
-      });
+      aircraft.setPosition(at(t * 28, 13.75, -t * 20));
+      rotor(stage, aircraft, 34.4, 1, 0.24);
     }
     if (!hit && time >= 9.85) {
       hit = true;

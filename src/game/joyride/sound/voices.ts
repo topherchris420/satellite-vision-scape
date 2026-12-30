@@ -1,4 +1,6 @@
-import type { Voice } from "./mixer";
+import { Vector3, type Matrix4 } from "three";
+import { bladeRate, MAIN_ROTOR, TAIL_ROTOR } from "../rotors";
+import type { Soundstage, Voice } from "./mixer";
 
 /** All layers here terminate at one mono inlet. Gains ramp on the audio
  * clock. The stage owns node lifetime and adds travel time and both ears. */
@@ -168,31 +170,56 @@ export function horn(v: Voice) {
   };
 }
 
-export const blades = (buffer: AudioBuffer) => (v: Voice) => {
+/** Blade-passage impulses amplitude-modulate turbulent air. A broadband
+ * component preserves the pinna cues that localise an overhead source. */
+const blades = (buffer: AudioBuffer, tail: boolean) => (v: Voice) => {
+  const hz = bladeRate(tail ? TAIL_ROTOR : MAIN_ROTOR);
   const volume = level(v);
   const chop = v.ctx.createGain();
-  chop.gain.value = 0.57;
+  chop.gain.value = 0.56;
   chop.connect(volume);
-  const body = filter(v, "lowpass", 320, 3.3, chop);
+  const body = filter(v, "lowpass", tail ? 1250 : 380, 2.6, chop);
   const air = noise(v, buffer, body);
+  const band = filter(v, "bandpass", tail ? 4700 : 2900, 0.82, chop);
+  const wash = v.ctx.createGain();
+  wash.gain.value = tail ? 0.78 : 0.29;
+  wash.connect(band);
+  air.connect(wash);
   const slap = v.ctx.createGain();
-  slap.gain.value = 0.54;
+  slap.gain.value = 0.9;
   slap.connect(chop.gain);
-  const rotor = oscillator(v, "sawtooth", 11, slap);
-  const rumble = oscillator(v, "triangle", 55, body);
+  const rotor = oscillator(v, "sine", hz, slap);
+  // Short pressure peak with a longer recovery between blades.
+  const pulse = new Float32Array([0, 1, 0.84, 0.67, 0.49, 0.27, 0.13, 0.052]);
+  rotor.setPeriodicWave(v.ctx.createPeriodicWave(pulse, new Float32Array(pulse.length)));
+  const rumble = oscillator(v, "triangle", hz * (tail ? 2 : 3), body);
   const turbine = level(v);
-  const whine = oscillator(v, "sine", 840, turbine);
-  return ({ hz, gain, cutoff, pace }: Units) => {
+  const whine = oscillator(v, "sine", tail ? 1920 : 872, turbine);
+  return ({ gain, cutoff, pace }: Omit<Units, "hz">) => {
     const t = v.ctx.currentTime;
     follow(rotor.frequency, hz * pace, t);
     follow(air.playbackRate, pace, t);
     follow(body.frequency, cutoff, t);
-    follow(rumble.frequency, hz * 4 * pace, t);
-    follow(whine.frequency, (755 + hz * 12) * pace, t);
-    follow(turbine.gain, gain * 0.052, t);
+    follow(rumble.frequency, hz * (tail ? 2 : 3) * pace, t);
+    follow(whine.frequency, (tail ? 1920 : 872) * pace, t);
+    follow(turbine.gain, gain * (tail ? 0.084 : 0.04), t);
     follow(volume.gain, gain, t);
   };
 };
+
+const mainSend = { radius: 35, level: 1, bounce: true };
+const tailSend = { radius: 22, level: 1, bounce: true };
+export function aircraftSound(buffer: AudioBuffer) {
+  const main = blades(buffer, false),
+    tail = blades(buffer, true);
+  const hub = new Vector3();
+  return (stage: Soundstage, world: Matrix4, speed: number, pace: number, gain: number) => {
+    hub.set(...MAIN_ROTOR.hub).applyMatrix4(world);
+    stage.loop("rotor", hub, mainSend, main, { gain, cutoff: 320 + 2 * speed, pace });
+    hub.set(...TAIL_ROTOR.hub).applyMatrix4(world);
+    stage.loop("tail", hub, tailSend, tail, { gain: gain * 0.45, cutoff: 960 + 6 * speed, pace });
+  };
+}
 
 /** Moving exhaust and missile noise. */
 export const jet = (buffer: AudioBuffer) => (v: Voice) => {

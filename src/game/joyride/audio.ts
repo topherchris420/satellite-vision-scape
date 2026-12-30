@@ -2,7 +2,7 @@ import { GameAudio } from "../audio/GameAudio";
 import type { Object3D, PerspectiveCamera } from "three";
 import type { JoyrideState } from "./model";
 import type { Settings } from "./settings";
-import { Uproar } from "./uproar";
+import { Uproar, type Emitters } from "./uproar";
 import { Soundstage } from "./sound/mixer";
 
 type Clip = "dispatch" | "jump" | "motor" | "boost" | "rally";
@@ -26,6 +26,8 @@ export class JoyrideAudio {
   private nextLock = 0;
   private chirps = 0;
   private wins = 0;
+
+  constructor(private readonly emitters: Emitters) {}
 
   configure(settings: Settings) {
     this.settings = settings;
@@ -55,7 +57,11 @@ export class JoyrideAudio {
       const ctx = this.audio.context;
       if (!ctx) return;
       this.audio.musicBus!.gain.value = this.music ? 0.78 : 0;
-      this.mix = new Uproar(new Soundstage(ctx, this.audio.sfxBus!), this.audio.noiseBuffer!);
+      this.mix = new Uproar(
+        new Soundstage(ctx, this.audio.sfxBus!),
+        this.audio.noiseBuffer!,
+        this.emitters,
+      );
       if (this.settings) this.configure(this.settings);
       for (const clip of ["dispatch", "motor", "rally", "boost", "jump"] as const)
         void this.load(ctx, clip);
