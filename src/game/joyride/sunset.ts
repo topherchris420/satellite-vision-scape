@@ -4,6 +4,7 @@ import { HALF_WIDTH, LENGTH, STREET, heading, path, rightEdge } from "./course";
 import { SKIRT } from "./craters";
 import { GROUND_GLSL, groundLight, shadowDefines, type GroundLight } from "./light";
 import { onSite, PLACEMENT } from "./facility";
+import { shoulderGeometry } from "./shoulderGeometry";
 import { DECODE_SKY } from "./skylight";
 
 // One direction for the visible sun, vehicle highlights and cast shadows.
@@ -627,8 +628,10 @@ export function shoulders(
       night: new T.Uniform(0),
     },
     vertexShader: `varying vec2 groundUV; varying vec3 ground; varying float depth;
+     attribute vec4 wear; varying vec4 strip;
      void main(){
-       vec4 world=modelMatrix*vec4(position,1.);
+       strip=wear;
+       vec4 world=wear.w>0. ? vec4(position,1.) : modelMatrix*vec4(position,1.);
        groundUV=world.xz; ground=world.xyz;
        vec4 eye=viewMatrix*world;
        depth=-eye.z;
@@ -637,6 +640,7 @@ export function shoulders(
     fragmentShader: `uniform sampler2D noiseMap,detailMap; uniform vec3 haze,sun; uniform float night;
      ${GROUND_HAZE}
      varying vec2 groundUV; varying vec3 ground; varying float depth;
+     varying vec4 strip;
      ${GROUND_GLSL}
      void main(){
        vec2 p=groundUV;
@@ -654,6 +658,29 @@ export function shoulders(
        color*=.25+1.26*sand.b+.6*(sand.g-.5);
        // Two sizes of ripple, raked by the sun.
        vec2 slope=(sand.rg-.5)*.9+(texture2D(detailMap,p/31.).rg-.5)*.8;
+       if(strip.w>.5){
+         // The gravel, cut banks and tyre ruts pick up the surrounding
+         // sand. Fade a clipped track away before the fictional barrier.
+         float tip=smoothstep(0.,5.5,min(strip.y,strip.z));
+         float grit=clamp(soil-1.+.18*(sand.b-.5),-.72,.72);
+         float d=abs(strip.x+.09*grit);
+         float bed=tip*(1.-smoothstep(.79,1.19,d+.12*slope.x));
+         if(strip.w<1.5){
+           float wash=1.-smoothstep(.52,.82,d+.36*grit+.11*slope.y);
+           color*=mix(vec3(1.),mix(vec3(.67,.63,.59),vec3(1.38,1.73,2.1),wash),bed);
+           slope*=1.+bed*(.55-.85*wash);
+         }else if(strip.w<2.5){
+           float rut=1.-smoothstep(.053,.165,abs(d-.49+.04*slope.y));
+           color*=mix(vec3(1.),vec3(1.18,1.34,1.4)*(1.-.44*rut),bed);
+           slope*=1.-bed*(.22+.55*rut);
+         }else{
+           float seal=tip*(1.-smoothstep(.88,1.09,d+.09*grit));
+           float lane=smoothstep(.045,.20,abs(d-.32));
+           vec3 tar=vec3(.086,.076,.076)*(.42+.91*sand.b+.25*grit+.13*lane);
+           color=mix(color,tar,seal*(1.-.17*smoothstep(.72,1.,d)));
+           slope*=1.-.86*seal;
+         }
+       }
        vec3 normal=normalize(vec3(slope.x,1.,slope.y));
        float lit=sunlight(ground);
        color*=1.+(1.-night)*lit*clamp((dot(normal,sun)-sun.y)*2.2,-.7,2.2);
@@ -665,9 +692,9 @@ export function shoulders(
        #include <colorspace_fragment>
      }`,
   });
-  // Subdivide so the depth of the near road is not interpolated over a
-  // kilometre-wide triangle by software WebGL.
-  const dirt = new T.Mesh(new T.PlaneGeometry(2600, 2600, 32, 32), material);
+  const dirt = new T.Mesh(shoulderGeometry(), material);
+  // Only the base plane follows the camera. Its bounds always contain the eye.
+  dirt.frustumCulled = false;
   dirt.rotation.x = -Math.PI / 2;
   dirt.position.set(0, -0.04, 0);
   return dirt;

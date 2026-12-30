@@ -227,20 +227,6 @@ export function facility(kit: SceneryBatch, lite: boolean) {
     if (tray) box(x, 1.14, z - 1.05, 1.57, 0.04, 2, "#484347");
   }
 
-  function ribbon(line: Spot[], width: number, colour: string, y: number) {
-    stand(0, 0);
-    for (let i = 0; i + 1 < line.length; i++) {
-      const [a, b] = [line[i], line[i + 1]],
-        long = hypot(b[0] - a[0], b[1] - a[1]) || 1;
-      const nx = ((b[1] - a[1]) / long) * (width / 2),
-        nz = (-(b[0] - a[0]) / long) * (width / 2);
-      // `stand` leaves local forward at -Z.
-      const at = (p: Spot, s: number): Point => [p[0] + nx * s, y, -(p[1] + nz * s)];
-      triangle(at(a, 1), at(a, -1), at(b, -1), colour);
-      triangle(at(a, 1), at(b, -1), at(b, 1), colour);
-    }
-  }
-
   function fence(line: Spot[]) {
     for (let i = 0; i + 1 < line.length; i++) {
       const [a, b] = [line[i], line[i + 1]];
@@ -273,16 +259,6 @@ export function facility(kit: SceneryBatch, lite: boolean) {
     }
   }
 
-  const lay = (line: Spot[], width: number, colour: string, y: number) => {
-    for (const run of openRuns(line, width / 2 + 2)) ribbon(run, width, colour, y);
-  };
-  // A wash of ochre sand inside the darker, stonier creek banks.
-  for (const run of openRuns(FACILITY.creek, 9)) {
-    ribbon(run, 13, "#83492e", 0.012);
-    ribbon(run, 8.5, "#b97e4b", 0.025);
-  }
-  for (const [i, road] of FACILITY.roads.entries()) lay(road, i ? 5.6 : 7, "#3d3a3a", 0.07);
-  for (const track of FACILITY.tracks) lay(track, 3.6, "#9a5836", 0.05);
   for (const { at, radius, roof } of FACILITY.domes) {
     const under = roof ? FACILITY.buildings.find((b) => within(at, b)) : undefined;
     dome(at, radius, under?.height ?? 0);
