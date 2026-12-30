@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { Vector3 } from "three";
-import { CONTAINERS, HALF_WIDTH, rightEdge } from "../src/game/joyride/course";
+import { CONTAINERS, HALF_WIDTH, locate, rightEdge } from "../src/game/joyride/course";
 import { STOCK } from "../src/game/joyride/garage";
 import type { JoyrideState, Rider, WreckKind } from "../src/game/joyride/model";
 import { newRun, STEP } from "../src/game/joyride/simulation";
@@ -31,6 +31,49 @@ const settle = (state: JoyrideState, seconds: number) => {
 };
 
 describe("wrecks", () => {
+  test("sound, sparks and the dent agree on the corner that struck the rail", () => {
+    const state = newRun("arcade", false, STOCK);
+    state.car.s = 540;
+    const w = launch(state, "cruiser", at(540, 4), {
+      ...FLIP,
+      along: 36,
+      across: 15,
+      up: 9,
+      yaw: 1,
+    });
+    let rail = false;
+    let ground = false;
+    for (let i = 0; i < 600; i++) {
+      state.elapsed += STEP;
+      const before = w.body.p.clone();
+      const back = w.body.turn.clone().invert();
+      roll(state, STEP);
+      const b = state.takedown!.bangs.at(-1);
+      if (!b || b.t !== state.elapsed) continue;
+      expect(b.owner).toBe(w.id);
+      if (b.surface === "rail") {
+        const p = new Vector3().copy(b.p);
+        expect(Math.abs(locate(p, w.body.s).x)).toBeCloseTo(HALF_WIDTH, 0);
+        if (!rail) {
+          const local = p.sub(before).applyQuaternion(back);
+          expect(new Vector3().copy(w.dents[0]).distanceTo(local)).toBeLessThan(1e-6);
+          expect(w.dents[0].force).toBeCloseTo(b.force);
+        }
+        rail = true;
+      } else if (b.surface === "road") {
+        expect(Math.abs(b.p.y)).toBeLessThan(0.15);
+        ground = true;
+      }
+    }
+    expect(rail && ground).toBe(true);
+    expect(w.dents).toHaveLength(2);
+    for (const d of w.dents) {
+      expect(d.force).toBeLessThanOrEqual(1);
+      for (const k of ["x", "y", "z"] as const)
+        expect(Math.abs(d[k])).toBeLessThanOrEqual(w.body.half[k]);
+    }
+  });
+
   test("every kind of car flies, rolls over, and comes to rest on the road", () => {
     for (const kind of ["mustang", "cruiser", "sedan", "van", "truck"] as const) {
       const { state, w, time } = throwOne(kind, 540, 0);

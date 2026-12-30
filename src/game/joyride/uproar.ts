@@ -303,7 +303,7 @@ export class Uproar {
       const b = game.bangs[this.bangs];
       if (b.force < 0.11 || at.copy(b.p).distanceToSquared(camera.position) > 86 ** 2) continue;
       stage.once(b.p, { ...outside, level: 0.22 + 0.47 * b.force }, 0.93, (v) =>
-        crush(v, noise, b.force, "steel", pace),
+        crush(v, noise, b.force, b.surface === "road" ? "road" : "steel", pace),
       );
       if (b.pair && b.force > 0.7) {
         // A piece of glass lands away from the primary sheet-metal sound.

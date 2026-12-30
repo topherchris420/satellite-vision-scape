@@ -20,6 +20,8 @@ attribute vec3 hub;
 attribute vec4 iState;
 // How burned, which wheels are gone, half its length, its height.
 attribute vec4 iFate;
+// Two pressure centres in the mesh's own space, and their severity.
+attribute vec4 iDentA, iDentB;
 varying vec3 vSurface, vRestAt;
 varying vec4 vState;
 varying float vBurn;
@@ -29,9 +31,26 @@ float fnoise(vec3 x){
   return mix(mix(mix(fhash(i),fhash(i+vec3(1,0,0)),f.x),mix(fhash(i+vec3(0,1,0)),fhash(i+vec3(1,1,0)),f.x),f.y),
     mix(mix(fhash(i+vec3(0,0,1)),fhash(i+vec3(1,0,1)),f.x),mix(fhash(i+vec3(0,1,1)),fhash(i+vec3(1,1,1)),f.x),f.y),f.z);
 }
+// The face nearest the impact gives the direction. At an edge the two
+// panels bend together. A raised lip surrounds the depressed metal.
+vec3 pressPanel(vec3 p,vec4 hit){
+  if(hit.w<=0.) return vec3(0.);
+  vec3 n=(hit.xyz-vec3(0.,iFate.w*.5,0.))/vec3(1.,iFate.w*.476,iFate.z);
+  n*=n*n;
+  n*=inversesqrt(max(.001,dot(n,n)));
+  vec3 d=p-hit.xyz;
+  float r=dot(d,d)/(.5+hit.w*1.1);
+  float amount=hit.w*(1.-smoothstep(.0,1.,r));
+  vState.x=max(vState.x,amount);
+  float crease=smoothstep(.16,.55,r)*(1.-smoothstep(.55,1.1,r));
+  return n*(.07*crease*hit.w-.41*amount*amount);
+}
 vec3 crumpled(vec3 p){
   float c=iState.x, seed=iState.y*61.;
-  vec3 q=p;
+  vec3 q=p+pressPanel(p,iDentA);
+  q+=pressPanel(p,iDentB);
+  // Preserve the silhouette away from the strike.
+  c*=1.-.50*max(iDentA.w,iDentB.w);
   // Each end folds up by its own amount, the roof comes down askew and the flanks cave in.
   float end=smoothstep(.3,1.,abs(p.z)/iFate.z);
   q.z-=sign(p.z)*end*end*c*(.2+.8*fnoise(vec3(sign(p.z)*3.+seed,seed,0.)))*iFate.z*.24;
@@ -147,8 +166,21 @@ export function fleetMaterial(lite: boolean): T.Material {
         #endif`,
       );
   };
-  m.customProgramCacheKey = () => "joyride-fleet" + (lite ? "-lite" : "");
+  m.customProgramCacheKey = () => "joyride-fleet-pressure" + (lite ? "-lite" : "");
   return m;
+}
+
+/** The low evening sun throws long shadows. A torn-off wheel or a folded
+ * roof has to disappear from the shadow map as well as the main view. */
+function fleetDepth() {
+  const depth = new T.MeshDepthMaterial({ depthPacking: T.RGBADepthPacking });
+  depth.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace("#include <common>", `#include <common>\n${CRUMPLE_GLSL}`)
+      .replace("#include <begin_vertex>", PLACE_GLSL);
+  };
+  depth.customProgramCacheKey = () => "joyride-fleet-depth";
+  return depth;
 }
 
 /** How a wreck looks beyond where it lies. Kept here because nothing in the race depends on it. */
@@ -182,11 +214,17 @@ export function fleetArt(
   const root = new T.Group();
   root.name = "Traffic";
   art.root.add(root);
+  const depth = lite ? undefined : art.keep(fleetDepth());
   const batches = new Map(
     (["sedan", "van", "truck", "cruiser"] as Kind[]).map((kind) => {
       const g = art.keep(kind === "cruiser" ? cruiser : FLEET[kind](lite));
       const state = new T.InstancedBufferAttribute(new Float32Array(capacity * 4), 4);
       const fate = new T.InstancedBufferAttribute(new Float32Array(capacity * 4), 4);
+      const dents = ["iDentA", "iDentB"].map((name) => {
+        const a = new T.InstancedBufferAttribute(new Float32Array(capacity * 4), 4);
+        g.setAttribute(name, a.setUsage(T.DynamicDrawUsage));
+        return a;
+      });
       state.setUsage(T.DynamicDrawUsage);
       fate.setUsage(T.DynamicDrawUsage);
       g.setAttribute("iState", state).setAttribute("iFate", fate);
@@ -195,10 +233,11 @@ export function fleetArt(
       mesh.frustumCulled = false;
       mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
       mesh.castShadow = mesh.receiveShadow = !lite;
+      if (depth) mesh.customDepthMaterial = depth;
       mesh.setColorAt(0, white);
       mesh.count = 0;
       root.add(mesh);
-      return [kind, { mesh, state, fate }];
+      return [kind, { mesh, state, fate, dents }];
     }),
   );
   const looks = new Map<number, Look>();
@@ -212,7 +251,7 @@ export function fleetArt(
   const spot = new T.Vector3(),
     out = new T.Vector3();
 
-  function add(kind: Kind, tint: number, state: number[], look: Look) {
+  function add(kind: Kind, tint: number, state: number[], look: Look, w?: Wreck) {
     const batch = batches.get(kind)!;
     const { mesh } = batch;
     if (mesh.count === capacity) return;
@@ -222,6 +261,11 @@ export function fleetArt(
     batch.state.set(state, i * 4);
     const { half } = CARS[kind];
     batch.fate.set([look.burn, look.lost, half.z, half.y * 2.1], i * 4);
+    for (let j = 0; j < batch.dents.length; j++) {
+      const d = w?.dents[j];
+      if (d) batch.dents[j].setXYZW(i, d.x, d.y + CARS[kind].lift, d.z, d.force);
+      else batch.dents[j].setXYZW(i, 0, 0, 0, 0);
+    }
   }
 
   function lamps(kind: CivilianKind, stopping: boolean) {
@@ -246,12 +290,7 @@ export function fleetArt(
   return {
     root,
     looks,
-    /** Metal that has been hit folds further. */
-    dent(w: Wreck, by: number) {
-      const look = looks.get(w.id);
-      if (look) look.crush = Math.min(1, look.crush + by);
-    },
-    update(state: JoyrideState, dt: number) {
+    update(state: JoyrideState, _dt: number) {
       for (const { mesh } of batches.values()) mesh.count = 0;
       const game = state.takedown;
       // The list of wrecks is made anew as they are left behind. The road they are on is not.
@@ -272,19 +311,26 @@ export function fleetArt(
         for (const w of game.wrecks) {
           let look = looks.get(w.id);
           if (!look) looks.set(w.id, (look = { crush: FIRST_CRUSH[w.kind], burn: 0, lost: 0 }));
-          if (w.burning) look.burn = Math.min(1, look.burn + dt * 0.13);
+          // Compute the permanent damage from the run even on the very first
+          // frame after a seek, independently of the presentation frame rate.
+          look.crush = Math.min(
+            1,
+            FIRST_CRUSH[w.kind] + w.dents.reduce((sum, d) => sum + d.force * 0.29, 0),
+          );
+          look.burn = w.burning ? Math.min(1, Math.max(0, state.elapsed - w.born) * 0.13) : 0;
           // Yours is the real car, thrown about by the same box.
           if (w.kind === "mustang" || rank(w.body) > range) continue;
           pose(w, p, q);
           const alive = !w.burning && state.elapsed - w.born < 1.4;
           const flicker = alive && Math.sin(w.id * 3 + state.elapsed * 41) > -0.2 ? 0 : -1;
-          add(w.kind, w.tint, [look.crush, (w.id * 0.618) % 1, flicker, w.id], look);
+          add(w.kind, w.tint, [look.crush, (w.id * 0.618) % 1, flicker, w.id], look, w);
         }
       }
-      for (const { mesh, state: a, fate } of batches.values()) {
+      for (const { mesh, state: a, fate, dents } of batches.values()) {
         mesh.visible = mesh.count > 0;
         if (!mesh.count) continue;
         a.needsUpdate = fate.needsUpdate = mesh.instanceMatrix.needsUpdate = true;
+        for (const d of dents) d.needsUpdate = true;
         mesh.instanceColor!.needsUpdate = true;
       }
     },

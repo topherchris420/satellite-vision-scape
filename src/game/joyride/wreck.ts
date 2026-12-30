@@ -2,7 +2,7 @@ import { Euler, Matrix4, Quaternion, Vector3 } from "three";
 import { CONTAINERS, heading, HALF_WIDTH, locate, path, YARD } from "./course";
 import { collide } from "./collision";
 import { tumble, type Lump, type Stuff } from "./debris";
-import type { JoyrideState, Rider, Takedown, Wreck, WreckKind } from "./model";
+import type { JoyrideState, Rider, Takedown, Vec, Wreck, WreckKind } from "./model";
 
 /**
  * Cars off their wheels. Each is one rigid box, thrown into the world with the
@@ -41,6 +41,38 @@ const turn = new Matrix4(),
   az = new Vector3(),
   before = new Vector3(),
   euler = new Euler();
+const contact = { at: new Vector3(), local: new Vector3(), push: 0, rail: false };
+const point = new Vector3(),
+  inverse = new Quaternion();
+
+/** Keep pressure on a bent panel local to it. A pile-up can repeatedly hit
+ * the same end, or fold the other end as the car spins. No cosmetic change
+ * goes back into the inertia tensor, collision shape or score. */
+function crease(w: Wreck, local: Vec, force: number) {
+  if (force < 0.18) return;
+  const { dents } = w;
+  const { half } = w.body;
+  const p = point.copy(local);
+  if (Math.max(Math.abs(p.x / half.x), Math.abs(p.y / half.y), Math.abs(p.z / half.z)) > 1.5)
+    return;
+  p.clamp(ax.copy(half).negate(), half);
+  const near = dents.find((dent) => p.distanceToSquared(dent) < 0.85 ** 2);
+  if (near) {
+    near.force = Math.min(1, Math.hypot(near.force, force));
+    return;
+  }
+  const next = { x: p.x, y: p.y, z: p.z, force };
+  if (dents.length < 2) dents.push(next);
+  else {
+    const light = dents[0].force < dents[1].force ? 0 : 1;
+    if (force > dents[light].force) dents[light] = next;
+  }
+}
+
+function hitPanel(w: Wreck, at: Vec, force: number) {
+  point.copy(at).sub(w.body.p).applyQuaternion(inverse.copy(w.body.turn).invert());
+  crease(w, point, force);
+}
 
 /** Forward, right and up at a place on the road, as a world vector. */
 export function roadVector(s: number, along: number, across: number, up: number, out: Vector3) {
@@ -120,8 +152,12 @@ export function launch(
     across: t.across,
     credit,
     lastBang: state.elapsed,
+    dents: [],
     burning: false,
   };
+  const blow = game.bangs.at(-1);
+  if (blow && blow.t === state.elapsed && !blow.pair && blow.owner === undefined)
+    hitPanel(w, blow.p, blow.force);
   measure(w);
   game.wrecks.push(w);
   return w;
@@ -182,7 +218,7 @@ export function roll(state: JoyrideState, dt: number): number {
       continue;
     }
     before.copy(body.v);
-    tumble(body, state, dt, STEEL);
+    tumble(body, state, dt, STEEL, contact);
     body.spin.clampLength(0, SPIN);
     measure(w);
     if (body.s > YARD.start && body.s < YARD.end) solids(w);
@@ -190,12 +226,17 @@ export function roll(state: JoyrideState, dt: number): number {
     const jolt = before.distanceTo(body.v);
     if (jolt > 2 && state.elapsed - w.lastBang > 0.09) {
       w.lastBang = state.elapsed;
-      const { p, v } = body;
+      const { v } = body;
+      const p = contact.push > 0 ? contact.at : body.p;
+      const force = Math.min(1, jolt / 13);
+      if (contact.push > 0) crease(w, contact.local, force);
       game.bangs.push({
         t: state.elapsed,
-        p: { x: p.x, y: Math.max(0.1, p.y - w.reach.y), z: p.z },
+        p: { x: p.x, y: p.y, z: p.z },
         v: { x: v.x, y: v.y, z: v.z },
-        force: Math.min(1, jolt / 13),
+        force,
+        owner: w.id,
+        surface: contact.push > 0 ? (contact.rail ? "rail" : "road") : undefined,
       });
       if (w === mine) knock = Math.max(knock, jolt);
     }
@@ -265,13 +306,16 @@ export function recordImpact(state: JoyrideState, a: Wreck, b: Wreck, hit: Hit) 
     if (pair?.[0] === a.id && pair[1] === b.id) return;
   }
   const { at, velocity, energy } = hit;
+  const force = Math.min(1, Math.sqrt(energy / 145000));
+  hitPanel(a, at, force);
+  hitPanel(b, at, force);
   game.collisions++;
   game.biggestHit = Math.max(game.biggestHit, energy);
   game.bangs.push({
     t: elapsed,
     p: { x: at.x, y: at.y, z: at.z },
     v: { x: velocity.x, y: velocity.y, z: velocity.z },
-    force: Math.min(1, Math.sqrt(energy / 145000)),
+    force,
     pair: [a.id, b.id],
     joules: energy,
   });

@@ -99,7 +99,24 @@ function ground(state: Pick<JoyrideState, "craters">, s: number, x: number, soli
   return solid ? Math.max(height, groundHeight(s, x)) : height;
 }
 
-export function tumble(l: Lump, state: Pick<JoyrideState, "craters">, dt: number, stuff = STONE) {
+/** Centre of pressure on a struck surface, before the body advances. Normal
+ * impulses are per unit mass here. The most heavily struck surface wins when a
+ * car touches a rail and the ground on the same step. */
+export interface GroundContact {
+  at: Vector3;
+  local: Vector3;
+  push: number;
+  rail: boolean;
+}
+
+export function tumble(
+  l: Lump,
+  state: Pick<JoyrideState, "craters">,
+  dt: number,
+  stuff = STONE,
+  contact?: GroundContact,
+) {
+  if (contact) contact.push = 0;
   if (l.rest) return;
   l.v.y -= G * dt;
   l.v.multiplyScalar(Math.max(0, 1 - stuff.air * dt));
@@ -176,6 +193,23 @@ export function tumble(l: Lump, state: Pick<JoyrideState, "craters">, dt: number
         was = c.push;
         c.push = Math.max(0, was + (c.bounce - along(l, c.r, c.n)) * massAt(l, c.r, c.n));
         apply(l, c.r, c.n, c.push - was);
+      }
+    }
+    if (contact && contacts.length) {
+      let rail = 0,
+        floor = 0;
+      for (const c of contacts) {
+        if (c.n.y === 0) rail += c.push;
+        else floor += c.push;
+      }
+      contact.rail = rail > floor;
+      contact.push = Math.max(rail, floor);
+      if (contact.push > 0) {
+        const r = contact.at.set(0, 0, 0);
+        for (const c of contacts)
+          if ((c.n.y === 0) === contact.rail) r.addScaledVector(c.r, c.push / contact.push);
+        contact.local.set(r.dot(ex), r.dot(ey), r.dot(ez));
+        contact.at.add(l.p);
       }
     }
   }

@@ -14,6 +14,7 @@ import { newRun, step } from "../src/game/joyride/simulation";
 import { SIZE } from "../src/game/joyride/traffic";
 import { RaceArt } from "../src/game/joyride/vehicleLights";
 import { wheel } from "../src/game/joyride/wheels";
+import { CARS, launch } from "../src/game/joyride/wreck";
 import { wreckArt } from "../src/game/joyride/wreckArt";
 import { buildMustangGeometry, finish } from "../src/game/vehicles/mustang/geometry";
 import { finishesFor, paintMaterial } from "../src/game/vehicles/mustang/materials";
@@ -136,6 +137,45 @@ describe("paint", () => {
 });
 
 describe("traffic and wreckage", () => {
+  test("a folded panel follows the chassis on seek, and a reused instance is straight", () => {
+    const art = new RaceArt();
+    const fleet = fleetArt(
+      art,
+      art.keep(fleetMaterial(false)),
+      FLEET.van(true),
+      art.keep(createFlares(40)),
+      false,
+    );
+    const r = newRun("arcade", false, STOCK);
+    const turn = { along: 0, across: 0, up: 0, roll: 0, pitch: 0, yaw: 0 };
+    const w = launch(r, "cruiser", r.car, turn);
+    w.dents.push({ x: 0.9, y: 0.32, z: -1.9, force: 0.85 });
+    w.burning = true;
+    r.elapsed = 2;
+    fleet.update(r, 0);
+    const mesh = fleet.root.getObjectByName("cruiser") as T.InstancedMesh;
+    const dent = mesh.geometry.getAttribute("iDentA");
+    expect(dent.getX(0)).toBeCloseTo(0.9);
+    expect(dent.getY(0)).toBeCloseTo(CARS.cruiser.lift + 0.32);
+    expect(dent.getZ(0)).toBeCloseTo(-1.9);
+    expect(dent.getW(0)).toBeCloseTo(0.85);
+    expect(mesh.geometry.getAttribute("iDentB").getW(0)).toBe(0);
+    expect(fleet.looks.get(w.id)!.burn).toBeCloseTo(0.26);
+    const shadow = { vertexShader: T.ShaderLib.depth.vertexShader };
+    mesh.customDepthMaterial!.onBeforeCompile(shadow as never, null as never);
+    expect(shadow.vertexShader).toContain("pressPanel(p,iDentA)");
+    r.elapsed = 0.45;
+    w.body.turn.setFromAxisAngle(new T.Vector3(1, 0, 0), 2.3);
+    fleet.update(r, 0);
+    expect(fleet.looks.get(w.id)!.burn).toBeCloseTo(0.45 * 0.13);
+    expect(dent.getW(0)).toBeCloseTo(0.85);
+    r.takedown!.wrecks.length = 0;
+    launch(r, "cruiser", r.car, turn);
+    fleet.update(r, 0);
+    expect(dent.getW(0)).toBe(0);
+    art.dispose();
+  });
+
   test("each kind of car is the size the race takes it for", () => {
     for (const kind of ["sedan", "van", "truck"] as const) {
       const { min, max } = bounds([FLEET[kind](true)]);

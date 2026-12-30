@@ -158,6 +158,10 @@ export interface Civilian extends Rider {
 }
 
 export type WreckKind = "cruiser" | "mustang" | CivilianKind;
+/** Contact in metres relative to the rigid body's centre, before it rolls away. */
+export interface Dent extends Vec {
+  force: number;
+}
 /** A car that has stopped being one: a rigid box in world space until it lies still. */
 export interface Wreck {
   id: number;
@@ -173,6 +177,8 @@ export interface Wreck {
   /** Until then, whatever it hits is your doing. */
   credit: number;
   lastBang: number;
+  /** Up to two distinct areas of permanent deformation. */
+  dents: Dent[];
   burning: boolean;
 }
 
@@ -185,6 +191,9 @@ export interface Bang {
   /** Contact pair and kinetic energy dissipated in joules for a secondary hit. */
   pair?: [number, number];
   joules?: number;
+  /** For a collision with the environment. */
+  owner?: number;
+  surface?: "road" | "rail";
 }
 
 /** What Takedown knows about a cruiser beyond how it drives. Same order as `police`. */

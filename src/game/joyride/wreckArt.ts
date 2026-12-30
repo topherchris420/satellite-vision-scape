@@ -362,22 +362,21 @@ export function wreckArt(
         const b = game.bangs[heard];
         if (now - b.t > 0.4) continue;
         strike(b, calm);
-        if (b.force < 0.25) continue;
+        if (b.force <= 0.4) continue;
         if (b.pair) {
           // A resolved contact names both cars, even after a skipped frame.
           for (const w of game.wrecks) {
             if (!b.pair.includes(w.id)) continue;
-            fleet.dent(w, 0.36 * b.force);
-            if (b.force > 0.4) burst(w, 0.55 * b.force, calm);
+            burst(w, 0.55 * b.force, calm);
           }
           continue;
         }
-        const hit = game.wrecks.find(
-          (w) => at.copy(w.body.p).sub(v.set(b.p.x, b.p.y, b.p.z)).length() < CARS[w.kind].half.z + 1.2,
-        ); // prettier-ignore
-        if (!hit) continue;
-        fleet.dent(hit, 0.22 * b.force);
-        if (b.force > 0.4) burst(hit, 0.35 * b.force, calm);
+        const hit = game.wrecks.find((w) =>
+          b.owner !== undefined
+            ? w.id === b.owner
+            : w.body.p.distanceTo(b.p) < CARS[w.kind].half.z + 1.2,
+        );
+        if (hit) burst(hit, 0.35 * b.force, calm);
       }
       mine(state, now, calm);
       trouble(state, now, calm);
