@@ -233,7 +233,9 @@ The gold coupé pulls up beside you. Hold **Z** or **X** to check the window, li
 
 **Drive** with WASD or the arrows. Hold **Shift** for nitrous. Turn with **Space** to start a slide and countersteer to catch it. Drifting refills the tank. A standard controller uses the triggers, **A** or **RB** for nitrous and **B** for drift. Touch starts with auto gas.
 
-**Fight** in the first three events. Flick the right stick, tap a Ram button or press **Q** / **E**. Aim for a rear corner to spin a car out. Even after a crash, you can steer the wreck and spend nitrous on one last shove. A revenge hit pays double. Spend the money on upgrades, tune the handling or change the look in the garage. Switch **Rain** to **Dry** for more grip and a clear view of the domes. Records account for weather and the optional police helicopter.
+**Fight** in the first three events. Flick the right stick, tap a Ram button or press **Q** / **E**. Aim for a rear corner to spin a car out. Steer your wreck or spend nitrous on one last shove into a cruiser for double pay. If you hold nitrous for slow motion during the crash, release it and press again to boost after recovery.
+
+Spend your earnings on upgrades, tune the handling or change the look in the garage. Switch **Rain** to **Dry** for more grip and a clear view of the domes. Records account for weather and the optional police helicopter.
 
 **Watch** with **C** for chase, hood, cockpit and wide, or **V** to look back. Drag the view or hold the right-stick button and tilt to look sideways. Press **Esc** to pause or **R** to restart. After a close takedown or a crash, open **Crash replay** from pause or results. Drag to orbit, scrub to freeze, step with the arrow keys and save a clean photo.
 

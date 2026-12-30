@@ -55,6 +55,7 @@ export function newTakedown(build: Build, dry = false): Takedown {
     bestChain: 0,
     cash: 0,
     crash: null,
+    releaseNitro: false,
     crashes: 0,
     lastRecovery: -9,
     shield: 0,

@@ -44,7 +44,7 @@ export function crashOut(
     { credit: Infinity },
   );
   w.burning = kind === "missile";
-  game.crash = { since: state.elapsed, wreck: w, kicked: false };
+  game.crash = { since: state.elapsed, wreck: w, kicked: false, lean: 0 };
   game.ram.side = 0;
   game.crashes++;
   game.chain = 0;
@@ -67,16 +67,16 @@ export function crashOut(
 /** Drives nothing: it leans the wreck, and keeps `car` where the wreck is. */
 export function tumbleOn(state: JoyrideState, input: JoyrideInput, dt: number) {
   const { car } = state;
-  const { wreck } = state.takedown!.crash!;
+  const crash = state.takedown!.crash!;
+  const { wreck } = crash;
   const { body } = wreck;
   const steer = clamp(input.steer, -1, 1);
   const ahead = clamp(Number(input.throttle), 0, 1) * 0.6 - clamp(Number(input.brake), 0, 1);
-  if (!body.rest)
-    shove(
-      wreck,
-      wreck.along > 34 && ahead > 0 ? 0 : ahead * REACH_ON * dt,
-      Math.abs(wreck.across) > 15 && steer * wreck.across > 0 ? 0 : steer * LEAN * dt,
-    );
+  if (!body.rest) {
+    const across = Math.abs(wreck.across) > 15 && steer * wreck.across > 0 ? 0 : steer * LEAN * dt;
+    crash.lean += Math.abs(across);
+    shove(wreck, wreck.along > 34 && ahead > 0 ? 0 : ahead * REACH_ON * dt, across);
+  }
   car.steer = steer * 0.3;
   state.grip = 0;
   state.load = 1;

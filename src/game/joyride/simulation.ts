@@ -330,6 +330,7 @@ function drive(state: JoyrideState, input: JoyrideInput) {
   const drift = locked || slide;
   const nitro =
     input.boost &&
+    !state.takedown?.releaseNitro &&
     !pedal &&
     !input.handbrake &&
     !airborne &&
@@ -579,7 +580,11 @@ export function step(state: JoyrideState, input: JoyrideInput) {
   const opponent = game?.duel ? state.police[0] : null;
   const rivalStart = opponent?.s ?? 0;
   state.elapsed += STEP;
-  if (game) tapRam(state, input.ram);
+  if (game) {
+    tapRam(state, input.ram);
+    // A held slow-motion control must not empty the tank on recovery.
+    game.releaseNitro = input.boost && (!!game.crash || game.releaseNitro);
+  }
   // Off your wheels there is nothing to drive. The wreck goes where it goes.
   if (game?.crash) tumbleOn(state, input, STEP);
   else {

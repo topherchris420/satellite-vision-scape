@@ -283,6 +283,8 @@ export function prompt(r: JoyrideState, slow = false): Message {
       : ["INCOMING", pink, "Swerve " + word(lock.open)];
   if (recent(r.lastCrash, 0.78)) return ["IMPACT", pink];
   if (lock) return ["MISSILE LOCK", pink, "Air One is " + lock.from];
+  if (game?.releaseNitro && recent(game.lastRecovery, 1.5))
+    return ["RELEASE NITRO", cyan, "Press again to boost"];
   if (r.airtime > 0) return ["AIR TIME   " + r.airtime.toFixed(2) + " s", acid];
   const danger = threat(r);
   if (danger?.play === "ram")
@@ -744,7 +746,8 @@ export function instruments(
   text(String(speed), 0, 17, 62);
   text("KM/H", -9, 37, 16, white, "center");
   text(String(engine.gear), 21, 38, 21, acid, "center");
-  text("NITRO", 0, 64, 16, cyan);
+  const held = game?.releaseNitro && !game.crash;
+  text(held ? "RELEASE" : "NITRO", 0, 64, 16, held ? amber : cyan);
   g.restore();
   const { age } = storm(r);
   const caption = !settings.captions

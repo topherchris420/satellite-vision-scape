@@ -203,7 +203,10 @@ function carnage(state: JoyrideState, w: Wreck) {
       continue;
     }
     const until = Math.max(credit, game.units[i].shoved + YOURS);
-    const how = mine ? "revenge" : until > elapsed ? "pileup" : null;
+    // Half a metre per second of aftertouch or a deliberate kick. A patrol
+    // that simply hits the tumbling car still counts toward the pile-up.
+    const aimed = mine && (game.crash!.kicked || game.crash!.lean >= 0.5);
+    const how = aimed ? "revenge" : until > elapsed ? "pileup" : null;
     const other = fell(state, i, how, launchOver(motion, hit.energy, CARS[kind].mass), until);
     if (other) recordImpact(state, w, other, hit);
     knock = Math.max(knock, hit.impulse);

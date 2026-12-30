@@ -169,6 +169,25 @@ describe("side ram", () => {
     for (let i = 0; i < 20; i++) step(r, { ...gas, ram: i % 2 ? -1 : 1 });
     expect(game.ram.kicks).toBe(1);
   });
+
+  test("holding slow motion on recovery keeps the tank until a new press", () => {
+    const { r, game } = openRoad();
+    crashOut(r, "traffic", { across: 0 }, 1, 1);
+    const slow = { ...gas, boost: true };
+    while (game.crash && r.status === "running") step(r, slow);
+    expect(r.status).toBe("running");
+    expect(game.releaseNitro).toBe(true);
+    const fuel = r.nitro;
+    for (let i = 0; i < 18; i++) step(r, slow);
+    expect(prompt(r)[0]).toBe("RELEASE NITRO");
+    expect(r.nitro).toBe(fuel);
+    expect(r.boosting).toBe(false);
+    step(r, gas);
+    expect(game.releaseNitro).toBe(false);
+    step(r, slow);
+    expect(r.boosting).toBe(true);
+    expect(r.nitro).toBeLessThan(fuel);
+  });
   test("a stunned cruiser can be sent through a van", () => {
     const { r, game } = openRoad();
     r.car.x = -4;

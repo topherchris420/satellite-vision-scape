@@ -64,6 +64,8 @@ Road handling, take-offs, impacts and recovery share the 120 Hz step. The initia
 
 During a crash, steer the wreck for up to 2.5 seconds in Arcade or 2.9 in Expert. After the first tenth of a second you can spend 16% nitrous for one last directional kick. If you have bodywork left, recover on clear road with half the damage repaired and 2.2 seconds of protection. The clock keeps running.
 
+Steer the wreck or kick it into a patrol car for a revenge bonus. If a cruiser runs into the wreck on its own, you earn a pile-up instead. If you held nitrous for slow motion, release it after recovery and press again to fire the next shot.
+
 ## The garage
 
 The car stands by the domes and wears whatever you point at. Nothing is spent until you press the button that names the price.

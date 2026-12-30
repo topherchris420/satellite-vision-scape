@@ -268,7 +268,9 @@ export interface Takedown {
   bestChain: number;
   cash: number;
   /** You, off your wheels: since when, and which wreck is yours. */
-  crash: { since: number; wreck: Wreck; kicked: boolean } | null;
+  crash: { since: number; wreck: Wreck; kicked: boolean; lean: number } | null;
+  /** Slow-motion hold belongs to the crash until the driver releases it. */
+  releaseNitro: boolean;
   crashes: number;
   lastRecovery: number;
   /** Nothing in the road can hurt you before this. */
