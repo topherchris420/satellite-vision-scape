@@ -40,7 +40,7 @@
   background:
     linear-gradient(90deg, #09071cf2, #0a061cbe 32%, #0e042011 68%),
     linear-gradient(0deg, #08071cd6, transparent 48%),
-    url("/joyride.jpg") center 44% / cover;
+    url("/assets/joyride/rush.webp") center 44% / cover;
 }
 .joy-overlay {
   background: linear-gradient(90deg, #09071cfa, #08071ccf 36%, #08071c66);
@@ -314,7 +314,7 @@
   .joy-menu:not(.joy-overlay) {
     background:
       linear-gradient(0deg, #09071c 25%, #09071cd9 42%, #09071c11 69%, #09071c88),
-      url("/joyride.jpg") 79% top/auto 61% no-repeat,
+      url("/assets/joyride/rush.webp") 79% top/auto 61% no-repeat,
       #09071c;
   }
   .joy-content {
@@ -374,7 +374,7 @@
   .joy-menu:not(.joy-overlay) {
     background:
       linear-gradient(90deg, #09071cf5, #09071cbf 42%, #0e042011 82%),
-      url("/joyride.jpg") center/cover;
+      url("/assets/joyride/rush.webp") center/cover;
   }
   .joy-content,
   .joy-overlay .joy-content {
@@ -422,8 +422,12 @@
   }
 }
 
-.joy-output { pointer-events: none; }
-.joy-output[hidden] { display: none; }
+.joy-output {
+  pointer-events: none;
+}
+.joy-output[hidden] {
+  display: none;
+}
 .joy:not(.joy-live) .joy-hud {
   visibility: hidden;
 }
@@ -449,19 +453,12 @@
 .joy-fps b {
   color: var(--aqua);
 }
-.joy-modes,
 .joy-options fieldset {
   border: 0;
   padding: 0;
   margin: 18px 0 0;
   min-width: 0;
 }
-.joy-modes {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
-}
-.joy-modes legend,
 .joy-options legend {
   font:
     700 11px/1.1 system-ui,
@@ -470,35 +467,16 @@
   text-transform: uppercase;
   margin-bottom: 8px;
 }
-.joy-modes label {
-  display: flex;
-  cursor: pointer;
-}
-.joy-modes input,
 .joy-choice input {
   position: absolute;
   opacity: 0;
   pointer-events: none;
 }
-.joy-modes label > span,
 .joy-choice label > span {
   border: 1px solid #fff5;
   border-radius: 8px;
   background: #08061cd9;
   text-shadow: none;
-}
-.joy-modes label > span {
-  width: 100%;
-  padding: 10px 12px;
-  font-size: 13px;
-  font-weight: 600;
-}
-.joy-modes b {
-  font:
-    22px/1 JoyRace,
-    sans-serif;
-  text-transform: uppercase;
-  margin-right: 4px;
 }
 .joy small {
   display: block;
@@ -509,12 +487,10 @@
   margin-top: 5px;
 }
 /* The mark is a thicker edge and a tick, not only a colour. */
-.joy-modes input:checked + span,
 .joy-choice input:checked + span {
   border-color: var(--acid);
   box-shadow: inset 0 0 0 1px var(--acid);
 }
-.joy-modes input:checked + span b:after,
 .joy-choice input:checked + span:after {
   content: " ✓";
   color: var(--acid);
@@ -620,9 +596,6 @@
 @media (max-width: 480px) {
   .joy-switches {
     grid-template-columns: 1fr;
-  }
-  .joy-modes label > span {
-    padding: 8px 9px;
   }
 }
 @media (max-width: 560px) {

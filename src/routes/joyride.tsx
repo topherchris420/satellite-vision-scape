@@ -9,10 +9,10 @@ export const Route = createFileRoute("/joyride")({
       {
         name: "description",
         content:
-          "Wreck the patrol on a fictional desert road beside the domes of Pine Gap. Chain takedowns, build your Mustang in the garage and beat the lockdown.",
+          "Take down the patrol, start at speed in Dome Rush or escape in Pursuit. Drive a tuned Mustang on a fictional course beside Pine Gap’s historical skyline.",
       },
       { property: "og:title", content: "Joyride · Pine Gap" },
-      { property: "og:image", content: "/joyride.jpg" },
+      { property: "og:image", content: "/assets/joyride/rush.webp" },
     ],
   }),
   component: JoyridePage,

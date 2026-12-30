@@ -39,12 +39,14 @@ import {
   type Best,
   type Board,
 } from "@/game/joyride/records";
-import { RULES, type Mode } from "@/game/joyride/rules";
+import { RULES } from "@/game/joyride/rules";
 import { defaults, restore, type Settings } from "@/game/joyride/settings";
 import { Garage } from "./Garage";
 import { instruments } from "./instruments";
 import { JoyrideOptions } from "./JoyrideOptions";
 import "./joyride.css";
+import "./menu.css";
+import { Events, Difficulty, Briefing, CourseProfile } from "./RaceMenu";
 
 // The course and the scoring changed together, so these start fresh beside the old best score.
 const settingsKey = "pine-gap.joyride.settings.v1";
@@ -71,35 +73,6 @@ function write(key: string, value: string) {
 
 const count = (n: number, one: string, many: string) => n + " " + (n === 1 ? one : many);
 
-const MODES: { mode: Mode; name: string; text: string }[] = [
-  {
-    mode: "arcade",
-    name: "Arcade",
-    text: "Anti-lock brakes and stability control. Longer police warnings.",
-  },
-  {
-    mode: "expert",
-    name: "Expert",
-    text: "No assists: wheels lock, the tail steps out, wet roads bite.",
-  },
-];
-const EVENTS: { event: Settings["event"]; name: string; text: string }[] = [
-  {
-    event: "takedown",
-    name: "Takedown",
-    text: "Wreck the patrol for money and nitrous. Traffic is on the road.",
-  },
-  {
-    event: "rush",
-    name: "Dome Rush",
-    text: "Start at 144 km/h beside the domes. Takedowns buy time.",
-  },
-  {
-    event: "pursuit",
-    name: "Pursuit",
-    text: "The classic chase. Outrun them and jump the roadblocks.",
-  },
-];
 /** What the car is built to in this event. Null is the classic chase, which has no upgrades. */
 const buildFor = ({ event, stock }: Settings, garage: Owned) =>
   event === "pursuit" ? null : stock ? STOCK : garage.build;
@@ -182,10 +155,8 @@ export function Joyride() {
   const kept = useRef(records);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const result = outcome?.run ?? null;
-  const { sound, music, mode, helicopter, event } = settings;
+  const { sound, music, mode, event } = settings;
   const fighting = event !== "pursuit";
-  const clock = event === "pursuit" ? "limit" : event;
-  const limit = RULES[mode][clock];
   const graphics = settings.graphics + (settings.webgpu ? "-gpu" : "-gl");
   const best = records[boardIn(settings, garage)];
 
@@ -524,43 +495,7 @@ export function Joyride() {
           : screen === "wrecked"
             ? "Wrecked"
             : "Pine Gap";
-  const events = (
-    <fieldset className="joy-modes">
-      <legend>Event</legend>
-      {EVENTS.map((e) => (
-        <label key={e.event}>
-          <input
-            type="radio"
-            name="joy-event"
-            checked={event === e.event}
-            onChange={() => change("event", e.event)}
-          />
-          <span>
-            <b>{e.name}</b>
-            <small>{e.text}</small>
-          </span>
-        </label>
-      ))}
-    </fieldset>
-  );
-  const drivingModes = (
-    <fieldset className="joy-modes">
-      <legend>Driving</legend>
-      {MODES.map((m) => (
-        <label key={m.mode}>
-          <input
-            type="radio"
-            name="joy-mode"
-            checked={mode === m.mode}
-            onChange={() => change("mode", m.mode)}
-          />
-          <span>
-            <b>{m.name}</b> {RULES[m.mode][clock]} s<small>{m.text}</small>
-          </span>
-        </label>
-      ))}
-    </fieldset>
-  );
+  const startMenu = !paused && !result && !options;
   return (
     <main className={"joy " + (playing ? "joy-live" : "")}>
       <canvas
@@ -633,10 +568,15 @@ export function Joyride() {
           close={() => toggleGarage(false)}
         />
       ) : (
-        <section ref={menu} className={"joy-menu " + (paused || result ? "joy-overlay" : "")}>
+        <section
+          ref={menu}
+          className={
+            "joy-menu " + (paused || result ? "joy-overlay" : startMenu ? "joy-start" : "")
+          }
+        >
           <div className="joy-nav">
-            <a href="/">
-              <ArrowLeft size={17} /> Pine Gap
+            <a href="/" aria-label="Back to Pine Gap">
+              <ArrowLeft size={17} /> <span>Pine Gap</span>
             </a>
             <button aria-pressed={fpsVisible} title="Frame rate (F)" onClick={toggleFps}>
               FPS
@@ -676,35 +616,19 @@ export function Joyride() {
           ) : (
             <div className="joy-content">
               <div className="joy-kicker">
-                <i /> {result || paused ? "Pine Gap  /  Joyride" : "Fictional stunt course"}
+                <i /> {result || paused ? "Pine Gap  /  Joyride" : "Northern Territory / Australia"}
               </div>
               <h1 className={result || paused ? "joy-outcome" : ""}>
                 {title}
                 {!result && !paused && <span>Joyride</span>}
               </h1>
+              {startMenu && <Events settings={settings} change={change} />}
               {outcome ? (
                 <Summary outcome={outcome} />
               ) : (
-                <>
-                  <h2>
-                    {event === "rush"
-                      ? "1.13 km to escape"
-                      : fighting
-                        ? "Wreck the patrol"
-                        : "Three roadblocks"}
-                    . {limit} seconds.
-                  </h2>
-                  <p>
-                    {fighting
-                      ? (touch ? "Tap Ram" : pad ? "Flick the right stick" : "Tap Q or E") +
-                        (event === "rush"
-                          ? " to ram. Earn 3 s for a takedown, 4 s for counters or revenge, 1 s for pile-ups. Bank up to 20 s."
-                          : " to hit left or right. Counter a flashing cruiser for extra cash. Every takedown refills nitro.")
-                      : "Slide hard turns to refill nitrous, then boost over the cruisers. When one lines up beside you, brake or swerve."}
-                  </p>
-                </>
+                <Briefing settings={settings} touch={touch} pad={pad} />
               )}
-              {!paused && !outcome && events}
+              {startMenu && <Difficulty settings={settings} change={change} />}
               {performance && (
                 <div className="joy-fps" aria-label="Frame timing">
                   <b>{performance.fps.toFixed(1)} FPS average</b> · {performance.seconds.toFixed(1)}{" "}
@@ -733,7 +657,7 @@ export function Joyride() {
                         ? "Loading Mustang…"
                         : paused
                           ? "Resume"
-                          : result
+                          : outcome && boardOf(outcome.run) === boardIn(settings, garage)
                             ? "Run it back"
                             : event === "rush"
                               ? "Start Dome Rush"
@@ -759,11 +683,9 @@ export function Joyride() {
                     ) : (
                       best.time > 0 && (
                         <strong>
-                          Best {mode}
-                          <br />
-                          {best.time.toFixed(2)} s · {best.score.toLocaleString("en-US")} pts
-                          <br />
-                          {best.medals.length} / {medalsFor(fighting).length} medals
+                          Best {mode} · {best.time.toFixed(2)} s ·{" "}
+                          {best.score.toLocaleString("en-US")} pts · {best.medals.length}/
+                          {medalsFor(fighting).length} medals
                         </strong>
                       )
                     )}
@@ -773,30 +695,10 @@ export function Joyride() {
               {outcome && (
                 <>
                   <Medals outcome={outcome} medals={records[boardOf(outcome.run)].medals} />
-                  {events}
+                  <Events settings={settings} change={change} />
+                  <Difficulty settings={settings} change={change} />
                 </>
               )}
-              {!paused && drivingModes}
-              {!paused && (
-                <fieldset className="joy-modes">
-                  <legend>Air support</legend>
-                  <label>
-                    <input
-                      type="checkbox"
-                      checked={helicopter}
-                      onChange={(e) => change("helicopter", e.target.checked)}
-                    />
-                    <span>
-                      <b>Police helicopter</b>
-                      <small>
-                        It fires at the red marker on the road. Get off it, and steer round the
-                        hole. Each choice keeps its own records.
-                      </small>
-                    </span>
-                  </label>
-                </fieldset>
-              )}
-              {!paused && !result && <JoyrideFilmLinks />}
               {pad ? (
                 <p className="joy-keys">
                   <kbd>RT</kbd> gas · <kbd>LT</kbd> brake · <kbd>A</kbd> or <kbd>RB</kbd> nitro ·{" "}
@@ -809,21 +711,21 @@ export function Joyride() {
                 </p>
               ) : touch ? (
                 <p className="joy-keys">
-                  Auto gas is on. Hold Drift in a turn to slide. Tap the camera for chase, hood,
-                  cockpit or wide.
+                  Auto gas is on. Hold Drift in a turn to slide. Tap the camera to change views.
                 </p>
               ) : (
                 <p className="joy-keys">
-                  <kbd>WASD</kbd> / arrows to drive · <kbd>Shift</kbd> nitro · <kbd>Space</kbd> +
-                  turn to drift
+                  <kbd>WASD</kbd> / arrows · <kbd>Shift</kbd> nitro · <kbd>Space</kbd> drift
                   <br />
                   <kbd>C</kbd> chase / hood / cockpit / wide · Hold <kbd>V</kbd> to look back
                   <br />
                   <kbd>F</kbd> FPS · <kbd>Esc</kbd> pause · <kbd>R</kbd> retry
                 </p>
               )}
+              {startMenu && <JoyrideFilmLinks />}
             </div>
           )}
+          {startMenu && <CourseProfile event={event} />}
         </section>
       )}
     </main>
