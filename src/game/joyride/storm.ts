@@ -2,7 +2,7 @@ import * as T from "three";
 import { mulberry32 } from "@/lib/freeroam/rng";
 import { heading, path } from "./course";
 import type { JoyrideState } from "./model";
-import { flash, strikeClock } from "./presentation";
+import { flash, RAIN, strikeClock } from "./presentation";
 import { GRADE_GLSL, LOG_DEPTH } from "./film";
 
 /** A camera-relative volume snapped to a world-space lattice. Two vertices
@@ -37,7 +37,7 @@ export function rainfall(lite: boolean) {
       uniform vec3 velocity;
       varying float alpha;
       void main(){
-        vec3 fall=vec3(2.8,-14.-fract(position.x)*7.,1.6);
+        vec3 fall=vec3(${RAIN.x},-${RAIN.low}.-fract(position.x)*${RAIN.span}.,${RAIN.z});
         vec3 p=position+clock*fall;
         p.xz=mod(p.xz-cameraPosition.xz+19.,38.)-19.;
         p.y=mod(p.y,17.)-cameraPosition.y;

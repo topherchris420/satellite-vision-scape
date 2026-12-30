@@ -4,6 +4,9 @@ import type { JoyrideState } from "./model";
 export const VIEWS = ["Chase", "Hood", "Cockpit", "Wide"] as const;
 export const nextView = (index: number) => (index + 1) % VIEWS.length;
 
+/** Drop drift and range of downward speeds, m/s. Shared by sight and sound. */
+export const RAIN = { x: 2.8, z: 1.6, low: 14, span: 7 } as const;
+
 export function weatherAt(t: number) {
   const shower = 0.5 - 0.5 * Math.cos((t * Math.PI) / 10);
   const dusk = Math.min(1, t / 62);

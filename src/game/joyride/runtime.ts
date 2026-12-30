@@ -3,6 +3,7 @@ import { cockpitEye, bonnetEye } from "./mounted";
 import { displayBudget, frameReport, nextView, VIEWS } from "./presentation";
 import { createActors } from "./actors";
 import { JoyrideAudio } from "./audio";
+import { prepareRain } from "./sound/rain";
 import { between } from "./between";
 import type { Look } from "./catalog";
 import { corridor, groundHeight, path } from "./course";
@@ -68,6 +69,7 @@ export async function createRuntime(
     let actors: Awaited<ReturnType<typeof createActors>> | undefined;
     try {
       await hooks.loading?.("Loading sky");
+      if (settings.sound && (settings.event === "pursuit" || !settings.dry)) prepareRain();
       sky = await loadSky();
       await hooks.loading?.("Building track");
       world = createScene(renderer, lite, sky);
@@ -419,6 +421,7 @@ export async function createRuntime(
     /** Everything but the graphics path can change between frames. */
     configure(next: Settings) {
       settings = next;
+      if (next.sound && (next.event === "pursuit" || !next.dry)) prepareRain();
       budget.limit(ceiling * next.resolution ** 2);
       audio.setSound(next.sound);
       audio.setMusic(next.music);

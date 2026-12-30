@@ -7,6 +7,7 @@ import type { JoyrideState, Vec } from "./model";
 import { conditions, strikeClock } from "./presentation";
 import type { Landing } from "./wreckArt";
 import { LandingSounds } from "./sound/landings";
+import { rainOnCar } from "./sound/rain";
 import { Soundstage } from "./sound/mixer";
 import {
   blast,
@@ -52,6 +53,7 @@ export class Uproar {
   private readonly hornUntil = new Map<number, number>();
   private readonly strike = strikeClock();
   private readonly landingSounds = new LandingSounds();
+  private readonly rain = rainOnCar();
   private bangs = 0;
   private hit = 0;
   private blasts = 0;
@@ -207,6 +209,7 @@ export class Uproar {
         pace,
       });
     }
+    return weather.rain;
   }
 
   private challenger(r: JoyrideState, pace: number, dt: number) {
@@ -405,10 +408,11 @@ export class Uproar {
   ) {
     const pace = dt > 0 ? 0.48 + (0.52 * lapse) / dt : 1;
     this.stage.begin(r, camera, dt, view, dt > 0 ? lapse / dt : 0, body);
-    this.own(r, lapse, pace, body, clips);
+    const rain = this.own(r, lapse, pace, body, clips);
     this.fleet(r, pace, lapse);
     this.airborne(r, pace);
     this.debris(r, body, pace, camera);
+    this.rain(this.stage, r, body, rain, pace);
     this.stage.end();
   }
 }
