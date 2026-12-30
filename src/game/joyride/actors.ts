@@ -9,6 +9,8 @@ import { VehicleVisual } from "../vehicles/VehicleVisual";
 import { MustangVisual } from "../vehicles/mustang/MustangVisual";
 import { MUSTANG_SPEC, MUSTANGS } from "../vehicles/mustang/spec";
 import { rearMirrors } from "./mirrors";
+import { windscreen } from "./windscreen";
+import { conditions } from "./presentation";
 import { mountedBody } from "./mounted";
 import { batchPatrol, compactRig, patrolInstances } from "./compactRig";
 import { airArt } from "./airArt";
@@ -87,6 +89,8 @@ async function driver(
   const wear = bodywork(car.root, wardrobe.kit);
   const best = rival(art, car.root, lite);
   const rear = rearMirrors(car.root, art, lite);
+  const screen = windscreen(car.root);
+  let wiping = false;
   const springs = chassis();
   const wheels = struts();
   const floor = underCar(art, car.root, true, lite);
@@ -170,6 +174,10 @@ async function driver(
     // The bonnet camera looks over the kit, not through it.
     wardrobe.kit.visible = !hood;
     wardrobe.rain(ground.storm.x);
+    const rain =
+      cockpit && !reducedMotion ? conditions(state.elapsed, r.s, state.takedown?.dry).rain : 0;
+    wiping = rain > 0;
+    screen(state.elapsed, wiping ? rain * (0.72 + Math.min(1, r.speed / 70)) : 0);
     best(state, ghost, place);
     place(car.root, r);
     // The body moves on its springs over the pose the simulation gives it.
@@ -212,7 +220,18 @@ async function driver(
     return car.root;
   };
   const paint = () => (car.root.getObjectByName("body") as PaintedBody).material[0].color;
-  return { update, dress, paint, teach: street?.teach, root: car.root, boost, rear: rear.draw };
+  return {
+    update,
+    dress,
+    paint,
+    teach: street?.teach,
+    root: car.root,
+    boost,
+    rear: rear.draw,
+    get wiping() {
+      return wiping;
+    },
+  };
 }
 
 /** Build the game's response unit once. The pool shares all its meshes and lamp materials. */
@@ -396,6 +415,9 @@ export async function createActors(
       dress: player.dress,
       rear: player.rear,
       emitters: {
+        get wiping() {
+          return player.wiping;
+        },
         patrol: chase.audible,
         aircraft: air.ship,
         landings: damage.landings,

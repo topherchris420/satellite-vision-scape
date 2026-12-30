@@ -89,6 +89,8 @@ The garage is kept in this browser. Damaged or edited storage falls back to what
 
 In **Cockpit**, the rear-view mirror shows the road behind you. Check the wing mirrors for a car moving into either neighbouring lane. Turn your head with **Z / X**, the right stick held down or a drag. A single rear camera above the boot feeds three curved lenses. Each samples a different part of the image as you turn. They share one viewpoint, so very close cars have approximate parallax. The extra view switches off when you leave the seat.
 
+In rain, the two wipers sweep across the curved windscreen in **Cockpit**. The glass clears along each stroke and the droplets build up again. Both blades stay parked in the dry and with **Camera motion** set to **Reduced**.
+
 A big takedown leaves the car for about a second and shows the hit in slow motion. Your own crash slows down too, and holding nitrous slows it further. Both change only how fast you see the simulation, never what happens in it. **Takedown camera** off keeps you in your seat. **Camera motion: Reduced** removes slow motion and cuts altogether.
 
 ### Crash replay

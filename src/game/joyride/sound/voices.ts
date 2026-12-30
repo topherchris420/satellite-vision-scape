@@ -46,6 +46,34 @@ function noise(v: Voice, buffer: AudioBuffer, dest: AudioNode, seed = 0) {
   return source;
 }
 
+/** Sliding rubber on wet glass. The lip flexes over at each reversal,
+ * briefly exciting a lower resonance in the arm. Both sounds radiate
+ * from this same moving patch, with a different noise seed per blade. */
+export function rubberOnGlass(buffer: AudioBuffer) {
+  return (v: Voice) => {
+    const slide = level(v),
+      flex = level(v);
+    const band = filter(v, "bandpass", 800, 0.86, slide);
+    const source = noise(v, buffer, band);
+    source.connect(filter(v, "bandpass", 162, 1.7, flex));
+    let returning: boolean | undefined;
+    return ({ phase, rain, pace }: { phase: number; rain: number; pace: number }) => {
+      const now = v.ctx.currentTime;
+      const speed = Math.abs(Math.sin(2 * Math.PI * phase));
+      follow(source.playbackRate, pace, now);
+      follow(band.frequency, (430 + 810 * speed) * pace, now, 0.02);
+      follow(slide.gain, (0.064 - 0.019 * rain) * speed, now, 0.019);
+      if (returning !== undefined && returning !== phase >= 0.5) {
+        const gain = flex.gain;
+        gain.cancelScheduledValues(now);
+        gain.setTargetAtTime(phase < 0.5 ? 0.147 : 0.105, now, 0.003);
+        gain.setTargetAtTime(0, now + 0.012, 0.019);
+      }
+      returning = phase >= 0.5;
+    };
+  };
+}
+
 /** Pressure pulses of a cross-plane V8 over two crank revolutions. The
  * gaps in one pipe are 180°, 270°, 180°, 90°. The opposite bank fires in
  * the gaps. Heard together they reinforce the fourth engine order. */

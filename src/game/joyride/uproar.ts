@@ -8,6 +8,7 @@ import { conditions, strikeClock } from "./presentation";
 import type { Landing } from "./wreckArt";
 import { LandingSounds } from "./sound/landings";
 import { rainOnCar } from "./sound/rain";
+import { blades, bladeCentre, stroke, wipePhase } from "./blades";
 import { Soundstage } from "./sound/mixer";
 import {
   blast,
@@ -19,6 +20,7 @@ import {
   passing,
   ping,
   powertrain,
+  rubberOnGlass,
   siren,
   straightSix,
   tailpipe,
@@ -27,6 +29,7 @@ import {
 } from "./sound/voices";
 
 export interface Emitters {
+  readonly wiping?: boolean;
   patrol: (Object3D | null)[];
   aircraft: Object3D;
   readonly landings: readonly Landing[];
@@ -63,6 +66,7 @@ export class Uproar {
   private readonly wheel;
   private readonly pass;
   private readonly hiss;
+  private readonly wiper;
   private readonly rotors;
   private readonly jet;
   private readonly banks;
@@ -76,6 +80,7 @@ export class Uproar {
     this.wheel = tyre(noise);
     this.pass = passing(noise);
     this.hiss = wind(noise);
+    this.wiper = rubberOnGlass(noise);
     this.rotors = aircraftSound(noise);
     this.jet = jet(noise);
     this.turbo = straightSix(noise, () => this.crankTime, true);
@@ -413,6 +418,13 @@ export class Uproar {
     this.airborne(r, pace);
     this.debris(r, body, pace, camera);
     this.rain(this.stage, r, body, rain, pace);
+    if (view === "Cockpit" && rain && !r.takedown?.crash && this.emitters.wiping !== false) {
+      const phase = wipePhase(r.elapsed);
+      for (const [i, blade] of blades.entries()) {
+        bladeCentre(at, blade, stroke(phase)).applyQuaternion(body.quaternion).add(body.position);
+        this.stage.loop("wiper" + i, at, ground, this.wiper, { phase, rain, pace });
+      }
+    }
     this.stage.end();
   }
 }
