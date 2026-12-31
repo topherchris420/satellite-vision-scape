@@ -35,17 +35,37 @@ The setup is Arcade, stock performance, rain and Air One. Your paint and control
 
 `tests/joyride-film-race.test.ts` drives the simulation using ordinary controls and checks its recorded poses and results against `src/game/joyride/domeRush.json`. The ghost uses ten samples per race second. While tumbling, it also interpolates the centre and orientation of the wreck. Older personal ghosts without this information still play.
 
+## The daily run
+
+**Daily** is one race a day: Takedown, Dome Rush or Duel, wet or dry, with or without Air One, and with traffic you have not met. The day decides all of it, so everyone has the same race. It is always Arcade in a stock car, and it changes at 00:00 UTC. A run counts for the day it started.
+
+The page reads the date and hands the race a traffic seed. The simulation still has no clock and no chance in it. Your best time and ghost of the day are kept until the next one, apart from the 52 boards. The run pays cash and counts for contracts, but wins no medals.
+
+## Challenge a friend
+
+After an escape, **Challenge a friend** makes a link with your run in it: the event, conditions, upgrades, number plate, result and ghost. Phones open the share sheet. Other browsers copy the link. Your friend races your ghost in the same traffic, weather and upgrades, and sees both results with the difference.
+
+There is no account and no server. The run is in the part of the link after `#`, which browsers do not send. `challenge.ts` keeps five poses a second, draws the ones between and sends a correction where that would be more than about 20 cm out, or further on a run too rough to fit. A link is 700 to 1,850 characters long.
+
+Anyone can edit a link, so the page checks everything in it and treats the time as a claim. If the link is damaged, the usual menu opens and says so. In upgrades you do not own, the race pays nothing, counts for no contract and leaves your records alone.
+
+## Contracts
+
+Three contracts are on offer at a time, and each asks for something deliberate: a counter, a spin, a clean escape. Pile-ups count for none of them. Moves count even in a run you lose. Each contract has three levels that pay $200, $400 and $800, and goes to the back of the queue when it is done. Swap one that does not suit you. `contracts.ts` lists all sixteen, with targets taken from what scripted drivers reach.
+
 ## Driving and fighting
 
 | Action | Keyboard | Standard controller | Touch |
 | --- | --- | --- | --- |
-| Drive | WASD or arrows | Left stick, RT and LT | Steering and brake buttons, auto gas |
+| Drive | WASD or arrows | Left stick, RT and LT | Slide a thumb to steer, brake button, auto gas |
 | Drift / nitrous | Space / Shift | B / A or RB | Drift / Nitro |
 | Side ram | Tap Q left or E right | Flick the right stick | Tap a Ram arrow |
 | Change camera | C | Y | Camera button |
 | Look sideways | Z or X, or drag the view | Hold the right-stick button and tilt | Drag the view |
 | Look back | Hold V | Hold LB | Rear view button |
 | Pause | Esc or P | Menu | Pause button |
+
+**Touch steering.** The further your thumb is from the middle of the pad, the harder the turn. It stays with your thumb past the edge and straightens when you lift. **Options → Touch steering → Buttons** brings back one button for each side.
 
 **Side ram.** Spend 16% nitrous at 58 km/h or faster with the tyres planted. A tap drives the car sideways for up to 0.21 seconds. The next tap can fire 0.92 seconds after the first. Release and tap again to spend more. Miss near the barrier and the car can roll. Riding the rail slows you down.
 
@@ -224,6 +244,7 @@ Press **F** in a run, then pause to check the actual graphics and audio paths, s
 ```sh
 node scripts/verify-joyride-audio.mjs http://localhost:5173
 node scripts/verify-joyride-gpu.mjs http://localhost:5173
+node scripts/verify-joyride-replay.mjs http://localhost:5173
 WEBGPU=1 node scripts/verify-joyride-clip.mjs http://localhost:5173
 EVENT=duel WEBGPU=1 BINAURAL=1 node scripts/perf-joyride.mjs http://localhost:5173
 ```

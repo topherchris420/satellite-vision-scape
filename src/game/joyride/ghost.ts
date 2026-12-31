@@ -11,7 +11,7 @@ import type { Mode } from "./rules";
 const RATE = 10;
 const FIELDS = 5; // s, x, y, yaw, pitch
 /** Bump when the course or the handling changes enough that an old line is not a fair rival. */
-const VERSION = 1;
+export const GHOST_VERSION = 1;
 const SCALE = [100, 100, 100, 1000, 1000];
 const UNIT = 10000;
 
@@ -48,7 +48,12 @@ export function ghostRecorder(mode: Mode) {
       [s, x, y, yaw, pitch].forEach((v, i) => data.push(Math.round(v * SCALE[i])));
     },
     finish(state: JoyrideState): Ghost {
-      const ghost: Ghost = { version: VERSION, mode, time: state.elapsed, data: data.slice() };
+      const ghost: Ghost = {
+        version: GHOST_VERSION,
+        mode,
+        time: state.elapsed,
+        data: data.slice(),
+      };
       if (tumbles.length) ghost.tumbles = tumbles.slice();
       return ghost;
     },
@@ -61,7 +66,7 @@ export function parseGhost(raw: string | null, mode: Mode): Ghost | null {
   try {
     const g = JSON.parse(raw) as Ghost;
     const frames = g.data.length / FIELDS;
-    if (g.version !== VERSION || g.mode !== mode || !Number.isInteger(frames)) return null;
+    if (g.version !== GHOST_VERSION || g.mode !== mode || !Number.isInteger(frames)) return null;
     if (
       typeof g.time !== "number" ||
       !(g.time > 10 && g.time < 120) ||

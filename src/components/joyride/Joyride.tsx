@@ -21,7 +21,10 @@ import {
 import type { JoyrideState } from "@/game/joyride/model";
 import type { Runtime } from "@/game/joyride/runtime";
 import type { Playback } from "@/game/joyride/playback";
-import { medalsFor, type ChallengeId } from "@/game/joyride/challenges";
+import { challengeFrom, challengeGrid, unpackChallenge } from "@/game/joyride/challenge";
+import { medalsFor } from "@/game/joyride/challenges";
+import { BOOK_KEY, newBook, parseBook, settle, swap } from "@/game/joyride/contracts";
+import { DAILY_KEY, dailyGrid, dayOf, improveDaily, parseDaily } from "@/game/joyride/daily";
 import type { Cut } from "@/game/joyride/director";
 import {
   newGarage,
@@ -29,16 +32,20 @@ import {
   payout,
   STOCK,
   tuned,
+  sameBuild,
   type Garage as Owned,
 } from "@/game/joyride/garage";
 import { activePad, combine, padReader, rumble, type PadAction } from "@/game/joyride/gamepad";
 import { parseGhost } from "@/game/joyride/ghost";
-import { FILM_GHOST, filmGrid } from "@/game/joyride/filmRace";
+import { FILM_GRID, filmGrid } from "@/game/joyride/filmRace";
+import { applyGrid, type Grid } from "@/game/joyride/grid";
 import {
   blank,
   boardFor,
   boardOf,
   BOARDS,
+  borrowed,
+  counts,
   ghostKey,
   improve,
   readBest,
@@ -46,15 +53,25 @@ import {
   type Best,
   type Board,
 } from "@/game/joyride/records";
-import { RULES } from "@/game/joyride/rules";
 import { defaults, restore, type Settings } from "@/game/joyride/settings";
+import { Contracts } from "./Contracts";
 import { Garage } from "./Garage";
 import { Replay } from "./Replay";
+import { SteerPad } from "./SteerPad";
+import { Headline, Medals, ShareRun, Statistics, type Outcome } from "./Results";
 import { duelGap, instruments } from "./instruments";
 import { JoyrideOptions } from "./JoyrideOptions";
 import "./joyride.css";
 import "./menu.css";
-import { Events, Difficulty, Briefing, CourseProfile, FilmTarget } from "./RaceMenu";
+import {
+  Briefing,
+  CourseProfile,
+  DailyTerms,
+  Difficulty,
+  Events,
+  Rival,
+  type Choice,
+} from "./RaceMenu";
 
 const settingsKey = "pine-gap.joyride.settings.v1";
 const garageKey = "pine-gap.joyride.garage.v1";
@@ -91,14 +108,9 @@ const boardIn = (settings: Settings, garage: Owned) => {
     settings.dry,
   );
 };
-interface Outcome {
-  run: JoyrideState;
-  /** The fastest escape before this one, if there was one. */
-  previous: number;
-  fresh: ChallengeId[];
-  /** Money made. */
-  paid: number;
-}
+/** Which race it is, so that a rematch can be told from another one. */
+const raceIn = (grid: Grid | null, settings: Settings, garage: Owned) =>
+  grid ? [grid.kind, grid.event, grid.seed].join(" ") : boardIn(settings, garage);
 type Screen =
   | "loading"
   | "ready"
@@ -137,7 +149,11 @@ const actions: Record<string, Action> = {
   KeyE: "ramRight",
 };
 
-export function Joyride({ filmRace = false }: { filmRace?: boolean }) {
+/**
+ * `film` races the run in the film and `code` the run in a friend's link. Without
+ * either it is the menu, where the daily run is one of the events.
+ */
+export function Joyride({ film = false, code = null }: { film?: boolean; code?: string | null }) {
   const canvas = useRef<HTMLCanvasElement>(null),
     output = useRef<HTMLCanvasElement>(null),
     hud = useRef<HTMLCanvasElement>(null);
@@ -145,6 +161,11 @@ export function Joyride({ filmRace = false }: { filmRace?: boolean }) {
   const runtime = useRef<Runtime | null>(null);
   const buttons = useRef(new Map<string, Action>());
   const tapped = useRef(0);
+  /** Where the thumb holds the wheel, from −1 to 1. */
+  const wheel = useRef(0);
+  const turn = useCallback((value: number) => {
+    wheel.current = value;
+  }, []);
   const glance = useRef({ id: -1, start: 0, value: 0 });
   const [screen, setScreen] = useState<Screen>("loading");
   const [loading, setLoading] = useState("Loading game");
@@ -158,8 +179,12 @@ export function Joyride({ filmRace = false }: { filmRace?: boolean }) {
     setFpsVisible(showFps.current);
   }, []);
   const [settings, setSettings] = useState<Settings>(() =>
-    filmRace ? filmGrid(defaults()) : defaults(),
+    film ? filmGrid(defaults()) : defaults(),
   );
+  /** The race that is set up for you, if it is one. */
+  const [grid, setGrid] = useState<Grid | null>(film ? FILM_GRID : null);
+  const lane = useRef(grid);
+  const [badLink, setBadLink] = useState(false);
   const preferences = useRef(settings);
   const chosen = useRef(settings);
   const [restored, setRestored] = useState(false);
@@ -186,20 +211,59 @@ export function Joyride({ filmRace = false }: { filmRace?: boolean }) {
   const menu = useRef<HTMLElement>(null);
   const [records, setRecords] = useState(() => eachBoard(blank));
   const kept = useRef(records);
+  const [today, setToday] = useState(() => parseDaily(null, ""));
+  const daily = useRef(today);
+  const [book, setBook] = useState(newBook);
+  const contracts = useRef(book);
+  /** The run on the screen, for the pause menu to read. */
+  const latest = useRef<JoyrideState | null>(null);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const result = outcome?.run ?? null;
   const { sound, music, mode, event } = settings;
   const fighting = event !== "pursuit";
   const graphics = settings.graphics + (settings.webgpu ? "-gpu" : "-gl");
-  const best = records[boardIn(settings, garage)];
+  /** The film and a friend's run have a page to themselves. The daily run shares the menu. */
+  const locked = !!grid && grid.kind !== "daily";
+  const lent = !!grid?.build && tuned(grid.build) && !sameBuild(grid.build, garage.build);
+  const best =
+    grid?.kind === "daily"
+      ? { ...today, medals: null }
+      : locked
+        ? null
+        : records[boardIn(settings, garage)];
 
   function show(next: Screen) {
     current.current = next;
     setScreen(next);
   }
+  /** Put a race's rules over the player's own settings, or take them off again. */
+  const enter = useCallback((next: Grid | null) => {
+    lane.current = next;
+    const mine = next ? applyGrid(preferences.current, next) : preferences.current;
+    // Nobody opens a friend's challenge to race alone.
+    chosen.current = next?.kind === "challenge" ? { ...mine, ghost: true } : mine;
+    setGrid(next);
+    setSettings(chosen.current);
+    runtime.current?.configure(chosen.current);
+  }, []);
+  const openDaily = useCallback(() => {
+    const day = dayOf(new Date());
+    // Storage can be blocked, so what this page remembers of today comes first.
+    if (daily.current.day !== day) daily.current = parseDaily(read(DAILY_KEY), day);
+    setToday(daily.current);
+    enter(dailyGrid(day));
+  }, [enter]);
+  const keepBook = useCallback((next: typeof contracts.current) => {
+    contracts.current = next;
+    setBook(next);
+    write(BOOK_KEY, JSON.stringify(next));
+  }, []);
   const play = useCallback(
     (restart: boolean) => {
       if (!runtime.current || current.current === "error") return;
+      // A menu left open overnight starts the new day's run. A rematch stays on its own day.
+      if (restart && current.current === "ready" && lane.current?.kind === "daily")
+        if (lane.current.day !== dayOf(new Date())) openDaily();
       buttons.current.clear();
       tapped.current = 0;
       glance.current = { id: -1, start: 0, value: 0 };
@@ -210,33 +274,40 @@ export function Joyride({ filmRace = false }: { filmRace?: boolean }) {
       show("playing");
       if (restart) {
         const { mode } = chosen.current;
-        const build = buildFor(chosen.current, owned.current);
-        const rival = filmRace
-          ? FILM_GHOST
-          : parseGhost(read(ghostKey(boardIn(chosen.current, owned.current))), mode);
+        const race = lane.current;
+        const build = race ? race.build : buildFor(chosen.current, owned.current);
+        const rival =
+          race?.kind === "daily"
+            ? daily.current.ghost
+            : race
+              ? race.ghost
+              : parseGhost(read(ghostKey(boardIn(chosen.current, owned.current))), mode);
         // The clock starts at once, so put the car back in its own clothes first.
         runtime.current.dress(owned.current.look, build ?? STOCK);
-        runtime.current.play(true, mode, rival, build);
+        runtime.current.play(true, mode, rival, build, race?.seed);
       } else runtime.current.play(false);
     },
-    [filmRace],
+    [openDaily],
   );
-  const change = useCallback(
-    <K extends keyof Settings>(key: K, value: Settings[K]) => {
-      // The film's fixed race settings and temporary ghost never replace the player's setup.
-      const changed = { ...chosen.current, [key]: value };
-      const next = filmRace ? filmGrid(changed) : changed;
-      chosen.current = next;
-      setSettings(next);
-      if (!filmRace || key !== "ghost") {
-        preferences.current = { ...preferences.current, [key]: value };
-        write(settingsKey, JSON.stringify(preferences.current));
-      }
-      // A different graphics path is a new renderer, built by the effect below.
-      if (key !== "graphics" && key !== "webgpu") runtime.current?.configure(next);
-    },
-    [filmRace],
-  );
+  const change = useCallback(<K extends keyof Settings>(key: K, value: Settings[K]) => {
+    // A race's own rules and its temporary ghost never replace the player's setup.
+    const race = lane.current;
+    const changed = { ...chosen.current, [key]: value };
+    const next = race ? applyGrid(changed, race) : changed;
+    chosen.current = next;
+    setSettings(next);
+    if (!race?.ghost || key !== "ghost") {
+      preferences.current = { ...preferences.current, [key]: value };
+      write(settingsKey, JSON.stringify(preferences.current));
+    }
+    // A different graphics path is a new renderer, built by the effect below.
+    if (key !== "graphics" && key !== "webgpu") runtime.current?.configure(next);
+  }, []);
+  const pick = (next: Choice) => {
+    if (next === "daily") return openDaily();
+    if (lane.current) enter(null);
+    change("event", next);
+  };
   const toggleOptions = useCallback((on: boolean) => {
     panel.current = on;
     setOptions(on);
@@ -250,7 +321,7 @@ export function Joyride({ filmRace = false }: { filmRace?: boolean }) {
     panel.current = on;
     setOptions(false);
     setInGarage(on);
-    const build = buildFor(chosen.current, owned.current);
+    const build = lane.current ? lane.current.build : buildFor(chosen.current, owned.current);
     if (!on) runtime.current?.dress(owned.current.look, build ?? STOCK);
   }, []);
   const pause = useCallback(() => {
@@ -276,15 +347,32 @@ export function Joyride({ filmRace = false }: { filmRace?: boolean }) {
     // Read storage once, before the renderer is built from it.
     const base = defaults(matchMedia("(prefers-reduced-motion: reduce)").matches);
     preferences.current = restore(read(settingsKey), base);
-    chosen.current = filmRace ? filmGrid(preferences.current) : preferences.current;
     kept.current = eachBoard((on) => readBest(on, read));
     owned.current = parseGarage(read(garageKey));
+    contracts.current = parseBook(read(BOOK_KEY));
+    daily.current = parseDaily(read(DAILY_KEY), dayOf(new Date()));
     setGarage(owned.current);
-    setSettings(chosen.current);
     setRecords(kept.current);
+    setBook(contracts.current);
+    setToday(daily.current);
     enableTouch(matchMedia("(any-pointer:coarse)").matches);
-    setRestored(true);
-  }, [filmRace]);
+    if (code === null) {
+      enter(film ? FILM_GRID : null);
+      setRestored(true);
+      return;
+    }
+    // Read the link first, so that the renderer is built once and for the right race.
+    let alive = true;
+    void unpackChallenge(code).then((race) => {
+      if (!alive) return;
+      setBadLink(!race);
+      enter(race && challengeGrid(race));
+      setRestored(true);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [film, code, enter]);
 
   useEffect(() => {
     if (!restored) return;
@@ -370,7 +458,7 @@ export function Joyride({ filmRace = false }: { filmRace?: boolean }) {
       const keys = {
         throttle: down.has("gas"),
         brake: down.has("brake"),
-        steer: Number(down.has("right")) - Number(down.has("left")),
+        steer: Number(down.has("right")) - Number(down.has("left")) || wheel.current,
         boost: down.has("nitro"),
         handbrake: down.has("drift"),
         ram: tapped.current || Number(down.has("ramRight")) - Number(down.has("ramLeft")),
@@ -388,13 +476,15 @@ export function Joyride({ filmRace = false }: { filmRace?: boolean }) {
       cut?: Cut | null,
     ) {
       if (!alive) return;
+      const race = lane.current;
+      latest.current = state;
       instruments(hud.current!, state, {
         touch: auto.current,
         pad: padInUse,
         view,
         fps: showFps.current ? fps : undefined,
         gap,
-        filmRace,
+        rival: race?.target?.name,
         cut,
         settings: chosen.current,
       });
@@ -421,23 +511,66 @@ export function Joyride({ filmRace = false }: { filmRace?: boolean }) {
             ? "Duel · " + duelGap(state) + " · "
             : "") +
         view +
-        (filmRace && gap !== undefined
-          ? " · Film gap " + (gap < 0 ? "−" : "+") + Math.abs(gap).toFixed(2) + " s"
+        (race?.target && gap !== undefined
+          ? " · " +
+            race.target.name +
+            " gap " +
+            (gap < 0 ? "−" : "+") +
+            Math.abs(gap).toFixed(2) +
+            " s"
           : "");
       if (stats.current && stats.current.value !== value) stats.current.value = value;
       if (state.status === "running") return;
-      const on = boardOf(state);
-      const before = kept.current[on];
-      const { record, fresh, fastest } = improve(before, state);
-      if (state.status === "escaped") {
-        kept.current = { ...kept.current, [on]: record };
-        setRecords(kept.current);
-        write(recordKey(on), JSON.stringify(record));
-        if (fastest) write(ghostKey(on), JSON.stringify(runtime.current!.recording()));
+      const escaped = state.status === "escaped";
+      const built = owned.current.build;
+      const lent = borrowed(state, built);
+      const board = counts(state, built);
+      const dated = !board && !!race?.day && race.day === daily.current.day;
+      const recording = escaped ? runtime.current!.recording() : null;
+      let previous = 0;
+      let fresh: Outcome["fresh"] = [];
+      if (board) {
+        const on = boardOf(state);
+        const before = kept.current[on];
+        const better = improve(before, state);
+        previous = before.time;
+        fresh = better.fresh;
+        if (recording) {
+          kept.current = { ...kept.current, [on]: better.record };
+          setRecords(kept.current);
+          write(recordKey(on), JSON.stringify(better.record));
+          if (better.fastest) write(ghostKey(on), JSON.stringify(recording));
+        }
+      } else if (dated) {
+        previous = daily.current.time;
+        if (recording) {
+          daily.current = improveDaily(daily.current, race.day!, state, recording);
+          setToday(daily.current);
+          write(DAILY_KEY, JSON.stringify(daily.current));
+        }
       }
-      const paid = payout(state);
-      if (paid) keepGarage({ ...owned.current, cash: owned.current.cash + paid });
-      setOutcome({ run: state, previous: before.time, fresh, paid });
+      // A car lent by a friend earns nothing, or a link could buy out the garage.
+      const paid = lent ? 0 : payout(state);
+      const settled = lent
+        ? { book: contracts.current, done: [], paid: 0 }
+        : settle(contracts.current, state);
+      const earned = paid + settled.paid;
+      if (!lent) keepBook(settled.book);
+      if (earned) keepGarage({ ...owned.current, cash: owned.current.cash + earned });
+      setOutcome({
+        run: state,
+        grid: race,
+        race: race ? raceIn(race, chosen.current, owned.current) : boardOf(state),
+        timed: board || dated,
+        lent,
+        previous,
+        fresh,
+        paid,
+        bonus: settled.paid,
+        done: settled.done,
+        send:
+          recording && challengeFrom(state, recording, owned.current.look.plate, race?.day ?? null),
+      });
       show(state.status);
     }
     function fail() {
@@ -480,7 +613,7 @@ export function Joyride({ filmRace = false }: { filmRace?: boolean }) {
         }
         runtime.current = game;
         game.configure(chosen.current);
-        const build = buildFor(chosen.current, owned.current);
+        const build = lane.current ? lane.current.build : buildFor(chosen.current, owned.current);
         game.dress(owned.current.look, build ?? STOCK);
         show("ready");
       })
@@ -555,10 +688,10 @@ export function Joyride({ filmRace = false }: { filmRace?: boolean }) {
     toggleOptions,
     toggleGarage,
     keepGarage,
+    keepBook,
     closeReplay,
     restored,
     graphics,
-    filmRace,
   ]);
 
   function hold(action: Action) {
@@ -598,6 +731,14 @@ export function Joyride({ filmRace = false }: { filmRace?: boolean }) {
               ? "Wrecked"
               : "Pine Gap";
   const startMenu = !paused && !result && !options;
+  const picked: Choice = grid ? "daily" : event;
+  const conditions = grid ? (
+    <DailyTerms grid={grid} />
+  ) : (
+    <Difficulty settings={settings} change={change} />
+  );
+  // The controls make way for the contracts once a run has been driven. Pause always has them.
+  const keysShown = paused || (startMenu && (locked || !book.runs));
   return (
     <main className={"joy " + (playing ? "joy-live" : "")}>
       <canvas
@@ -653,12 +794,18 @@ export function Joyride({ filmRace = false }: { filmRace?: boolean }) {
           </div>
           {touch && (
             <div className={"joy-pedals" + (fighting ? " joy-brawl" : "")}>
-              <button aria-label="Steer left" {...hold("left")}>
-                <ChevronLeft />
-              </button>
-              <button aria-label="Steer right" {...hold("right")}>
-                <ChevronRight />
-              </button>
+              {settings.touchSteer === "slide" ? (
+                <SteerPad steer={turn} />
+              ) : (
+                <>
+                  <button aria-label="Steer left" {...hold("left")}>
+                    <ChevronLeft />
+                  </button>
+                  <button aria-label="Steer right" {...hold("right")}>
+                    <ChevronRight />
+                  </button>
+                </>
+              )}
               {fighting && (
                 <>
                   <button aria-label="Ram left" className="joy-jab" {...hold("ramLeft")}>
@@ -684,7 +831,8 @@ export function Joyride({ filmRace = false }: { filmRace?: boolean }) {
           runtime={runtime.current}
           garage={garage}
           change={keepGarage}
-          stock={settings.stock}
+          // A daily run is always stock. The switch is about every other race.
+          stock={preferences.current.stock}
           setStock={(on) => change("stock", on)}
           close={() => toggleGarage(false)}
         />
@@ -699,10 +847,10 @@ export function Joyride({ filmRace = false }: { filmRace?: boolean }) {
         >
           <div className="joy-nav">
             <a
-              href={filmRace ? "/joyride" : "/"}
-              aria-label={filmRace ? "All events" : "Back to Pine Gap"}
+              href={locked ? "/joyride" : "/"}
+              aria-label={locked ? "All events" : "Back to Pine Gap"}
             >
-              <ArrowLeft size={17} /> <span>{filmRace ? "All events" : "Pine Gap"}</span>
+              <ArrowLeft size={17} /> <span>{locked ? "All events" : "Pine Gap"}</span>
             </a>
             <button aria-pressed={fpsVisible} title="Frame rate (F)" onClick={toggleFps}>
               FPS
@@ -735,26 +883,36 @@ export function Joyride({ filmRace = false }: { filmRace?: boolean }) {
               settings={settings}
               change={change}
               running={paused}
-              filmRace={filmRace}
+              grid={grid}
               close={() => toggleOptions(false)}
             />
           ) : (
-            <div className="joy-content">
+            <div className={"joy-content" + (result || paused ? " joy-split" : "")}>
               <div className="joy-kicker">
-                <i /> {result || paused ? "Pine Gap  /  Joyride" : "Northern Territory / Australia"}
+                <i />{" "}
+                {grid?.kind === "challenge"
+                  ? "Challenge from " + grid.target!.name
+                  : result || paused
+                    ? "Pine Gap  /  Joyride"
+                    : "Northern Territory / Australia"}
               </div>
               <h1 className={result || paused ? "joy-outcome" : ""}>
                 {title}
                 {!result && !paused && <span>Joyride</span>}
               </h1>
-              {startMenu && !filmRace && <Events settings={settings} change={change} />}
-              {filmRace && <FilmTarget run={result} />}
-              {outcome ? (
-                <Summary outcome={outcome} filmRace={filmRace} />
-              ) : (
-                <Briefing settings={settings} touch={touch} pad={pad} filmRace={filmRace} />
+              {badLink && startMenu && (
+                <p className="joy-notice" role="status">
+                  That challenge link is damaged or out of date. Ask for it again, or pick an event.
+                </p>
               )}
-              {startMenu && !filmRace && <Difficulty settings={settings} change={change} />}
+              {startMenu && !locked && <Events picked={picked} pick={pick} />}
+              {locked && <Rival grid={grid} run={result} />}
+              {outcome ? (
+                <Headline outcome={outcome} book={book} />
+              ) : (
+                <Briefing settings={settings} touch={touch} pad={pad} grid={grid} lent={lent} />
+              )}
+              {startMenu && !locked && conditions}
               {performance && (
                 <div className="joy-fps" aria-label="Frame timing">
                   <b>{performance.fps.toFixed(1)} FPS average</b> · {performance.seconds.toFixed(1)}{" "}
@@ -787,29 +945,32 @@ export function Joyride({ filmRace = false }: { filmRace?: boolean }) {
                         ? loading + "…"
                         : paused
                           ? "Resume"
-                          : outcome && boardOf(outcome.run) === boardIn(settings, garage)
+                          : outcome?.race === raceIn(grid, settings, garage)
                             ? "Run it back"
-                            : filmRace
-                              ? "Race the film"
-                              : event === "rush"
-                                ? "Start Dome Rush"
-                                : event === "duel"
-                                  ? "Start duel"
-                                  : fighting
-                                    ? "Start takedown"
-                                    : "Start pursuit"}
+                            : locked
+                              ? "Race " + (grid.kind === "film" ? "the film" : grid.target!.name)
+                              : grid
+                                ? "Start daily run"
+                                : event === "rush"
+                                  ? "Start Dome Rush"
+                                  : event === "duel"
+                                    ? "Start duel"
+                                    : fighting
+                                      ? "Start takedown"
+                                      : "Start pursuit"}
                       {screen === "loading" ? (
                         <LoaderCircle className="joy-loader" size={18} />
                       ) : (
                         <ChevronRight />
                       )}
                     </button>
+                    {outcome?.send && <ShareRun race={outcome.send} touch={touch} />}
                     {(paused || result) && runtime.current?.hasReplay && (
                       <button className="joy-restart" onClick={watch}>
                         <Clapperboard size={16} /> Crash replay
                       </button>
                     )}
-                    {!paused && !filmRace && (
+                    {!paused && !locked && (
                       <button
                         className="joy-restart"
                         disabled={screen === "loading"}
@@ -819,7 +980,7 @@ export function Joyride({ filmRace = false }: { filmRace?: boolean }) {
                         <b>${garage.cash.toLocaleString("en-US")}</b>
                       </button>
                     )}
-                    {filmRace && !paused && (
+                    {grid?.kind === "film" && !paused && (
                       <a className="joy-screening" href="/joyride?watch=rush">
                         <Clapperboard size={16} /> Watch film
                       </a>
@@ -834,29 +995,55 @@ export function Joyride({ filmRace = false }: { filmRace?: boolean }) {
                           onClick={leaveRun}
                           title="Leave this run without banking its earnings"
                         >
-                          <Flag size={16} /> {filmRace ? "Exit run" : "Exit to events"}
+                          <Flag size={16} /> {locked ? "Exit run" : "Exit to events"}
                         </button>
                       </>
                     ) : (
+                      startMenu &&
+                      best &&
                       best.time > 0 && (
                         <strong>
-                          Best {mode} · {best.time.toFixed(2)} s ·{" "}
-                          {best.score.toLocaleString("en-US")} pts · {best.medals.length}/
-                          {medalsFor(fighting).length} medals
+                          Best {best.medals ? mode : "today"} · {best.time.toFixed(2)} s ·{" "}
+                          {best.score.toLocaleString("en-US")} pts
+                          {best.medals &&
+                            ` · ${best.medals.length}/${medalsFor(fighting).length} medals`}
                         </strong>
                       )
                     )}
                   </>
                 )}
               </div>
-              {outcome && (
+              {outcome ? (
                 <>
-                  <Medals outcome={outcome} medals={records[boardOf(outcome.run)].medals} />
-                  {!filmRace && <Events settings={settings} change={change} />}
-                  {!filmRace && <Difficulty settings={settings} change={change} />}
+                  <div className="joy-more">
+                    {!outcome.lent && (
+                      <Contracts
+                        book={book}
+                        run={outcome.run}
+                        swap={(id) => keepBook(swap(book, id))}
+                      />
+                    )}
+                    {outcome.timed && !outcome.grid?.day && (
+                      <Medals outcome={outcome} medals={records[boardOf(outcome.run)].medals} />
+                    )}
+                  </div>
+                  {!locked && <Events picked={picked} pick={pick} />}
+                  {!locked && conditions}
+                  <Statistics outcome={outcome} />
                 </>
+              ) : (
+                !lent &&
+                (paused || (book.runs > 0 && !locked)) && (
+                  <div className="joy-more">
+                    <Contracts
+                      book={book}
+                      run={paused ? latest.current : null}
+                      swap={paused ? undefined : (id) => keepBook(swap(book, id))}
+                    />
+                  </div>
+                )
               )}
-              {pad ? (
+              {!keysShown ? null : pad ? (
                 <p className="joy-keys">
                   <kbd>RT</kbd> gas · <kbd>LT</kbd> brake · <kbd>A</kbd> or <kbd>RB</kbd> nitro ·{" "}
                   <kbd>B</kbd> + turn to drift
@@ -868,7 +1055,8 @@ export function Joyride({ filmRace = false }: { filmRace?: boolean }) {
                 </p>
               ) : touch ? (
                 <p className="joy-keys">
-                  Auto gas is on. Hold Drift in a turn. Drag the view to look sideways.
+                  Auto gas is on. {settings.touchSteer === "slide" && "Slide your thumb to steer. "}
+                  Hold Drift in a turn. Drag the view to look sideways.
                 </p>
               ) : (
                 <p className="joy-keys">
@@ -880,130 +1068,12 @@ export function Joyride({ filmRace = false }: { filmRace?: boolean }) {
                   <kbd>F</kbd> FPS · <kbd>Esc</kbd> pause · <kbd>R</kbd> retry
                 </p>
               )}
-              {startMenu && !filmRace && <JoyrideFilmLinks />}
+              {startMenu && !locked && <JoyrideFilmLinks />}
             </div>
           )}
           {startMenu && <CourseProfile event={event} />}
         </section>
       )}
     </main>
-  );
-}
-
-/** What happened, in numbers. The difference to your last best is printed, not judged. */
-function duelFinish(run: JoyrideState) {
-  const metres = Math.abs(run.police[0].s - run.car.s);
-  const margin = metres < 0.5 ? "less than a metre" : Math.round(metres) + " m";
-  return run.status === "escaped"
-    ? "You beat the gold coupé by " + margin + "."
-    : "The gold coupé won by " + margin + ". Try a side ram as it draws level.";
-}
-
-function Summary({
-  outcome: { run, previous, paid },
-  filmRace,
-}: {
-  outcome: Outcome;
-  filmRace: boolean;
-}) {
-  const escaped = run.status === "escaped";
-  const game = run.takedown;
-  const difference = run.elapsed - previous;
-  return (
-    <div className="joy-summary">
-      <p>
-        {run.status === "outrun" || (escaped && game?.duel)
-          ? duelFinish(run)
-          : run.status === "busted"
-            ? "They boxed you in. Take the open side, or use nitrous to break through."
-            : run.status === "timeout"
-              ? game?.rush
-                ? "Time ran out. Hit a cruiser as its warning flashes to earn four seconds."
-                : "Time ran out. Save a boost for the straights."
-              : run.status === "wrecked"
-                ? filmRace
-                  ? "The car has taken all it can. Save a ram for when a cruiser flashes its warning."
-                  : game
-                    ? "The car has taken all it can. Armour from the garage buys more hits."
-                    : "Air One finished the car. Leave the red marker as soon as it stops following you."
-                : "You beat the lockdown with " + (run.limit - run.elapsed).toFixed(1) + " s left."}
-      </p>
-      <div>
-        <b>{Math.floor(run.score).toLocaleString("en-US")} pts</b> {run.elapsed.toFixed(2)} s ·{" "}
-        {game
-          ? game.log.length + (game.log.length === 1 ? " takedown" : " takedowns")
-          : run.jumps + "/3 jumps"}
-      </div>
-      {game && (
-        <p>
-          <b>${paid.toLocaleString("en-US")} earned</b>
-          {game.rush && <> · Dome Rush +{run.limit - RULES[run.mode].rush} s</>}
-          {game.duel && (
-            <>
-              {" "}
-              ·{" "}
-              {count(
-                game.log.filter((event) => event.rival).length,
-                "rival takedown",
-                "rival takedowns",
-              )}
-            </>
-          )}
-          <br />
-          Best chain {game.bestChain} · Near misses {game.nearMisses} · Oncoming{" "}
-          {Math.floor(game.oncoming)} m · Crashes {game.crashes}
-          {game.collisions > 0 && (
-            <>
-              <br />
-              {count(game.collisions, "wreck collision", "wreck collisions")} · Hardest hit{" "}
-              {Math.round(game.biggestHit / 1000).toLocaleString("en-US")} kJ
-            </>
-          )}
-        </p>
-      )}
-      <p>
-        {escaped && previous > 0 && (
-          <>
-            Previous best {previous.toFixed(2)} s, difference {difference < 0 ? "−" : "+"}
-            {Math.abs(difference).toFixed(2)} s
-            <br />
-          </>
-        )}
-        Best jump {Math.round(run.bestJump)} m · Longest drift {Math.floor(run.longestDrift)} m ·{" "}
-        {Math.floor(run.driftPoints).toLocaleString("en-US")} drift pts
-        <br />
-        {!game && `Rams dodged ${run.dodges} · Blocks broken ${run.breaks} · `}Bodywork{" "}
-        {Math.round((1 - run.damage) * 100)}%
-        {run.heli && (
-          <>
-            <br />
-            Missiles dodged {run.evaded} · Direct hits {run.struck}
-          </>
-        )}
-      </p>
-    </div>
-  );
-}
-
-function Medals({ outcome: { run, fresh }, medals }: { outcome: Outcome; medals: ChallengeId[] }) {
-  return (
-    <ul className="joy-medals" aria-label="Medals">
-      {medalsFor(!!run.takedown).map((c) => {
-        const won = medals.includes(c.id);
-        return (
-          <li key={c.id} className={won ? "joy-won" : ""}>
-            <i aria-hidden="true">{won ? "★" : "☆"}</i>
-            <span>
-              {c.name}
-              {fresh.includes(c.id) && <em> New</em>}
-              <small>
-                {c.goal(run.mode)}
-                <span className="sr-only">{won ? ", earned" : ", not earned yet"}</span>
-              </small>
-            </span>
-          </li>
-        );
-      })}
-    </ul>
   );
 }
