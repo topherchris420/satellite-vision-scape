@@ -46,7 +46,11 @@ export function buildBvh(positions: ArrayLike<number>, indices: ArrayLike<number
   const order = new Uint32Array(n);
   for (let i = 0; i < n; i++) order[i] = i;
 
-  const out: number[] = [];
+  // A binary tree with n nonempty leaves has at most 2n - 1 nodes.
+  // Reserve the scratch records once. Repeatedly extending a sparse JS
+  // array by two records can reallocate the whole tree on every split.
+  const out = new Float32Array(Math.max(1, 2 * n - 1) * 8);
+  let allocated = 1;
   let depth = 0;
   const binLo = new Float32Array(BINS * 3);
   const binHi = new Float32Array(BINS * 3);
@@ -63,7 +67,6 @@ export function buildBvh(positions: ArrayLike<number>, indices: ArrayLike<number
 
   // Iterative build with an explicit stack: [first, count, nodeIndex, level].
   const stack: number[] = [0, n, 0, 0];
-  out.length = 8;
   while (stack.length) {
     const level = stack.pop()!;
     const node = stack.pop()!;
@@ -201,10 +204,8 @@ export function buildBvh(positions: ArrayLike<number>, indices: ArrayLike<number
       mid = i;
       if (mid === first || mid === first + count) mid = first + (count >> 1);
     }
-    const left = out.length / 8;
-    out.length += 8;
-    const right = out.length / 8;
-    out.length += 8;
+    const left = allocated++;
+    const right = allocated++;
     // Left child is always node + 1 in the final layout, so it is renumbered below.
     out[o + 3] = right;
     out[o + 7] = 0;
@@ -214,7 +215,7 @@ export function buildBvh(positions: ArrayLike<number>, indices: ArrayLike<number
   }
 
   // Reorder depth first so that every inner node's left child follows it directly.
-  const count = out.length / 8;
+  const count = allocated;
   const nodes = new Float32Array(count * 8);
   const map = new Int32Array(count).fill(-1);
   let next = 0;
