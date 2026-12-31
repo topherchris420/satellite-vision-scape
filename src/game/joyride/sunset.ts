@@ -10,10 +10,96 @@ import { DECODE_SKY } from "./skylight";
 // One direction for the visible sun, vehicle highlights and cast shadows.
 export const SUN = new T.Vector3(0.31, 0.18, -1).normalize();
 
-// The creek, tracks and surrounding red sand recede through the same dust.
-export const GROUND_HAZE = `float groundHaze(float depth) {
-  return 1. - exp(-.000036 * depth * depth);
+// The creek, tracks and red sand recede through the same dust as what stands on them.
+export const GROUND_HAZE = `float groundHaze(float depth, float mist) {
+  return 1. - exp(-mist * mist * depth * depth);
 }`;
+
+/** Four random numbers for a cell of the ground. */
+const LOT = `vec4 lot(vec2 p){
+       vec4 q=fract(p.xyxy*vec4(.1031,.1030,.0973,.1099));
+       q+=dot(q,q.wzxy+33.33);
+       return fract((q.xxyz+q.yzzw)*q.zywx);
+     }`;
+
+/**
+ * Open desert, close enough to touch. Wind sorts it: pale sand in long drifts
+ * with ripples across the wind, a dark crust between them, and stones where the
+ * sand has blown away. It sets the colour and the slope, and says how much of
+ * the sun small stones keep off the ground behind them. Light graphics leave out
+ * the stones and the swells.
+ */
+const DESERT = `
+     #ifdef SOFT_SHADOW
+     ${LOT}
+     // Stones: slope in xy, tone in z, cover in w. \`shade\` is what they cast.
+     vec4 pebbles(vec2 p, vec2 away, float most, float few, out float shade){
+       vec2 cell=floor(p), f=p-cell; vec4 top=vec4(0.,0.,.5,0.); shade=0.;
+       for(int y=-1;y<=1;y++) for(int x=-1;x<=1;x++){
+         vec2 g=vec2(float(x),float(y));
+         vec4 h=lot(cell+g);
+         if(h.z>few) continue;
+         vec2 r=(f-g-h.xy)/(most*(.28+.72*h.w*h.w));
+         float a=atan(r.y,r.x);
+         float d=dot(r,r)*(1.+.24*sin(a*3.+h.x*40.)+.14*sin(a*5.+h.y*30.));
+         if(1.-d>top.w) top=vec4(r*sqrt(clamp(d,0.,1.)),fract(h.z*57.),1.-d);
+         float u=dot(r,away), v=abs(dot(r,vec2(-away.y,away.x)));
+         shade=max(shade,(1.-smoothstep(.5,1.05,v+.16*max(u,0.)))*smoothstep(-.3,.4,u)*(1.-smoothstep(1.2,3.2,u)));
+       }
+       return top;
+     }
+     #endif
+     void desert(vec2 p, vec4 sand, out vec3 color, out vec2 slope, out float shade, out float grit){
+       const vec2 wind=vec2(.438,-.899);
+       vec2 q=vec2(dot(p,wind),dot(p,vec2(-wind.y,wind.x)));
+       vec4 far=texture2D(noiseMap,q*vec2(.00007,.00019)+.23);
+       vec2 bent=q+(far.rg-.5)*17.;
+       vec4 mid=texture2D(noiseMap,bent*vec2(.00031,.00083));
+       vec4 near=texture2D(noiseMap,bent*vec2(.0013,.0029)+.41);
+       vec4 fine=texture2D(noiseMap,p*.0093);
+       float drift=.40*far.b+.34*mid.r+.18*near.g+.08*fine.r;
+       grit=(near.r-.5)*1.5+(mid.a-.5)*.6;
+       vec2 tilt=vec2(0.);
+       #ifdef SOFT_SHADOW
+       // Low swells. Their sides catch the sun or lose it.
+       const vec2 e=vec2(.0021,0.);
+       vec2 at=p*.00071+.13;
+       vec2 swell=vec2(texture2D(noiseMap,at-e.xy).b-texture2D(noiseMap,at+e.xy).b,
+         texture2D(noiseMap,at-e.yx).b-texture2D(noiseMap,at+e.yx).b);
+       tilt=swell*.62;
+       #endif
+       float loose=smoothstep(.40,.58,drift);
+       vec3 c=mix(vec3(.33,.112,.052),vec3(.60,.290,.158),smoothstep(.34,.55,drift));
+       c=mix(c,vec3(.84,.545,.350),.78*smoothstep(.50,.66,drift+.10*(near.b-.5)));
+       c*=(.66+.50*sand.b)*(.84+.32*fine.g)*(.90+.20*near.r);
+       tilt+=(sand.rg-.5)*mix(1.05,.42,loose);
+       // Ripples stand across the wind. Noise in the phase makes them fork and stop.
+       float phase=q.x*21.+7.*mid.g+5.*near.r+1.7*fine.b;
+       float blur=fwidth(phase);
+       float crest=sin(phase+.55*sin(phase));
+       float combed=loose*smoothstep(.36,.60,near.b*.6+mid.b*.4)*(1.-smoothstep(.7,2.4,blur));
+       tilt+=wind*cos(phase+.55*sin(phase))*combed*.30;
+       c*=1.+.13*crest*combed;
+       shade=0.;
+       #ifdef SOFT_SHADOW
+       float close=1.-smoothstep(26.,64.,depth);
+       if(close>0.){
+         vec2 away=-normalize(sun.xz);
+         float s1,s2, bare=1.-.80*loose;
+         vec4 big=pebbles(p*1.15,away,.17,.10+.42*bare*mid.a,s1);
+         vec4 small=pebbles(p*5.1+7.3,away,.25,.16+.62*bare*near.a,s2);
+         vec2 w=fwidth(p);
+         float seen=max(w.x,w.y);
+         float k1=close*(1.-smoothstep(.10,.34,seen)), k2=close*(1.-smoothstep(.030,.095,seen));
+         float o1=smoothstep(.0,.16,big.w)*k1, o2=smoothstep(.0,.22,small.w)*k2;
+         vec3 t1=mix(vec3(.21,.088,.052),vec3(.66,.42,.285),big.z*big.z), t2=mix(vec3(.17,.082,.056),vec3(.74,.50,.36),small.z*small.z);
+         c=mix(c,t2*(.7+.6*sand.b),o2); tilt=mix(tilt,small.xy*.95,o2);
+         c=mix(c,t1*(.7+.6*sand.b),o1); tilt=mix(tilt,big.xy*1.15,o1);
+         shade=max(s1*k1*(1.-o1),s2*k2*(1.-max(o1,o2))*.8);
+       }
+       #endif
+       color=c; slope=tilt;
+     }`;
 
 // A shared tile gives the asphalt three physical scales of variation and
 // breaks up the distant cloud banks. No image requests or per-frame noise.
@@ -38,9 +124,9 @@ export function noiseTile() {
 const metres = (v: number) => v.toFixed(3);
 
 /** `photo` is the HDRI. Without it the sky is drawn from the noise tile alone. */
-export function sunsetSky(tile: T.Texture, photo: T.Texture | null = null) {
+export function sunsetSky(tile: T.Texture, photo: T.Texture | null = null, lite = false) {
   const material = new T.ShaderMaterial({
-    defines: photo ? { PHOTO: 1 } : {},
+    defines: { ...(photo && { PHOTO: 1 }), FIBRES: lite ? 2 : 5 },
     uniforms: {
       photoMap: new T.Uniform(photo),
       haze: new T.Uniform(new T.Color(0xee9f78)),
@@ -69,17 +155,31 @@ export function sunsetSky(tile: T.Texture, photo: T.Texture | null = null) {
      // separate so the disc and cast shadows agree on the light direction.
      vec3 clearSky(vec3 v){
        float y=max(0.,v.y), mu=dot(v,dir), r=length(v-dir);
-       vec3 zenith=vec3(.032,.126,.39);
-       float air=exp(-y*6.7);
-       vec3 horizon=mix(vec3(.58,.68,.72),vec3(1.01,.54,.295),pow(max(mu,0.),5.));
+       vec3 zenith=vec3(.034,.148,.46);
+       float air=exp(-y*6.1);
+       vec3 horizon=mix(vec3(.56,.71,.82),vec3(1.05,.80,.55),pow(max(mu,0.),7.));
        vec3 light=mix(zenith,horizon,air)*(.8+.2*mu*mu);
-       // High, stretched wisps blown across the sun.
-       vec2 uv=v.xz/max(.045,y+.07)*vec2(.003,.011)+weather.x*vec2(.00031,.00017);
-       float ice=texture2D(noiseMap,uv).b+.53*texture2D(noiseMap,uv*2.4).r;
-       float cirrus=smoothstep(.91,1.23,ice)*smoothstep(.04,.27,y);
-       light=mix(light,vec3(.98,.81,.67),cirrus*.34);
+       // Ice high up, combed out by the wind: broad banks decide where, and
+       // ever finer fibres along the wind decide how much.
+       vec2 q=v.xz/(y+.13)+weather.x*vec2(.0021,.0012);
+       q=vec2(dot(q,vec2(.88,.47)),dot(q,vec2(-.47,.88)));
+       vec2 bend=texture2D(noiseMap,q*.0035+.31).rg-.5;
+       q+=bend*vec2(.5,1.1);
+       float bank=texture2D(noiseMap,q*vec2(.0021,.0043)+.17).b*.62+texture2D(noiseMap,q*vec2(.0052,.0110)).r*.38;
+       float fibre=0., part=.5;
+       vec2 comb=q*vec2(.0062,.0310);
+       for(int i=0;i<FIBRES;i++){
+         fibre+=part*texture2D(noiseMap,comb).g;
+         comb=comb*vec2(1.83,2.07)+vec2(.37,.11)+bend*.004;
+         part*=.56;
+       }
+       // Light graphics stop early. Add what the rest would average.
+       fibre+=.5*(part/.44-.0626);
+       float cirrus=smoothstep(.43,.76,bank)*smoothstep(.34,.86,fibre+.34*(bank-.5));
+       cirrus*=smoothstep(.03,.22,y);
+       light=mix(light,mix(vec3(.80,.86,.93),vec3(1.06,.90,.72),pow(max(mu,0.),3.)),cirrus*.54);
        float scatter=.009/pow(.019+max(0.,1.-mu),1.12);
-       light+=vec3(1.,.63,.28)*(scatter+2.66*exp(-r*58.));
+       light+=vec3(1.,.72,.40)*(scatter+2.66*exp(-r*58.));
        float edge=max(.0006,fwidth(r)*.62);
        light+=vec3(46.,38.,25.)*(1.-smoothstep(.0047-edge,.0047+edge,r));
        light=mix(light,haze,.77*exp(-y*29.));
@@ -209,6 +309,7 @@ export function ranges(tile: T.Texture, lite = false) {
   g.setAttribute("place", new T.Float32BufferAttribute(place, 4));
   g.setIndex(back);
   const material = new T.ShaderMaterial({
+    defines: lite ? {} : { GULLIES: 1 },
     side: T.DoubleSide,
     depthWrite: false,
     uniforms: {
@@ -230,6 +331,15 @@ export function ranges(tile: T.Texture, lite = false) {
        vec3 n=normalize(face);
        float steep=1.-n.y;
        vec2 p=at.xz;
+       #ifdef GULLIES
+       // Gullies too fine for the mesh. Water runs down the face, so they do too.
+       vec2 fall=normalize(face.xz+vec2(1e-4)), along=vec2(-fall.y,fall.x);
+       vec2 g=p*.00009+vec2(0.,at.y*.00012);
+       float e=.0011;
+       float cut=texture2D(noiseMap,g+vec2(e,0.)).r-texture2D(noiseMap,g-vec2(e,0.)).r
+         +.6*(texture2D(noiseMap,g*2.7+vec2(e,.4)).g-texture2D(noiseMap,g*2.7-vec2(e,-.4)).g);
+       n=normalize(n+vec3(along.x,0.,along.y)*cut*smoothstep(.02,.22,steep)*.62);
+       #endif
        float broad=texture2D(noiseMap,p*.00031).r, patchy=texture2D(noiseMap,p*.0017).g, fine=texture2D(noiseMap,p*.011).b;
        // Red scree and quartzite, with spinifex and mulga wherever soil has caught.
        vec3 rock=mix(vec3(.30,.105,.055),vec3(.55,.25,.14),.55*patchy+.45*fine);
@@ -361,11 +471,7 @@ export function asphalt(
        varying vec3 wall;
      #endif
      ${GROUND_GLSL}
-     vec4 lot(vec2 p){
-       vec4 q=fract(p.xyxy*vec4(.1031,.1030,.0973,.1099));
-       q+=dot(q,q.wzxy+33.33);
-       return fract((q.xxyz+q.yzzw)*q.zywx);
-     }
+     ${LOT}
      // Loose stones of every size, the highest on top: its slope, its shade and
      // how far it stands up. Too far off to tell apart, they blend to an average.
      vec4 stones(vec2 p, float most){
@@ -626,6 +732,9 @@ export function shoulders(
       detailMap: new T.Uniform(detail),
       haze: new T.Uniform(new T.Color()),
       night: new T.Uniform(0),
+      mist: new T.Uniform(0.006),
+      /** 1 under a clear sky, where the ground is the brightest thing in view. */
+      clear: new T.Uniform(0),
     },
     vertexShader: `varying vec2 groundUV; varying vec3 ground; varying float depth;
      attribute vec4 wear; varying vec4 strip;
@@ -637,11 +746,12 @@ export function shoulders(
        depth=-eye.z;
        gl_Position=projectionMatrix*eye;
      }`,
-    fragmentShader: `uniform sampler2D noiseMap,detailMap; uniform vec3 haze,sun; uniform float night;
+    fragmentShader: `uniform sampler2D noiseMap,detailMap; uniform vec3 haze,sun; uniform float night,mist,clear;
      ${GROUND_HAZE}
      varying vec2 groundUV; varying vec3 ground; varying float depth;
      varying vec4 strip;
      ${GROUND_GLSL}
+     ${DESERT}
      void main(){
        vec2 p=groundUV;
        #ifdef HOLES
@@ -652,17 +762,16 @@ export function shoulders(
          if(craterReach(pits[i],dot(d,vec2(pitAt[i].z,-pitAt[i].w)),dot(d,pitAt[i].wz))<${(SKIRT * 0.9).toFixed(2)}) discard;
        }
        #endif
-       float soil=texture2D(noiseMap,p*.00045).r+.44*texture2D(noiseMap,p*.009).g+.58*texture2D(noiseMap,p*.12).b;
        vec4 sand=texture2D(detailMap,p/7.);
-       vec3 color=mix(vec3(.15,.047,.031),vec3(.52,.21,.079),smoothstep(.02,2.,soil));
-       color*=.25+1.26*sand.b+.6*(sand.g-.5);
-       // Two sizes of ripple, raked by the sun.
-       vec2 slope=(sand.rg-.5)*.9+(texture2D(detailMap,p/31.).rg-.5)*.8;
+       vec3 color; vec2 slope; float stony,grit;
+       desert(p,sand,color,slope,stony,grit);
+       // Rain turns sand dark and red.
+       color*=mix(vec3(.80,.55,.42),vec3(1.),clear);
        if(strip.w>.5){
          // The gravel, cut banks and tyre ruts pick up the surrounding
          // sand. Fade a clipped track away before the fictional barrier.
          float tip=smoothstep(0.,5.5,min(strip.y,strip.z));
-         float grit=clamp(soil-1.+.18*(sand.b-.5),-.72,.72);
+         grit=clamp(grit+.18*(sand.b-.5),-.72,.72);
          float d=abs(strip.x+.09*grit);
          float bed=tip*(1.-smoothstep(.79,1.19,d+.12*slope.x));
          if(strip.w<1.5){
@@ -682,13 +791,13 @@ export function shoulders(
          }
        }
        vec3 normal=normalize(vec3(slope.x,1.,slope.y));
-       float lit=sunlight(ground);
+       float lit=sunlight(ground)*(1.-.8*stony);
        color*=1.+(1.-night)*lit*clamp((dot(normal,sun)-sun.y)*2.2,-.7,2.2);
        #ifdef SOFT_SHADOW
          color*=mix(vec3(1.),vec3(.44,.43,.58),(1.-lit)*shadowPower);
        #endif
        vec3 fire=color*flares(ground,normal,1.);
-       gl_FragColor=vec4(mix(color*mix(vec3(.67,.68,.87),vec3(.075,.20,.32),night)+fire,haze,groundHaze(depth)),1.);
+       gl_FragColor=vec4(mix(color*mix(mix(vec3(.67,.68,.87),vec3(1.06,.99,.93),clear),vec3(.075,.20,.32),night)+fire,haze,groundHaze(depth,mist)),1.);
        #include <colorspace_fragment>
      }`,
   });
