@@ -3,6 +3,7 @@ import { mulberry32 } from "@/lib/freeroam/rng";
 import { heading, path } from "./course";
 import type { JoyrideState } from "./model";
 import { flash, RAIN, strikeClock } from "./presentation";
+import { STILL, type Streak } from "./speed";
 import { GRADE_GLSL, LOG_DEPTH } from "./film";
 
 /** A camera-relative volume snapped to a world-space lattice. Two vertices
@@ -30,33 +31,49 @@ export function rainfall(lite: boolean) {
       clock: new T.Uniform(0),
       density: new T.Uniform(0),
       velocity: new T.Uniform(new T.Vector3()),
+      rush: new T.Uniform(0),
+      grit: new T.Uniform(0),
     },
     vertexShader: `
       attribute float end;
-      uniform float clock,density;
+      uniform float clock,density,rush,grit;
       uniform vec3 velocity;
       varying float alpha;
       void main(){
-        vec3 fall=vec3(${RAIN.x},-${RAIN.low}.-fract(position.x)*${RAIN.span}.,${RAIN.z});
+        // Rain falls. Grit hangs over the road, and only shows itself at speed.
+        vec3 fall=mix(vec3(${RAIN.x},-${RAIN.low}.-fract(position.x)*${RAIN.span}.,${RAIN.z}),vec3(1.5,.0,.9),grit);
         vec3 p=position+clock*fall;
         p.xz=mod(p.xz-cameraPosition.xz+19.,38.)-19.;
-        p.y=mod(p.y,17.)-cameraPosition.y;
+        p.y=mod(p.y,mix(17.,2.3,grit))-cameraPosition.y;
         float d=length(p);
-        alpha=(.055+.135*density)*(.32+.68*end)*smoothstep(1.5,4.,d)*(1.-smoothstep(11.,19.,d));
-        p+=(fall-velocity)*(end-.5)*(.008+.01*fract(position.z));
+        alpha=mix(.055+.135*density,.20*rush,grit)*(.32+.68*end)*(1.+.5*rush)
+          *smoothstep(1.5,4.,d)*(1.-smoothstep(11.,19.,d))
+          *mix(1.,1.-smoothstep(.9,1.7,p.y+cameraPosition.y),grit);
+        p+=(fall-velocity)*(end-.5)*(.008+.01*fract(position.z))*(1.+rush);
         gl_Position=projectionMatrix*viewMatrix*vec4(cameraPosition+p,1.);
       }`,
-    fragmentShader: `varying float alpha;
-      void main(){gl_FragColor=vec4(.65,.84,1.,alpha);}`,
+    fragmentShader: `uniform float grit; varying float alpha;
+      void main(){gl_FragColor=vec4(mix(vec3(.65,.84,1.),vec3(1.,.83,.62),grit),alpha);}`,
   });
   const lines = new T.LineSegments(geometry, material);
   lines.frustumCulled = false;
   lines.renderOrder = 110;
   return {
     lines,
-    update(t: number, rain: number, speed: number, angle: number, reduced: boolean) {
+    update(
+      t: number,
+      rain: number,
+      speed: number,
+      angle: number,
+      reduced: boolean,
+      rush = 0,
+      dry = false,
+    ) {
       const density = reduced ? rain * 0.18 : rain;
-      geometry.setDrawRange(0, 2 * Math.floor(count * density));
+      const dust = dry && !reduced && rush > 0.12 ? 0.16 : 0;
+      geometry.setDrawRange(0, 2 * Math.floor(count * (dry ? dust : density)));
+      material.uniforms.rush.value = rush;
+      material.uniforms.grit.value = +dry;
       material.uniforms.clock.value = reduced ? t * 0.35 : t;
       material.uniforms.density.value = density;
       const v = reduced ? 0 : speed;
@@ -156,6 +173,7 @@ export function lens(lite: boolean) {
       packDepth: new T.Uniform(0),
       pixel: new T.Uniform(new T.Vector2()),
       blur: new T.Uniform(0),
+      car: new T.Uniform(new T.Vector4()),
       night: new T.Uniform(0),
     },
     vertexShader: `varying vec2 st;
@@ -167,6 +185,8 @@ export function lens(lite: boolean) {
       ${LOG_DEPTH}
       uniform vec2 pixel;
       uniform float blur,night;
+      // The player's car on the screen: its middle, and half its size.
+      uniform vec4 car;
       ${GRADE_GLSL}
       vec3 light(vec2 p){
         vec3 v=texture2D(frame,p).rgb;
@@ -174,9 +194,16 @@ export function lens(lite: boolean) {
       }
       void main(){
         vec3 c=texture2D(frame,st).rgb;
-        vec2 axis=st-vec2(.5,.56);
-        vec2 dr=axis*blur*smoothstep(.13,.56,length(axis));
-        if(blur>0.) c=.5*c+.25*(texture2D(frame,st+dr).rgb+texture2D(frame,st-dr).rgb);
+        vec2 axis=st-vec2(.5,.54);
+        vec2 dr=axis*blur*smoothstep(.10,.56,length(axis));
+        if(car.z>0.) dr*=smoothstep(.75,1.35,length((st-car.xy)/car.zw));
+        if(blur>0.){
+          // Spread the taps by a different share at each pixel, or they show as echoes.
+          float grain=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
+          vec3 sum=c;
+          for(float i=0.;i<6.;i++) sum+=texture2D(frame,st+dr*((i+grain)/3.-1.)).rgb;
+          c=sum/7.;
+        }
         #ifdef LITE
         // At low speed the lamp sprites are glow enough on portable systems.
         if(blur>0.)
@@ -194,6 +221,7 @@ export function lens(lite: boolean) {
       }`,
   });
   const plane = new T.PlaneGeometry(2, 2);
+  const at = new T.Vector3();
   scene.add(new T.Mesh(plane, material));
   return {
     /** What the world is drawn to. Its shaders have to be compiled for this. */
@@ -206,10 +234,29 @@ export function lens(lite: boolean) {
       speed: number,
       night: number,
       packDepth = false,
+      streak: Streak = STILL,
+      car?: T.Vector3,
     ) {
       material.uniforms.plane.value.set(eye.near, eye.far);
       material.uniforms.packDepth.value = +packDepth;
-      const blur = T.MathUtils.smoothstep(speed, lite ? 41 : 34, 57) * 0.009;
+      const blur =
+        T.MathUtils.smoothstep(speed, lite ? 41 : 34, 57) * 0.009 +
+        0.022 * Math.max(0, streak.rush - 0.2) +
+        0.03 * Math.max(0, streak.shutter - 0.9);
+      const box = material.uniforms.car.value as T.Vector4;
+      box.set(0, 0, 0, 0);
+      if (car && streak.rush > 0) {
+        at.copy(car)
+          .setY(car.y + 0.66)
+          .applyMatrix4(eye.matrixWorldInverse);
+        const away = -at.z;
+        // From the driver's seat or the bonnet there is no car to keep sharp.
+        if (away > 3) {
+          const tall = eye.projectionMatrix.elements[5] / away;
+          at.applyMatrix4(eye.projectionMatrix);
+          box.set(at.x * 0.5 + 0.5, at.y * 0.5 + 0.5, (tall * 0.72) / eye.aspect, tall * 0.62);
+        }
+      }
       material.uniforms.night.value = night;
       target.setSize(size.x, size.y);
       material.uniforms.pixel.value.set(1 / size.x, 1 / size.y);

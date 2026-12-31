@@ -5,6 +5,7 @@ import { groundHeight } from "./course";
 import type { Look } from "./catalog";
 import { NOZZLES, type Outlet } from "./exhaust";
 import type { Rider } from "./model";
+import { rushAt } from "./speed";
 
 /** The patch of road the contact shade covers, metres, under a car the size of the Mustang. */
 const FOOTPRINT = { width: 3, length: 6 };
@@ -198,6 +199,8 @@ export function underCar(art: RaceArt, body: THREE.Group, isPlayer: boolean, lit
 
 /** What nitrous burns like from the factory. */
 const FLAME = 0x28bbff;
+/** Petrol, burning late. */
+const SPIT = 0xff8a30;
 /** One burning nozzle, blowing back along -Z from its mouth: a metre long, before it is stretched. */
 function jet(art: RaceArt) {
   const outline = [
@@ -272,9 +275,15 @@ export function nitro(art: RaceArt, body: THREE.Group, contact: THREE.Group, lit
     glow: art.halo(flames, FLAME, 0.627 * side, 0.47, -2.63, 2.96, 0.94),
     pool: lite ? null : art.patch(spill, 0x0aaeff, 0.64 * side, -3.68, 1.3, 4),
   }));
+  // The light of the shot trails out behind the car, further the faster it goes.
+  const wash = art.patch(spill, FLAME, 0, -5, 5, 9);
+  const tint = new THREE.Color(FLAME);
+  let lit = -1;
   let nozzles = NOZZLES.stock;
   function fit(exhaust: Look["exhaust"] | readonly Outlet[], hex: number) {
-    material.uniforms.tint.value.set(hex);
+    tint.set(hex);
+    material.uniforms.tint.value.copy(tint);
+    wash.material.color.copy(tint);
     nozzles = typeof exhaust === "string" ? NOZZLES[exhaust] : exhaust;
     for (const { side, tips, glow, pool } of sides) {
       tips.forEach((tip, i) => {
@@ -295,15 +304,33 @@ export function nitro(art: RaceArt, body: THREE.Group, contact: THREE.Group, lit
   fit("stock", FLAME);
   return {
     fit,
+    tint,
     get nozzles() {
       return nozzles;
     },
-    update(on: boolean, time: number, reducedMotion: boolean) {
-      flames.visible = spill.visible = on;
+    /** `pop` is a backfire dying away from 1. The shot itself takes over from it. */
+    update(on: boolean, time: number, reducedMotion: boolean, speed = 0, pop = 0) {
+      const spit = !on && pop > 0 && !reducedMotion;
+      flames.visible = on || spit;
+      spill.visible = on;
       material.uniforms.clock.value = reducedMotion ? 0 : time;
+      material.uniforms.tint.value.copy(tint);
+      if (spit) material.uniforms.tint.value.set(SPIT).multiplyScalar(0.4 + pop);
+      for (const { glow } of sides)
+        glow.material.color.copy(spit ? material.uniforms.tint.value : tint);
+      if (!on) lit = -1;
+      else if (lit < 0 || time < lit) lit = time;
+      const rush = rushAt(speed);
+      // It lights with a bark, twice its length, and speed draws it out again.
+      const burst = on ? Math.exp(-7 * (time - lit)) : 0;
+      const long = spit ? 0.5 + 0.5 * pop : 1.24 + 0.75 * rush + 0.9 * burst;
       for (const { tips } of sides)
         for (const tip of tips)
-          tip.scale.z = reducedMotion ? 1.2 : 1.24 + 0.16 * Math.sin(79 * time + tip.position.x);
+          tip.scale.z = reducedMotion ? 1.2 : long + 0.16 * Math.sin(79 * time + tip.position.x);
+      wash.scale.y = 5.6 + 3.4 * rush;
+      wash.position.z = -1.2 - wash.scale.y / 2;
+      wash.material.opacity =
+        (reducedMotion ? 0.24 : 0.24 + 0.24 * rush + 0.2 * burst) * (lite ? 0.7 : 1);
     },
   };
 }

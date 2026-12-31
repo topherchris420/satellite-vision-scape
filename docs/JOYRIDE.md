@@ -89,6 +89,8 @@ Three contracts are on offer at a time, and each asks for something deliberate: 
 
 The six-speed automatic runs at 120 Hz. Wheel speed, slip and throttle set engine speed and load. The tachometer, shift sounds, seat movement and gamepad pulse follow the same shift. In combat events the change briefly reduces drive torque. A downshift blips the throttle. The gearbox is a separate sound source in the transmission tunnel, with the intake ahead and exhaust outlets behind. Use headphones and try the cockpit camera.
 
+The wind grows with the square of speed too. It beats as you pass each pair of street lamps, flutters between the ribs of a gate, and rises on the side nearest a wall.
+
 ## Crash physics
 
 **Try a glancing impact first.** In Takedown, Dome Rush or Duel, catch the front corner of another car. Listen for the change in tyre noise and check whether the Mustang still tracks straight. Open a [crash replay](#crash-replay), choose **Wheel height** with **C** and step through the contact. Press **X** to see the load-bearing members underneath the panels.
@@ -135,6 +137,17 @@ The car stands by the domes and wears whatever you point at. Nothing is spent un
 The garage is kept in this browser. Damaged or edited storage falls back to what makes sense.
 
 ## The camera
+
+**Speed changes the view.** Behind the car, the camera sinks and falls back as you go faster, and the lens opens. The exposure lengthens, the horizon leans away from a bend, and the bodywork trembles until the wheels leave the ground. Lighting the nitrous kicks the lens past its mark before it settles. All of it follows the square of speed, so most of the change comes in the last 100 km/h:
+
+| Following camera | 130 km/h | 238 km/h | 238 km/h on nitrous |
+| --- | --- | --- | --- |
+| Height above the wheels | 2.23 m | 1.78 m | 1.78 m |
+| Distance behind | 6.9 m | 7.5 m | 8.3 m |
+| Vertical field of view, landscape | 58° | 68° | 78° |
+| Shutter, in 60 Hz frames | 0.63 | 0.92 | 1.22 |
+
+The camera rises to see over whatever comes between it and your car, and only as far as that needs: a little for a sedan, up to 3.7 m for a cruiser. The wide camera changes in the same way. **Hood** and **Cockpit** stay fixed to the car, so only their lens, lean and tremble change. `speed.ts` holds every number. **Camera motion: Reduced** keeps one fixed frame at 2.72 m and 54° (3.75 m and 62° for the wide camera).
 
 In **Cockpit**, the rear-view mirror shows the road behind you. Check the wing mirrors for a car moving into either neighbouring lane. Turn your head with **Z / X**, the right stick held down or a drag. A single rear camera above the boot feeds three curved lenses. Each samples a different part of the image as you turn. They share one viewpoint, so very close cars have approximate parallax. The extra view switches off when you leave the seat.
 
@@ -238,7 +251,8 @@ At startup, the compositor draws a known colour into a tiny test surface. If the
 | Depth of field | In the garage and the takedown camera | No |
 | Traffic and wrecks | Clear coat, road film, folded metal | Plain paint, folded metal |
 | Ambient occlusion, light shafts, bloom, film grain | Yes | No |
-| Motion blur | Follows the camera and each vehicle | A slight radial blur at speed |
+| Motion blur | Follows the camera and each vehicle, longer with speed | A radial blur that grows with speed and leaves your car sharp |
+| Colour fringing at the edge of the picture | At speed and on nitrous | No |
 | Smoke, fire and debris | Yes | Fewer |
 | Color grade | Yes | The same |
 
@@ -250,15 +264,16 @@ In dry weather the renderer skips the road mirror pass, and the cars reflect the
 
 - **Contact with the road.** The wheels stay on the ground while the body moves on its springs, drop into holes, and hang in the air. A dark patch worked out from the car's floor and tyres lies under each vehicle.
 - **Dirt.** Spray builds up low on the body and behind each wheel, cut by rain runs. It is made of round drops in three sizes, computed per pixel, so it holds up close and fades to a tint from afar.
-- **Nitrous.** The flames are shaded as gas with a bright core and shock diamonds.
+- **Nitrous.** The flames are shaded as gas with a bright core and shock diamonds. They grow with speed and light the road behind the car in their own colour. Off the nitrous, the exhausts spit orange on an upshift.
+- **Air at speed.** Rain draws out into longer streaks. In the wet, two cones of mist stand behind the rear tyres. In the dry, grit streams past close to the road.
 
 The lamps, signs and tunnel ribs in the paint are calculated from their positions in `STREET` (`course.ts`), which also places the real ones. No extra view of the scene is drawn for them.
 
-**Camera motion: Reduced** turns motion blur off and holds the nitrous flames still. If a device cannot keep up, Full drops ambient occlusion and light shafts first, then sharpness.
+**Camera motion: Reduced** turns motion blur and fringing off, thins the mist and holds the nitrous flames still. If a device cannot keep up, Full drops ambient occlusion and light shafts first, then sharpness.
 
 ## What only listens
 
-Sound, sparks, smoke, debris, slow motion, camera, rumble, the HUD and the ghost read the simulation and never write to it. `tests/joyride-kit.test.ts` runs a chase with and without them and compares the results, and `tests/joyride-director.test.ts` does the same for slow motion.
+Sound, sparks, smoke, debris, slow motion, camera, rumble, the HUD and the ghost read the simulation and never write to it. `tests/joyride-kit.test.ts` runs a chase with and without them and compares the results, and `tests/joyride-director.test.ts` does the same for slow motion. `tests/joyride-speed.test.ts` does it for the camera at speed.
 
 - The Mustang’s body follows the moving frame. The colour and shadow shaders on the other wrecks read the same chassis, hub and tyre displacements from a texture. Two local creases add detail to the bent panels.
 - The ghost is your fastest escape in this browser, stored as ten poses a second (about 11 kB). It is one draw call.
