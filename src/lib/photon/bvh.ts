@@ -47,6 +47,13 @@ export function buildBvh(positions: ArrayLike<number>, indices: ArrayLike<number
   for (let i = 0; i < n; i++) order[i] = i;
 
   const out: number[] = [];
+  // Growing .length for every child scales poorly in JavaScriptCore.
+  // Append a dense pair of vec4s and fill it when the node comes off the stack.
+  const reserveNode = () => {
+    const node = out.length / 8;
+    out.push(0, 0, 0, 0, 0, 0, 0, 0);
+    return node;
+  };
   let depth = 0;
   const binLo = new Float32Array(BINS * 3);
   const binHi = new Float32Array(BINS * 3);
@@ -62,8 +69,7 @@ export function buildBvh(positions: ArrayLike<number>, indices: ArrayLike<number
   };
 
   // Iterative build with an explicit stack: [first, count, nodeIndex, level].
-  const stack: number[] = [0, n, 0, 0];
-  out.length = 8;
+  const stack: number[] = [0, n, reserveNode(), 0];
   while (stack.length) {
     const level = stack.pop()!;
     const node = stack.pop()!;
@@ -201,10 +207,8 @@ export function buildBvh(positions: ArrayLike<number>, indices: ArrayLike<number
       mid = i;
       if (mid === first || mid === first + count) mid = first + (count >> 1);
     }
-    const left = out.length / 8;
-    out.length += 8;
-    const right = out.length / 8;
-    out.length += 8;
+    const left = reserveNode();
+    const right = reserveNode();
     // Left child is always node + 1 in the final layout, so it is renumbered below.
     out[o + 3] = right;
     out[o + 7] = 0;

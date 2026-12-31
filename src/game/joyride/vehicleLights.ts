@@ -127,7 +127,7 @@ export class RaceArt {
       new THREE.MeshBasicMaterial({
         color,
         transparent: true,
-        opacity: shadow ? 0.9 : 0.48,
+        opacity: shadow ? 0.9 : 0.3,
         map: shadow ? this.shadow : this.soft,
         blending: shadow ? THREE.NormalBlending : THREE.AdditiveBlending,
         depthWrite: false,
@@ -190,7 +190,7 @@ export function underCar(art: RaceArt, body: THREE.Group, isPlayer: boolean, lit
     cast.material.opacity = 0.58 / (1 + gap);
     shade.material.opacity = 0.96 / (1 + gap * 1.1);
     shade.scale.set(wide + 0.26 * gap, long + 0.5 * gap, 1);
-    neon.material.opacity = (isPlayer ? 0.6 : 0.55) / (1 + gap);
+    neon.material.opacity = (isPlayer ? 0.4 : 0.3) / (1 + gap);
     contact.visible = gap < 0.22;
   }
   return { floor, contact, neon, beams, place };
@@ -316,18 +316,21 @@ export function lightBar(art: RaceArt, root: THREE.Group, lite: boolean) {
     piece.scale.set(w, h, 0.3);
     piece.position.set(x, y, 0.15);
     root.add(piece);
-    return mat;
+    return piece;
   }
-  block(0, 2.1, 1.14, 0.09, 0x111724);
+  const base = block(0, 2.1, 1.14, 0.09, 0x111724);
+  const top = base.position.y + base.scale.y / 2;
   const lights = [-1, 1].map((side) => {
     const color = side > 0 ? 0xff2828 : 0x2682ff;
-    const lens = block(side * 0.29, 2.18, 0.5, 0.11, color);
-    const halo = art.halo(root, color, side * 0.31, 2.22, 0.17, 3.92, 2.82);
-    const streak = lite ? null : art.halo(root, color, side * 0.31, 2.24, 0.17, 5.9, 0.19);
+    const lens = block(side * 0.29, top + 0.055, 0.5, 0.11, color);
+    const halo = art.halo(root, color, side * 0.31, 2.22, 0.17, 2.4, 1.5);
+    const streak = lite ? null : art.halo(root, color, side * 0.31, 2.24, 0.17, 3.5, 0.13);
+    if (streak) streak.material.opacity = 0.35;
     return { side, lens, halo, streak, color };
   });
   // Hidden except on the cruiser that is braking in front of you.
-  const stop = art.halo(root, 0xff1a10, 0, 0.95, -2.35, 3.4, 1.15);
+  const stop = art.halo(root, 0xff1a10, 0, 0.95, -2.35, 2.6, 0.85);
+  stop.material.opacity = 0.7;
   return (
     time: number,
     steady: boolean,
@@ -338,28 +341,21 @@ export function lightBar(art: RaceArt, root: THREE.Group, lite: boolean) {
   ) => {
     stop.visible = braking;
     const red = Math.floor(time * 6) % 2 === 0;
-    // Red and blue on patrol, amber from both lamps while it signals. The
-    // glow swells towards the moment, so the warning reads without colour.
-    if (tell > 0) {
-      const on = steady || red;
-      for (const { lens, halo, streak } of lights) {
-        lens.color.setHex(0xffa51f).multiplyScalar(on ? 1 : 0.4);
-        halo.material.color.setHex(0xffa51f);
-        halo.material.opacity = on ? 1 : 0.42;
-        halo.scale.set(3.92 + 2.6 * tell, 2.82 + 1.5 * tell, 1);
-        if (streak) streak.visible = false;
-      }
-      ground.setHex(0xff8a10);
-      return;
-    }
+    // The solid bar thickens as the cruiser commits. The cue still builds
+    // without colour or flashing, even against a bright sky.
+    const warning = tell > 0;
+    const progress = THREE.MathUtils.clamp(tell, 0, 1);
     for (const { side, lens, halo, streak, color } of lights) {
-      const on = steady || red === (side === 1);
-      lens.color.setHex(color).multiplyScalar(on ? 1 : 0.15);
-      halo.material.color.setHex(color);
-      halo.scale.set(3.92, 2.82, 1);
-      halo.material.opacity = steady ? 0.56 : on ? 1 : 0.075;
-      if (streak) streak.visible = on && !steady;
+      const on = steady || (warning ? red : red === (side === 1));
+      const tint = warning ? 0xffa51f : color;
+      lens.material.color.setHex(tint).multiplyScalar(on ? 1 : warning ? 0.55 : 0.15);
+      lens.scale.y = 0.11 + 0.09 * progress;
+      lens.position.y = top + lens.scale.y / 2;
+      halo.material.color.setHex(tint);
+      halo.scale.set(2.4 + progress, 1.5 + 0.75 * progress, 1);
+      halo.material.opacity = warning ? (on ? 0.62 : 0.35) : steady ? 0.3 : on ? 0.45 : 0.05;
+      if (streak) streak.visible = on && !steady && !warning;
     }
-    ground.setHex(steady ? 0x7752ff : red ? 0xff0d16 : 0x0d64ff);
+    ground.setHex(warning ? 0xff8a10 : steady ? 0x7752ff : red ? 0xff0d16 : 0x0d64ff);
   };
 }

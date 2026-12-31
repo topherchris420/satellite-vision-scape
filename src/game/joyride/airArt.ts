@@ -22,7 +22,7 @@ export function glare(age: number, flashing: boolean): number {
   if (age < 0 || age > 1.6) return 0;
   const after = 0.5 * Math.max(0, 1 - age / 1.6) ** 2;
   if (!flashing) return 0.9 * after * smooth(age, 0, 0.35);
-  return Math.max(0, 1 - age / 0.32) ** 2 * 5 + after * 2.2;
+  return Math.max(0, 1 - age / 0.32) ** 2 * 2.2 + after * 1.4;
 }
 
 export function airArt(
@@ -73,7 +73,9 @@ export function airArt(
         transparent: true,
         depthWrite: false,
         side: T.DoubleSide,
-        blending: T.AdditiveBlending,
+        // The front and back of the curtain overlap the ring. Alpha keeps
+        // the bright marks coloured and the road visible through the centre.
+        blending: T.NormalBlending,
         uniforms: { time: new T.Uniform(0), close: new T.Uniform(0), held: new T.Uniform(0) },
         vertexShader: `varying vec2 at;
           void main(){at=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
@@ -82,15 +84,16 @@ export function airArt(
             ${
               curtain
                 ? `float a=pow(1.-at.y,2.2)*(.35+.65*step(.5,fract(at.x*12.+time*.35*(1.-held))));
-                   a*=.34+.4*held;`
+                   a*=.16+.12*held;`
                 : `vec2 p=at*2.-1.; float r=length(p), t=atan(p.y,p.x);
-                   float rim=smoothstep(.045,.0,abs(r-.93));
-                   float shut=smoothstep(.05,.0,abs(r-mix(.12,.93,close)));
+                   float rim=1.-smoothstep(0.,.045,abs(r-.93));
+                   float shut=1.-smoothstep(0.,.05,abs(r-mix(.12,.93,close)));
                    float dash=step(.42,fract(t*1.9099+time*.5*(1.-held)));
-                   float cross=smoothstep(.03,.0,min(abs(p.x),abs(p.y)))*step(.55,r)*step(r,.93);
-                   float a=rim*(.55+.45*dash)+shut*.9+cross*.8+.16*step(r,.93)*(1.+held);`
+                   float cross=(1.-smoothstep(0.,.03,min(abs(p.x),abs(p.y))))*step(.55,r)*step(r,.93);
+                   float marks=max(rim*(.55+.4*dash),max(shut*.9,cross*.8));
+                   float a=max(marks,(.07+.05*held)*step(r,.93));`
             }
-            gl_FragColor=vec4(mix(vec3(1.,.16,.05),vec3(1.,.42,.12),held)*a*1.5,1.);
+            gl_FragColor=vec4(mix(vec3(1.,.12,.025),vec3(1.,.36,.06),held),a);
             #include <colorspace_fragment>
           }`,
       }),
@@ -361,17 +364,17 @@ export function airArt(
     fwd.divideScalar(range);
     const night = ground.storm.y;
     const power = (0.35 + 0.65 * night) * (1 - smooth(range, 130, 190));
-    light.uniforms.beam.value.set(q.x, q.y, q.z, power * 1.5);
+    light.uniforms.beam.value.set(q.x, q.y, q.z, power);
     light.uniforms.beamAxis.value.copy(fwd);
     lampGlow.position.copy(q);
     // Brightest when you are looking straight into it.
     lampGlow.scale.setScalar((lite ? 5 : 7) * (0.6 + 0.4 * night));
-    lampGlow.material.opacity = 0.35 + 0.6 * power;
+    lampGlow.material.opacity = 0.2 + 0.42 * power;
     if (spot) {
       spot.position.copy(q);
       spot.target.position.copy(aim);
       // Enough to find the car by. Any more bleaches white paint, and hides what it reflects.
-      spot.intensity = power * 8;
+      spot.intensity = power * 5;
     }
     if (cone) {
       cone.position.copy(q);
@@ -416,7 +419,7 @@ export function airArt(
     }
   }
 
-  function chase(state: JoyrideState, dt: number, { reducedMotion }: Comfort) {
+  function chase(state: JoyrideState, dt: number, { reducedMotion, flashing }: Comfort) {
     for (const [i, { body, glow, core }] of rounds.entries()) {
       const m = state.missiles[i];
       body.visible = glow.visible = core.visible = !!m;
@@ -428,8 +431,9 @@ export function airArt(
       body.quaternion.setFromRotationMatrix(lookAt.lookAt(fwd, zero, up));
       glow.position.copy(body.position).addScaledVector(fwd, -1.5);
       core.position.copy(glow.position);
-      const flick = reducedMotion ? 1 : 0.86 + 0.22 * Math.sin(state.elapsed * 91 + i * 2);
-      glow.scale.setScalar(3.6 * flick);
+      const flick =
+        reducedMotion || !flashing ? 1 : 0.86 + 0.22 * Math.sin(state.elapsed * 91 + i * 2);
+      glow.scale.setScalar(2.6 * flick);
       core.scale.setScalar(1.3 * flick);
 
       let trail = trails.get(m.id);

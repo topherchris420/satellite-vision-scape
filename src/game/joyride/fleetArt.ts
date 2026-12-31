@@ -154,8 +154,8 @@ export function fleetMaterial(lite: boolean): T.Material {
         "#include <emissivemap_fragment>",
         `#include <emissivemap_fragment>
         float fLive=step(-.5,vState.z)*(1.-vBurn);
-        if(fKind==2.) totalEmissiveRadiance=vColor.rgb*6.5*fLive;
-        if(fKind==3.) totalEmissiveRadiance=vec3(1.,.02,.018)*(1.5+5.*max(0.,vState.z))*fLive;
+        if(fKind==2.) totalEmissiveRadiance=vColor.rgb*3.2*fLive;
+        if(fKind==3.) totalEmissiveRadiance=vec3(1.,.02,.018)*(1.1+2.8*max(0.,vState.z))*fLive;
         if(fKind==5.) totalEmissiveRadiance=vColor.rgb*.8*fLive;`,
       )
       .replace(
@@ -348,13 +348,13 @@ export function fleetArt(
         .set(head[0] * side, head[1], head[2])
         .applyQuaternion(q)
         .add(p);
-      flares.add(spot, out, 1.25, 1, 0.93, 0.78, 1);
+      flares.add(spot, out, 0.85, 1, 0.93, 0.78, 0.55);
       out.negate();
       spot
         .set(tail[0] * side, tail[1], tail[2])
         .applyQuaternion(q)
         .add(p);
-      flares.add(spot, out, stopping ? 0.95 : 0.6, 1, 0.05, 0.035, stopping ? 1 : 0.6);
+      flares.add(spot, out, stopping ? 0.76 : 0.5, 1, 0.05, 0.035, stopping ? 0.72 : 0.34);
     }
   }
 
@@ -365,7 +365,7 @@ export function fleetArt(
     hub(kind: Kind, index: number) {
       return batches.get(kind)!.hubs[index];
     },
-    update(state: JoyrideState, _dt: number) {
+    update(state: JoyrideState, _dt: number, flashing = true) {
       for (const { mesh } of batches.values()) mesh.count = 0;
       const game = state.takedown;
       // The list of wrecks is made anew as they are left behind. The road they are on is not.
@@ -418,8 +418,8 @@ export function fleetArt(
           if (w.kind === "mustang" || rank(w.body) > range) continue;
           pose(w, p, q);
           const alive = !w.burning && state.elapsed - w.born < 1.4;
-          const flicker = alive && Math.sin(w.id * 3 + state.elapsed * 41) > -0.2 ? 0 : -1;
-          add(w.kind, w.tint, [look.crush, (w.id * 0.618) % 1, flicker, w.id], look, w);
+          const lit = alive && (!flashing || Math.sin(w.id * 3 + state.elapsed * 41) > -0.2);
+          add(w.kind, w.tint, [look.crush, (w.id * 0.618) % 1, lit ? 0 : -1, w.id], look, w);
         }
       }
       for (const { mesh, state: a, fate, dents } of batches.values()) {

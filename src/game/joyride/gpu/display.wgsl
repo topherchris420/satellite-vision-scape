@@ -56,6 +56,9 @@ fn resolve(@builtin(position) xy: vec4f) -> @location(0) vec4f {
       let hue=select(vec3f(1.0,0.38,0.085),vec3f(0.16,0.78,1.0),lamp.w<0.0);
       light+=strength*strength*hue;
     }
+    // A ram, collision and blast can all light the same panel. Roll them
+    // off together so their combined tint cannot clip it to white.
+    light/=1.0+max(light.r,max(light.g,light.b));
     colour+=light*(1.0-colour)*(0.14+colour*0.86)*frame.weather.w;
   }
   return vec4f(colour,1.0);
