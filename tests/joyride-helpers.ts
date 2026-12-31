@@ -4,6 +4,7 @@ import { holeAhead } from "../src/game/joyride/craters";
 import type { JoyrideInput, JoyrideState } from "../src/game/joyride/model";
 import { STOCK, type Build } from "../src/game/joyride/garage";
 import type { Mode } from "../src/game/joyride/rules";
+import { ramReady } from "../src/game/joyride/ram";
 import { newRun, step } from "../src/game/joyride/simulation";
 
 export const idle: JoyrideInput = {
@@ -160,6 +161,27 @@ export function brawler(p: Brawler) {
     });
     return queue[Math.max(0, queue.length - 1 - p.react)];
   };
+}
+
+/** A brawler who also uses the side ram on whoever draws level. */
+export function rammer(p: Brawler) {
+  const drive = brawler(p);
+  return (r: JoyrideState): JoyrideInput => {
+    const input = drive(r);
+    const { s, x } = r.car;
+    const beside = r.police.find((u) => {
+      const across = Math.abs(u.x - x);
+      return u.active && Math.abs(u.s - s) < 3 && across > 1.9 && across < 4.2;
+    });
+    if (!beside || r.takedown!.crash || !ramReady(r)) return input;
+    return { ...input, ram: Math.sign(beside.x - x) };
+  };
+}
+
+/** Drives a run to its end. */
+export function drive(run: JoyrideState, by: (r: JoyrideState) => JoyrideInput) {
+  while (run.status === "running") step(run, by(run));
+  return run;
 }
 
 export function fight(

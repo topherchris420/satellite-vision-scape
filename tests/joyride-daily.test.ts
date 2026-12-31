@@ -1,13 +1,18 @@
 import { describe, expect, test } from "bun:test";
 import { mulberry32 } from "@/lib/freeroam/rng";
 import { RAMPS } from "../src/game/joyride/course";
-import { filmGrid, FILM_GRID } from "../src/game/joyride/filmRace";
+import { dailyGrid, dayOf, improveDaily, parseDaily, type Daily } from "../src/game/joyride/daily";
+import { filmGrid, FILM_GHOST, FILM_GRID } from "../src/game/joyride/filmRace";
 import { STOCK } from "../src/game/joyride/garage";
 import { applyGrid } from "../src/game/joyride/grid";
 import { counts } from "../src/game/joyride/records";
 import { defaults } from "../src/game/joyride/settings";
 import { newDuel, newRun, newRush } from "../src/game/joyride/simulation";
 import { layOut, TRAFFIC } from "../src/game/joyride/traffic";
+import { drive, rammer } from "./joyride-helpers";
+
+const days = (count: number, from = "2027-01-01") =>
+  Array.from({ length: count }, (_, i) => dayOf(new Date(Date.parse(from) + i * 86400000)));
 
 describe("the traffic seed", () => {
   test("defaults to the road every saved time was set on", () => {
@@ -56,5 +61,92 @@ describe("grids", () => {
     expect(counts(newRun("arcade", true, { ...own }), own)).toBe(true);
     expect(counts(newRun("arcade", true, borrowed), own)).toBe(false);
     expect(counts(newRun("arcade", true, STOCK, false, 41), own)).toBe(false);
+  });
+});
+
+describe("the daily run", () => {
+  test("changes at midnight UTC, wherever you are", () => {
+    expect(dayOf(new Date("2026-12-31T23:59:59Z"))).toBe("2026-12-31");
+    expect(dayOf(new Date("2027-01-01T00:00:00Z"))).toBe("2027-01-01");
+    expect(dayOf(new Date("2027-01-01T09:00:00+10:00"))).toBe("2026-12-31");
+  });
+
+  test("is the same for everyone and different every day", () => {
+    const grids = days(60).map(dailyGrid);
+    expect(days(60).map(dailyGrid)).toEqual(grids);
+    expect(new Set(grids.map((g) => g.seed)).size).toBe(60);
+    for (const g of grids) {
+      expect(g).toMatchObject({ kind: "daily", mode: "arcade", build: STOCK, ghost: null });
+      expect(g.seed).not.toBe(TRAFFIC);
+    }
+    expect(new Set(grids.map((g) => g.event))).toEqual(new Set(["takedown", "rush", "duel"]));
+    expect(new Set(grids.map((g) => g.dry)).size).toBe(2);
+    expect(new Set(grids.map((g) => g.helicopter)).size).toBe(2);
+  });
+
+  test("can be escaped, whatever the day brings", () => {
+    const start = { takedown: newRun, rush: newRush, duel: newDuel, pursuit: newRun };
+    for (const day of days(14)) {
+      const g = dailyGrid(day);
+      const won = [8, 12, 16, 20, 10, 14, 6, 18, 24].some((react) => {
+        const run = start[g.event](g.mode, g.helicopter, g.build!, g.dry, g.seed);
+        return drive(run, rammer({ react, fight: true })).status === "escaped";
+      });
+      expect([day, g.event, won]).toEqual([day, g.event, true]);
+    }
+  }, 60000);
+});
+
+describe("the daily record", () => {
+  const today = "2027-01-02";
+  const escape = (elapsed: number, score: number) =>
+    Object.assign(newRush("arcade", true, STOCK, false, 5), {
+      status: "escaped",
+      elapsed,
+      score,
+    });
+  const kept: Daily = { day: today, time: 25, score: 9000, ghost: FILM_GHOST };
+
+  test("keeps the best time, the best score and the ghost of the best time", () => {
+    const first = improveDaily(parseDaily(null, today), today, escape(25, 9000.7), FILM_GHOST);
+    expect(first).toEqual(kept);
+    const slower = { ...FILM_GHOST, time: 30 };
+    expect(improveDaily(kept, today, escape(30, 12000), slower)).toEqual({ ...kept, score: 12000 });
+    const faster = { ...FILM_GHOST, time: 20 };
+    expect(improveDaily(kept, today, escape(20, 100), faster)).toEqual({
+      ...kept,
+      time: 20,
+      ghost: faster,
+    });
+    const lost = Object.assign(escape(12, 99999), { status: "wrecked" });
+    expect(improveDaily(kept, today, lost, faster)).toEqual(kept);
+  });
+
+  test("a run that ends after midnight counts for the day it started", () => {
+    const tomorrow = "2027-01-03";
+    expect(parseDaily(JSON.stringify(kept), tomorrow)).toEqual({
+      day: tomorrow,
+      time: 0,
+      score: 0,
+      ghost: null,
+    });
+    // Started today, stored under today, even if yesterday's page is still open.
+    expect(improveDaily(kept, tomorrow, escape(40, 10), FILM_GHOST)).toMatchObject({
+      day: tomorrow,
+      time: 40,
+      score: 10,
+    });
+    // A late finish never replaces a newer day.
+    const newer = { ...kept, day: tomorrow };
+    expect(improveDaily(newer, today, escape(20, 10), FILM_GHOST)).toBe(newer);
+  });
+
+  test("damaged or edited storage is the same as none", () => {
+    const none = { day: today, time: 0, score: 0, ghost: null };
+    for (const raw of [null, "", "{", "null", "[]", '"x"', "7", '{"day":5}'])
+      expect(parseDaily(raw, today)).toEqual(none);
+    const odd = { day: today, time: "fast", score: -4, ghost: { data: 3 } };
+    expect(parseDaily(JSON.stringify(odd), today)).toEqual(none);
+    expect(parseDaily(JSON.stringify(kept), today)).toEqual(kept);
   });
 });
