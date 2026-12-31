@@ -251,6 +251,9 @@
     column-gap: clamp(24px, 6vw, 110px);
     width: 100%;
   }
+  .joy-split h1.joy-outcome {
+    font-size: 86px;
+  }
   .joy-split > * {
     grid-column: 1;
     min-width: 0;

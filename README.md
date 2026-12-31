@@ -245,11 +245,13 @@ The gold coupé pulls up beside you. Hold **Z** or **X** to check the window, li
 | **Duel** | 2.49 km at 86 km/h | 72 / 64 s | Beat the gold coupé across the line. It can ram, jump and recover from a crash. |
 | **Pursuit** | 2.49 km | 72 / 64 s | Dodge the patrol and jump its roadblocks in the original traffic-free chase. |
 
-**Drive** with WASD or the arrows. Hold **Shift** for nitrous. Turn with **Space** to start a slide and countersteer to catch it. Drifting refills the tank. A standard controller uses the triggers, **A** or **RB** for nitrous and **B** for drift. Touch starts with auto gas.
+**Drive** with WASD or the arrows. Hold **Shift** for nitrous. Turn with **Space** to start a slide and countersteer to catch it. Drifting refills the tank. A standard controller uses the triggers, **A** or **RB** for nitrous and **B** for drift. Touch starts with auto gas, and you steer by sliding a thumb.
 
 **Fight** in the first three events. Flick the right stick, tap a Ram button or press **Q** / **E**. Aim for a rear corner to spin a car out. Steer your wreck or spend nitrous on one last shove into a cruiser for double pay. If you hold nitrous for slow motion during the crash, release it and press again to boost after recovery.
 
 Spend your earnings on upgrades, tune the handling or change the look in the garage. Switch **Rain** to **Dry** for more grip and a clear view of the domes. Records account for weather and the optional police helicopter.
+
+**Come back** for the [daily run](docs/JOYRIDE.md#the-daily-run), the same new traffic and weather for everyone until 00:00 UTC. [Contracts](docs/JOYRIDE.md#contracts) pay for deliberate moves. After an escape, **Challenge a friend** copies a [link with your ghost in it](docs/JOYRIDE.md#challenge-a-friend), with no account and no server.
 
 **Watch** with **C** for chase, hood, cockpit and wide, or **V** to look back. Drag the view or hold the right-stick button and tilt to look sideways. Press **Esc** to pause or **R** to restart. After a close takedown or a crash, open **Crash replay** from pause or results. Drag to orbit, scrub to freeze and step with the arrow keys. Save a photo or, in browsers with compatible WebCodecs encoders, [save a clip](docs/JOYRIDE.md#crash-replay) with the spatial effects.
 
