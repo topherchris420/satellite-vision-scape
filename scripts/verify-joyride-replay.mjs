@@ -497,7 +497,8 @@ async function touch() {
   await hand("touchStart", await on(button("Nitro"), 0, 1));
   await page.getByText(/Practice complete. You landed both counters/).waitFor();
   // The menu is now under the thumb. Lifting it must not press what it finds there.
-  // Only Chromium's own touches can show this: a stand-in never turns into a click.
+  // Only Chromium's own touches can show this, because a stand-in never turns into a click.
+  // The check on `spared` below covers the cause in every engine.
   await page.evaluate(() => {
     window.presses = 0;
     addEventListener("click", () => window.presses++, true);
@@ -508,6 +509,16 @@ async function touch() {
   await phone.shot("touch-practice");
   // Leaving a race half way banks nothing either.
   await button("Start takedown").tap();
+  // A held control must not count as a tap. A button that is tapped still has to.
+  const spared = (locator) =>
+    locator.evaluate((node) =>
+      node.dispatchEvent(new Event("touchstart", { bubbles: true, cancelable: true })),
+    );
+  for (const held of ["Ram left", "Drift", "Nitro", "Hold for rear view"])
+    assert.equal(await spared(button(held)), false, held + " can still become a tap");
+  assert.equal(await spared(page.locator(".joy-steer")), false, "the pad can still become a tap");
+  for (const tapped of ["Pause", "Change camera"])
+    assert.equal(await spared(button(tapped)), true, tapped + " can no longer be tapped");
   await button("Pause").tap();
   await button("Exit to events").tap();
   await page.locator(".joy-practice").waitFor();
