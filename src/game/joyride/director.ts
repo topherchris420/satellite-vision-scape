@@ -1,5 +1,5 @@
-import { Vector3, type PerspectiveCamera } from "three";
-import { path, RAMPS } from "./course";
+import { Matrix4, Quaternion, Vector3, type PerspectiveCamera } from "three";
+import { groundHeight, inYard, path, RAMPS } from "./course";
 import type { JoyrideState, Wreck } from "./model";
 
 /**
@@ -10,6 +10,8 @@ import type { JoyrideState, Wreck } from "./model";
 const SLOW = 0.28;
 /** Seconds of your own time that a takedown is shown for, and until the next may be. */
 const SHOWN = 0.62;
+/** From here the road is sharp, the driving HUD is back and the lens settles. */
+const RETURN = 0.32;
 const REST = 4;
 const PUNCH = 0.12;
 
@@ -20,6 +22,8 @@ export interface Choice {
   cuts: boolean;
   /** The boost is held. In a crash that stretches time, to aim the wreck. */
   hold: boolean;
+  /** Hood, cockpit and looking back must cut directly to their own pose. */
+  mounted?: boolean;
 }
 
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(v, hi));
@@ -52,14 +56,16 @@ export function director() {
     pace = 1,
     crashed = -1,
     dip = -9,
-    cut: { wreck: number; since: number; ahead: number; side: number; up: number } | null = null,
+    cut: { wreck: number; since: number; side: number; returned: boolean } | null = null,
     rested = -9,
     /** How far the crash camera has been lifted over something. */
     lift = 0;
   /** From the wreck to the crash camera: along, across, up. */
   const off = new Vector3();
   const eye = new Vector3(),
-    look = new Vector3();
+    look = new Vector3(),
+    facing = new Matrix4(),
+    turn = new Quaternion();
 
   function reset() {
     heard = clock = 0;
@@ -71,19 +77,24 @@ export function director() {
   const find = (state: JoyrideState, id: number) =>
     state.takedown?.wrecks.find((w) => w.id === id) ?? null;
 
-  /** Room for the camera, with the wreck in front of it and light on what it sees. */
+  /** Keep the original eligibility: it also determines slow motion and the film ghost's timing. */
   function stage(state: JoyrideState, w: Wreck) {
     const side = Math.sign(state.car.x - w.x) || 1;
-    // Ahead of it first: the sun is down the road, so that is the lit side.
-    const ahead = [9.5, -8.5].find((d) => !shut(w.body.s + d) && !shut(w.body.s + d + 6));
-    if (ahead === undefined || Math.abs(w.body.s - state.car.s) > 45) return null;
-    return { wreck: w.id, since: clock, ahead, side, up: 1.15 };
+    const open = [9.5, -8.5].some((d) => !shut(w.body.s + d) && !shut(w.body.s + d + 6));
+    if (!open || Math.abs(w.body.s - state.car.s) > 45) return null;
+    // A distant hit or one beyond a blockade isn't worth turning away from the road.
+    const { s, x } = state.car;
+    const returned = Math.abs(w.body.s - s) > 12 || shut(s - 8.5) || inYard(s, x);
+    return { wreck: w.id, since: clock, side, returned };
   }
 
   return {
     reset,
     get cut(): Cut | null {
-      return crashed >= 0 ? "crash" : cut ? "takedown" : null;
+      return crashed >= 0 ? "crash" : cut && !cut.returned ? "takedown" : null;
+    },
+    get hudCut(): Cut | null {
+      return cut && clock - cut.since >= RETURN ? null : this.cut;
     },
     /** How fast the race runs for the next `dt` seconds of the player's own time. */
     pace(state: JoyrideState, dt: number, choice: Choice): number {
@@ -94,8 +105,9 @@ export function director() {
       if (!game) return 1;
       const fresh = heard < game.log.length ? game.log.at(-1)! : null;
       heard = game.log.length;
-      if (choice.reducedMotion) {
+      if (choice.reducedMotion || (!choice.cuts && !game.crash && (cut || clock - dip < PUNCH))) {
         cut = null;
+        dip = -9;
         crashed = -1;
         return (pace = 1);
       }
@@ -118,6 +130,9 @@ export function director() {
         cut = null;
         rested = clock;
       }
+      // Don't fly through the car or spin round to a rear view. The timing of
+      // the next hit stays the same whichever view the player has selected.
+      if (cut && choice.mounted && clock - cut.since >= RETURN) cut.returned = true;
       let goal = 1;
       // Let the camera follow the impact, but restore real time during the shot.
       if (crashed >= 0) goal = clock - crashed < PUNCH ? SLOW : choice.hold ? 0.42 : 1;
@@ -126,12 +141,12 @@ export function director() {
       return pace;
     },
     /**
-     * Points the camera at the hit. False leaves it with the driver. The result
-     * is how far away the subject is, for the lens.
+     * The caller supplies this frame's driving pose. Return the distance to
+     * focus on, or zero for a sharp road (including during the handoff).
      */
     frame(state: JoyrideState, dt: number, camera: PerspectiveCamera): number {
       const mine = crashed >= 0 ? state.takedown?.crash?.wreck : null;
-      const w = mine ?? (cut && find(state, cut.wreck));
+      const w = mine ?? (cut && !cut.returned && find(state, cut.wreck));
       if (!w) return 0;
       const { p } = w.body;
       const portrait = Math.max(0, 1 - camera.aspect);
@@ -149,22 +164,33 @@ export function director() {
         eye.y += lift;
         look.copy(p).lerp(path(w.body.s + 9, w.x * 0.8, 0.6), 0.22);
         camera.fov = 56 + portrait * 25;
-      } else {
-        const t = (clock - cut!.since) / SHOWN;
-        const s = w.body.s + cut!.ahead * (1 - 0.16 * t);
-        const x = clamp(w.x + cut!.side * (3.1 - 1.5 * t), -6.2, 6.2);
-        path(s, x, 0, eye);
-        eye.y += cut!.up + 0.5 * t;
-        eye.y = over(state, eye, w);
-        // You are in the picture too.
-        path(state.car.s, state.car.x, state.car.y + 0.7, look).lerp(p, 0.72);
-        camera.fov = 50 - 7 * t + portrait * 25;
+        camera.position.copy(eye);
+        camera.up.set(0, 1, 0);
+        camera.lookAt(look);
+        return Math.max(1.5, eye.distanceTo(p));
       }
-      camera.position.copy(eye);
-      camera.up.set(0, 1, 0);
-      camera.lookAt(look);
-      if (!mine) camera.rotateZ(0.045 * cut!.side);
-      return Math.max(1.5, eye.distanceTo(p));
+
+      // Stay behind the pair, facing down the road. Let a wreck fall out of
+      // the shot instead of dragging the driver backwards to follow it.
+      const c = state.car;
+      const behind = c.s - w.body.s;
+      const s = c.s - 8.5 - portrait * 3 - clamp(behind, 0, 3);
+      const x = clamp((c.x + w.x) * 0.5 - cut!.side * 1.2, -6.2, 6.2);
+      path(s, x, Math.max(c.y + 1.9, groundHeight(s, x) + 1.1), eye);
+      eye.y = over(state, eye);
+      path(c.s, c.x, c.y + 0.7, look).lerp(p, 0.66 * clamp((12 - behind) / 7, 0, 1));
+
+      // Ease into the *live* camera, including a bend, shake, boost or wide
+      // lens. No frozen world-space endpoint or extra time away from the road.
+      const age = clock - cut!.since;
+      const t = clamp((age - RETURN) / (SHOWN - RETURN), 0, 1);
+      const weight = 1 - t * t * (3 - 2 * t);
+      const fov = 49 + portrait * 25;
+      camera.fov += (fov - camera.fov) * weight;
+      camera.position.lerp(eye, weight);
+      turn.setFromRotationMatrix(facing.lookAt(eye, look, camera.up));
+      camera.quaternion.slerp(turn, weight);
+      return age >= RETURN ? 0 : Math.max(1.5, eye.distanceTo(p));
     },
   };
 }

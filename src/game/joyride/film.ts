@@ -148,8 +148,9 @@ const SHRINK = `
     vec3 c=min(clean(texture2D(source,p).rgb),vec3(24.));
     if(first>0.){
       float v=max(c.r,max(c.g,c.b));
-      // Only what is brighter than paper in daylight blooms. One hot pixel must not flicker.
-      c*=smoothstep(.72,1.9,v)/(1.+v*.22);
+      // Leave the lamp itself intact. Only its spill rolls off here, before
+      // the five additive levels can turn a cluster of lamps into one patch.
+      c*=.45*smoothstep(1.,2.,v)/(1.+v*.48);
     }
     return c;
   }
@@ -443,7 +444,7 @@ export function film(renderer: T.WebGLRenderer, light: GroundLight) {
         for (let i = LEVELS - 1; i > 0; i--) {
           grow.uniforms.source.value = glow[i].texture;
           grow.uniforms.pixel.value.set(1 / glow[i].width, 1 / glow[i].height);
-          grow.uniforms.gain.value = 0.62;
+          grow.uniforms.gain.value = 0.46;
           run(grow, glow[i - 1]);
         }
         renderer.autoClear = auto;

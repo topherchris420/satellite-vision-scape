@@ -4,6 +4,7 @@ import { roadHeight } from "./craters";
 import { driveRival } from "./duel";
 import type { JoyrideState, Pursuer } from "./model";
 import { crashOut } from "./pileup";
+import { COUNTER_TELL } from "./ram";
 import { RULES } from "./rules";
 import { burst, fell, freshUnit, HEAVY_AT, isYours, scatter } from "./takedown";
 import { closed, SIZE } from "./traffic";
@@ -427,7 +428,7 @@ function clash(state: JoyrideState, i: number) {
       // Yours. The heavier the bar, the further it goes.
       const push = ((4.4 + 1.3 * mine) * ram) / Math.sqrt(tough);
       const boost = (state.boosting ? 1.15 : 1) * (jab ? 1.28 : 1);
-      const counter = jab && (u.tell >= 0.58 || u.lunge > 0);
+      const counter = jab && (u.tell >= COUNTER_TELL || u.lunge > 0);
       const spin = jab && ds > 1.4 && mine > 5 && c.speed > 26;
       if (jab) {
         game.ram.side = 0;

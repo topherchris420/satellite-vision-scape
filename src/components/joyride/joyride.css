@@ -372,6 +372,67 @@
   top: max(14px, env(safe-area-inset-top));
   bottom: auto;
 }
+
+.joy button.joy-practice {
+  width: 100%;
+  justify-content: space-between;
+  color: var(--aqua);
+  text-transform: uppercase;
+  font: 19px/1 JoyRace, sans-serif;
+}
+.joy-practice span {
+  color: #fffdf5;
+  font: 600 12px/1.3 system-ui, sans-serif;
+  text-transform: none;
+  white-space: normal;
+}
+.joy-coach {
+  position: absolute;
+  top: max(12px, env(safe-area-inset-top));
+  left: max(12px, env(safe-area-inset-left));
+  right: max(12px, env(safe-area-inset-right));
+  margin-inline: auto;
+  max-width: 35rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  background: #07091e;
+  border-left: 4px solid var(--aqua);
+  border-radius: 4px;
+}
+.joy-coach b {
+  display: block;
+  font: 1.3em/1.1 JoyRace, sans-serif;
+  text-transform: uppercase;
+  color: var(--aqua);
+}
+.joy-coach span {
+  display: block;
+  margin-top: 3px;
+  font-size: 0.9em;
+  font-weight: 600;
+  line-height: 1.25;
+}
+.joy-coach:is([data-phase="now"], [data-phase="passed"]) {
+  --aqua: var(--acid);
+}
+.joy-coach[data-phase="retry"] {
+  --aqua: #ffcf42;
+}
+/* When the pedals move the camera tools to the top, give them their own space. */
+@media (min-width: 561px), (max-height: 540px) and (orientation: landscape) {
+  .joy-coach:has(~ .joy-pedals) {
+    margin-inline: 0;
+    right: calc(max(12px, env(safe-area-inset-right)) + 156px);
+  }
+  .joy-coach + .joy-tools:has(+ .joy-pedals) {
+    left: auto;
+    right: max(12px, env(safe-area-inset-right));
+    transform: none;
+  }
+}
 @media (max-width: 800px) {
   .joy-menu:not(.joy-overlay) {
     background:

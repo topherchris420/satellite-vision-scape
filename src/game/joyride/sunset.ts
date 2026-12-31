@@ -572,7 +572,7 @@ export function asphalt(
        #ifdef BROKEN
          reds*=1.-bury;
        #endif
-       vec3 glow=astern<0.?headTint*2.1*dip:vec3(1.,.012,.016)*(.8+.75*storm.y+lamps.z*2.3);
+       vec3 glow=astern<0.?headTint*1.2*dip:vec3(1.,.012,.016)*(.45+.4*storm.y+lamps.z*1.35);
        col+=glow*smoothstep(.12,.5,abs(astern))*reds*wet*(.45+grit)/(1.+max(0.,chassis.y));
        }
        float fog=1.-exp(-storm.z*storm.z*depth*depth);

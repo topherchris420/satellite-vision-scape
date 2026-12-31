@@ -339,7 +339,8 @@ export function wreckArt(
     const flash = light.uniforms.flash.value;
     if (!near) return;
     const fresh = Math.max(0, 1 - (now - near.born) / 0.8);
-    const power = (0.62 + (calm ? 0 : 0.13 * Math.sin(now * 17) + 0.09 * Math.sin(now * 41 + 1)) + 1.6 * fresh * fresh) * 0.9; // prettier-ignore
+    const flicker = 0.08 * Math.sin(now * 17) + 0.05 * Math.sin(now * 41 + 1);
+    const power = 0.4 + (calm ? 0 : flicker + 0.8 * fresh * fresh);
     if (power > flash.w) flash.set(near.body.p.x, near.body.p.y + 0.7, near.body.p.z, power);
   }
 
@@ -347,7 +348,7 @@ export function wreckArt(
     /** Shaded by the scene and shown in the wet road. */
     solid: root,
     landings,
-    update(state: JoyrideState, dt: number, calm: boolean) {
+    update(state: JoyrideState, dt: number, calm: boolean, flashing = true) {
       landings.length = 0;
       const now = state.elapsed;
       const game = state.takedown;
@@ -415,7 +416,7 @@ export function wreckArt(
       }
       mine(state, now, calm);
       trouble(state, now, calm);
-      glow(state, now, calm);
+      glow(state, now, calm || !flashing);
       owed = Math.min(owed + dt, 0.1);
       const steps = Math.floor(owed / DEBRIS_STEP);
       owed -= steps * DEBRIS_STEP;
