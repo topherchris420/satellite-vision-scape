@@ -21,7 +21,8 @@ const software = process.env.SOFTWARE === "1";
 const engine = process.env.ENGINE ?? "chromium";
 const other = process.env.FRIEND ?? engine;
 const browser = await joyrideBrowser(software, false, engine);
-const guest = other === engine ? browser : await joyrideBrowser(software, false, other);
+/** The friend's browser. Only a challenge needs it. */
+let guest = null;
 const quick = { autoGas: true, sound: false, music: false, webgpu: false, graphics: "light" };
 const settings = { ...quick, resolution: 0.5, cuts: false, motion: "reduced", rumble: false };
 const STORE = "pine-gap.joyride.";
@@ -179,6 +180,7 @@ async function challenge() {
 
   // The friend has a car and a history of their own. They race the sender's upgrades.
   const path = link.slice(origin.length);
+  guest = other === engine ? browser : await joyrideBrowser(software, false, other);
   const friend = await open(path.slice(0, 400), { saved: veteran, on: guest });
   await friend.page.getByRole("status").filter({ hasText: "damaged or out of date" }).waitFor();
   await friend.page.getByRole("button", { name: "Start takedown" }).waitFor();
@@ -589,5 +591,5 @@ try {
   for (const [name, run] of Object.entries(parts)) if (!only || name === only) await run();
 } finally {
   await browser.close();
-  if (guest !== browser) await guest.close();
+  if (guest && guest !== browser) await guest.close();
 }

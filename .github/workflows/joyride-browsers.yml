@@ -63,13 +63,19 @@ jobs:
           SHOTS: shots
         run: |
           mkdir -p shots
-          display=""
-          if [ "$RUNNER_OS" = Linux ]; then display="xvfb-run -a -s '-screen 0 1400x1000x24'"; fi
-          failed=0
-          for part in challenge daily thumb practice touch inspection; do
-            eval "$display node scripts/verify-joyride-replay.mjs http://127.0.0.1:3000 $part" || { echo "::error::$ENGINE $part failed"; failed=1; }
-          done
-          exit $failed
+          play() {
+            failed=0
+            for part in challenge daily thumb practice touch inspection; do
+              node scripts/verify-joyride-replay.mjs http://127.0.0.1:3000 $part || { echo "::error::$ENGINE $part failed"; failed=1; }
+            done
+            return $failed
+          }
+          # One display for every part, kept up between them.
+          if [ "$RUNNER_OS" = Linux ]; then
+            xvfb-run -a -s "-screen 0 1400x1000x24 -noreset" bash -c "$(declare -f play); play"
+          else
+            play
+          fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:
