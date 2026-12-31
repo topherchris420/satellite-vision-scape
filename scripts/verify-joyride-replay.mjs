@@ -435,24 +435,58 @@ async function slide(how) {
   );
 }
 
+/**
+ * Keeps every cue the lesson shows, and waits for a drill to be passed. That cue is up for
+ * under a second and the next drill then holds until the driver acts, so a script that only
+ * looked at the screen could miss it and wait for ever.
+ */
+async function follow(page) {
+  await page.evaluate(() => {
+    window.cues = [];
+    const look = () => {
+      const coach = document.querySelector(".joy-coach");
+      if (!coach) return;
+      const [title, hint] = ["b", "span"].map((part) => coach.querySelector(part).textContent);
+      const now = `${/\d/.exec(title)[0]} ${coach.dataset.phase}: ${hint}`;
+      if (now !== window.cues.at(-1)) window.cues.push(now);
+    };
+    const all = { subtree: true, childList: true, attributes: true, characterData: true };
+    new MutationObserver(look).observe(document.body, all);
+  });
+  return async (number, words) => {
+    const wanted = `${number} passed: ${words}`;
+    try {
+      await page.waitForFunction(
+        (start) => window.cues.some((cue) => cue.startsWith(start)),
+        wanted,
+        { timeout: 120_000 },
+      );
+    } catch (cause) {
+      const cues = await page.evaluate(() => window.cues.join("\n  "));
+      throw new Error(`no "${wanted}". The lesson showed:\n  ${cues}`, { cause });
+    }
+  };
+}
+
 async function practice() {
   const driver = await open("/joyride", { saved: veteran });
   const { page } = driver;
   const begin = page.locator(".joy-practice");
   await begin.waitFor();
   const before = await driver.memory();
+  const passed = await follow(page);
   await begin.click();
   const cue = (phase, text) =>
     page.locator(`.joy-coach[data-phase="${phase}"]`).filter({ hasText: text });
-  for (const key of ["Q", "E"]) {
+  for (const [i, key] of ["Q", "E"].entries()) {
     await cue("now", "Tap " + key).waitFor();
     await page.keyboard.press("Key" + key);
-    await cue("passed", "Counter landed").waitFor();
+    await passed(i + 1, "Counter landed");
   }
   await cue("drive", "Space").waitFor();
   await page.keyboard.down("Space");
   await page.keyboard.down("ArrowRight");
-  await cue("passed", "6 m drift").waitFor();
+  await passed(3, "6 m drift");
   await page.keyboard.up("ArrowRight");
   await page.keyboard.up("Space");
   await cue("drive", "Shift").waitFor();
@@ -479,11 +513,12 @@ async function touch() {
   const button = (label) => page.getByRole("button", { name: label, exact: true });
   const cue = (phase, text) =>
     page.locator(`.joy-coach[data-phase="${phase}"]`).filter({ hasText: text });
+  const passed = await follow(page);
   await page.locator(".joy-practice:enabled").tap();
-  for (const side of ["left", "right"]) {
+  for (const [i, side] of ["left", "right"].entries()) {
     await cue("now", "Tap Ram " + side).waitFor();
     await button("Ram " + side).tap();
-    await cue("passed", "Counter landed").waitFor();
+    await passed(i + 1, "Counter landed");
   }
   const hand = await fingers(page, engine === "chromium" ? "browser" : "events");
   const on = async (locator, share, id) => {
@@ -497,7 +532,7 @@ async function touch() {
     await on(button("Drift"), 0, 1),
     await on(page.locator(".joy-steer"), 0.95, 2),
   );
-  await cue("passed", "6 m drift").waitFor();
+  await passed(3, "6 m drift");
   await hand("touchEnd");
   await cue("drive", "Hold Nitro").waitFor();
   await hand("touchStart", await on(button("Nitro"), 0, 1));
