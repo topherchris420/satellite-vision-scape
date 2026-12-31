@@ -238,7 +238,9 @@
   padding-block: 1px;
 }
 .joy-start .joy-contracts small {
+  margin: 0;
   font-size: 13px;
+  line-height: 20px;
 }
 .joy-start .joy-contracts button {
   min-height: 32px;
@@ -569,6 +571,9 @@
   .joy-start h1 {
     font-size: min(12.6vh, 9.1vw);
   }
+  .joy-start:has(.joy-contracts) h1 {
+    margin-bottom: 0.28em;
+  }
   .joy-start .joy-content {
     padding: 10px 0 0;
   }
@@ -654,6 +659,9 @@
   }
 }
 @media (max-width: 540px) {
+  .joy-summary div {
+    font-size: 26px;
+  }
   .joy-start .joy-nav button,
   .joy-start .joy-nav a {
     padding-inline: 6px;

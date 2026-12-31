@@ -45,7 +45,7 @@ The page reads the date and hands the race a traffic seed. The simulation still 
 
 After an escape, **Challenge a friend** makes a link with your run in it: the event, conditions, upgrades, number plate, result and ghost. Phones open the share sheet. Other browsers copy the link. Your friend races your ghost in the same traffic, weather and upgrades, and sees both results with the difference.
 
-There is no account and no server. The run is in the part of the link after `#`, which browsers do not send. `challenge.ts` keeps five poses a second, draws the ones between and sends a correction where that would be more than about 20 cm out. A link is 700 to 1,850 characters long.
+There is no account and no server. The run is in the part of the link after `#`, which browsers do not send. `challenge.ts` keeps five poses a second, draws the ones between and sends a correction where that would be more than about 20 cm out, or further on a run too rough to fit. A link is 700 to 1,850 characters long.
 
 Anyone can edit a link, so the page checks everything in it and treats the time as a claim. If the link is damaged, the usual menu opens and says so. In upgrades you do not own, the race pays nothing, counts for no contract and leaves your records alone.
 

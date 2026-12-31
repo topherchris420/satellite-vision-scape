@@ -248,7 +248,8 @@ export function Joyride({ film = false, code = null }: { film?: boolean; code?: 
   }, []);
   const openDaily = useCallback(() => {
     const day = dayOf(new Date());
-    daily.current = parseDaily(read(DAILY_KEY), day);
+    // Storage can be blocked, so what this page remembers of today comes first.
+    if (daily.current.day !== day) daily.current = parseDaily(read(DAILY_KEY), day);
     setToday(daily.current);
     enter(dailyGrid(day));
   }, [enter]);
@@ -830,7 +831,8 @@ export function Joyride({ film = false, code = null }: { film?: boolean; code?: 
           runtime={runtime.current}
           garage={garage}
           change={keepGarage}
-          stock={settings.stock}
+          // A daily run is always stock. The switch is about every other race.
+          stock={preferences.current.stock}
           setStock={(on) => change("stock", on)}
           close={() => toggleGarage(false)}
         />
