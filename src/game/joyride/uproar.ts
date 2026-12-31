@@ -3,11 +3,12 @@ import { FailureSounds } from "./sound/failures";
 import { wheelBeat } from "./wheelBeat";
 import { hubShift } from "./structure";
 import { WHEEL } from "../vehicles/mustang/body";
-import { heading, path, railSide } from "./course";
+import { corridor, heading, path, railSide } from "./course";
 import { crankHz, drivetrain } from "./drivetrain";
 import { COUPE_TIPS, type Outlet } from "./exhaust";
 import type { JoyrideState, Vec } from "./model";
 import { conditions, strikeClock } from "./presentation";
+import { rushAt, whip } from "./speed";
 import type { Landing } from "./wreckArt";
 import { LandingSounds } from "./sound/landings";
 import { rainOnCar } from "./sound/rain";
@@ -245,10 +246,17 @@ export class Uproar {
         phase: beat?.phase,
       });
     }
+    // Wind grows with the square of speed, so the last 50 km/h are the loudest.
+    // A lamp, a gate or a rail beside the window throws some of it back.
+    const rush = rushAt(speed);
+    const post = air ? 0 : whip(car.s) * rush;
+    const [left, right] = corridor(car.s, car.x);
     for (const side of [-1, 1]) {
+      const gap = side < 0 ? car.x - left : right - car.x;
+      const wall = air ? 0 : Math.exp(-Math.max(0, gap) / 1.3) * rush;
       stage.loop("wind" + side, contact(body, side, 1.12, 0.34), ground, this.hiss, {
-        gain: 0.014 + Math.min(0.11, speed * 0.0018) + 0.025 * weather.rain,
-        cutoff: 290 + speed * 13 + weather.rain * 760,
+        gain: 0.014 + 0.155 * rush + 0.06 * post + 0.04 * wall + 0.025 * weather.rain,
+        cutoff: 290 + speed * 5 + 850 * rush + 480 * post + weather.rain * 760,
         pace,
       });
     }

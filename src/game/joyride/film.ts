@@ -1,5 +1,6 @@
 import * as T from "three";
 import type { GroundLight } from "./light";
+import type { Streak } from "./speed";
 import { SUN } from "./sunset";
 
 /** Something with a motion of its own: where it is, and the box it fills in its own frame. */
@@ -14,6 +15,7 @@ export interface Shot {
   /** Race time since the last frame, in seconds. 0 while it stands still. */
   dt: number;
   speed: number;
+  streak: Streak;
   /** Rain, night and mist. */
   storm: T.Vector3;
   reduced: boolean;
@@ -208,7 +210,7 @@ const PRINT = `
   uniform mat4 backWorld,before,into[${MOVERS}],onto[${MOVERS}];
   uniform int movers;
   uniform vec2 pixel,plane;
-  uniform float shutter,airy,frame,night,aspect,focus;
+  uniform float shutter,rush,fringe,most,airy,frame,night,aspect,focus;
   ${DITHER}
   ${CLEAN}
   ${LOG_DEPTH}
@@ -226,20 +228,31 @@ const PRINT = `
       vec4 w=backWorld*vec4(vec3(st,z)*2.-1.,1.);
       w/=w.w;
       vec4 old=before*w;
+      float open=shutter;
       for(int i=0;i<${MOVERS};i++){
         if(i>=movers) break;
         vec3 q=(into[i]*w).xyz;
-        if(all(lessThan(abs(q),vec3(1.)))){old=onto[i]*vec4(q,1.);break;}
+        if(all(lessThan(abs(q),vec3(1.)))){
+          // Vehicles stay readable however fast the road goes by under them.
+          old=onto[i]*vec4(q,1.); open=min(open,.5); break;
+        }
       }
-      vec2 path=old.w>0.?(st-(old.xy/old.w*.5+.5))*shutter:vec2(0.);
+      vec2 path=old.w>0.?(st-(old.xy/old.w*.5+.5))*open:vec2(0.);
       float size=length(path);
-      path*=min(1.,.045/max(1e-5,size));
+      path*=min(1.,(.045+.035*min(1.,rush))/max(1e-5,size));
       if(size>length(pixel)*.5){
-        vec3 sum=c; float total=1.;
-        for(int i=0;i<10;i++){
-          vec2 p=st+path*((float(i)+grain)/10.-.5);
+        // As many samples as the streak is long. The far end of the road,
+        // where nothing moves, costs less than it did at a fixed count.
+        float taps=clamp(ceil(length(path/pixel)/4.),4.,most);
+        // Cheap glass bends red and blue apart, but only near its rim. Along a
+        // streak that reads as one end warm and the other cold.
+        float split=fringe*smoothstep(.30,.62,length((st-.5)*vec2(min(aspect,1.8)/1.8,1.)));
+        vec3 sum=c, total=vec3(1.);
+        for(float i=0.;i<taps;i++){
+          float k=(i+grain)/taps-.5;
+          vec2 p=st+path*k;
           // A car in front keeps its edge: it is not on the road's film.
-          float keep=smoothstep(.80,.93,far(p)/here);
+          vec3 keep=smoothstep(.80,.93,far(p)/here)*(1.+split*vec3(1.7,-.3,-1.7)*k);
           sum+=clean(texture2D(scene,p).rgb)*keep; total+=keep;
         }
         c=sum/total;
@@ -275,7 +288,7 @@ const PRINT = `
     }
     c+=texture2D(bloom,st).rgb;
     vec2 axis=(st-.5)*vec2(min(aspect,1.8)/1.8,1.);
-    c*=1.-.42*smoothstep(.22,.78,length(axis));
+    c*=1.-(.42+.13*min(1.,rush))*smoothstep(.22,.78,length(axis));
     c=grade(c,night);
     c*=c;
     float l=dot(c,vec3(.2126,.7152,.0722));
@@ -356,6 +369,9 @@ export function film(renderer: T.WebGLRenderer, light: GroundLight) {
     pixel,
     plane,
     shutter: 0,
+    rush: 0,
+    fringe: 0,
+    most: 24,
     airy: 1,
     frame,
     night: 0,
@@ -472,9 +488,14 @@ export function film(renderer: T.WebGLRenderer, light: GroundLight) {
           n++;
         }
         u.movers.value = n;
-        // Half a frame at 60 Hz, however long this frame really took.
+        // A share of a frame at 60 Hz, however long this frame really took:
+        // half of one at rest, and more than a whole one flat out.
+        const { shutter, rush, fringe } = shot.streak;
         u.shutter.value =
-          shot.reduced || cut || shot.dt <= 0 ? 0 : 0.5 * Math.min(1, 1 / 60 / shot.dt);
+          shot.reduced || cut || shot.dt <= 0 ? 0 : shutter * Math.min(1, 1 / 60 / shot.dt);
+        u.rush.value = rush;
+        u.fringe.value = fringe;
+        u.most.value = detail ? 24 : 10;
         u.airy.value = detail ? 1 : 0;
         u.packDepth.value = +shot.packDepth;
         u.night.value = shot.storm.y;

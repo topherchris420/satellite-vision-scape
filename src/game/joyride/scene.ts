@@ -8,6 +8,7 @@ import type { JoyrideState } from "./model";
 import { film, type Mover, type Shot } from "./film";
 import { groundLight } from "./light";
 import { conditions } from "./presentation";
+import { STILL, type Streak } from "./speed";
 import { lens, lightning, rainfall } from "./storm";
 import { bush } from "./bush";
 import { facility, rubble } from "./landscape";
@@ -32,6 +33,8 @@ export interface Exposure extends Comfort {
   hour?: number;
   packDepth?: boolean;
   rear?: RearView;
+  /** How long the shutter stays open, and what speed does to the glass and the rain. */
+  streak?: Streak;
 }
 
 /** `photo` is the HDRI for the sky, or null to draw one. */
@@ -188,6 +191,7 @@ export function createScene(
     speed: 0,
     storm: new T.Vector3(),
     reduced: false,
+    streak: STILL,
     focus: 0,
     packDepth: false,
     movers: [],
@@ -205,7 +209,15 @@ export function createScene(
   function render(
     camera: T.PerspectiveCamera,
     state: JoyrideState,
-    { reducedMotion: reduced, flashing, focus = 0, hour, packDepth = false, rear }: Exposure,
+    {
+      reducedMotion: reduced,
+      flashing,
+      focus = 0,
+      hour,
+      packDepth = false,
+      rear,
+      streak = STILL,
+    }: Exposure,
     submit?: (frustum: T.Frustum, origin: T.Vector3) => void,
     movers: Mover[] = [],
   ) {
@@ -261,7 +273,7 @@ export function createScene(
     path(s, car.x, car.y + (state.takedown?.crash ? 9 : 0), asphalt.chassis.value);
     asphalt.dip.value = hour === undefined ? 1 : 0.16;
     asphalt.lamps.value.set(Math.sin(yaw), Math.cos(yaw), state.braking || state.drifting ? 1 : 0);
-    rain.update(elapsed, weather.rain, car.speed, heading(s), reduced);
+    rain.update(elapsed, weather.rain, car.speed, heading(s), reduced, streak.rush, dry);
     const destination = renderer.getRenderTarget();
     const height = materials.beacons.uniforms.viewportHeight;
     const distance = Math.min(lite ? 275 : 470, 2.25 / haze.density);
@@ -326,13 +338,24 @@ export function createScene(
     height.value = resolutionXY.y;
     camera.getWorldDirection(ahead).setY(0).normalize().multiplyScalar(34);
     soft?.aim(ahead.add(asphalt.chassis.value).setY(0), night);
-    optics?.draw(renderer, scene, camera, resolutionXY, reduced ? 0 : car.speed, night, packDepth);
+    optics?.draw(
+      renderer,
+      scene,
+      camera,
+      resolutionXY,
+      reduced ? 0 : car.speed,
+      night,
+      packDepth,
+      streak,
+      asphalt.chassis.value,
+    );
     if (stock) {
       shot.dt = Math.max(0, elapsed - filmed);
       filmed = elapsed;
       shot.speed = car.speed;
       shot.storm.copy(asphalt.storm.value);
       shot.reduced = reduced;
+      shot.streak = streak;
       shot.focus = focus;
       shot.packDepth = packDepth;
       shot.movers = movers;

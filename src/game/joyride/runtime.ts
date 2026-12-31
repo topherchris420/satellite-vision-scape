@@ -21,6 +21,7 @@ import { createScene } from "./scene";
 import type { Settings } from "./settings";
 import { DUSK, showroom, type Spot } from "./showroom";
 import { newDuel, newRun, newRush, step, STEP } from "./simulation";
+import { clearance, framing, speedRig, STILL, streak } from "./speed";
 import { compositor } from "./gpu/compositor";
 import { loadSky } from "./skylight";
 
@@ -102,7 +103,6 @@ export async function createRuntime(
   let pendingRam = 0;
   let view = 0,
     rear = false,
-    boostFov = 0,
     lift = 0,
     felt = 0,
     shifted = 0,
@@ -111,6 +111,7 @@ export async function createRuntime(
     disposed = false;
   const report = frameReport();
   const rig = cameraRig();
+  const haste = speedRig();
   const glance = glanceRig();
   const frames = between();
   const shots = director();
@@ -156,18 +157,14 @@ export async function createRuntime(
     const look = glance.update(dt, seated, calm);
     const body = actors.update(state, lapse, choice, cockpit, hood, ghost, look !== 0);
     const sway = rig.update(state, lapse, calm);
+    const rush = haste.update(state, lapse, calm);
     const dir = rear && !cut ? -1 : 1;
-    const distance = (wide ? 10.8 : 7.6) + sway.back * dir;
+    const frame = framing(rush, wide, calm);
+    const distance = frame.back + sway.back * dir;
     // Lift the boom over the roof of a tailgating cruiser, without moving
     // the player or hiding an approaching threat.
-    let clearance = 0;
-    for (const p of state.police) {
-      const behind = (c.s - p.s) * dir;
-      if (!p.active || behind < 1 || behind > distance + 3) continue;
-      clearance = Math.max(clearance, Math.min(1, (3.2 - Math.abs(p.x - c.x)) / 1.6));
-    }
-    lift += (clearance - lift) * Math.min(1, dt * 7);
-    const elevation = (wide ? 3.75 : 2.72) + lift * 1.35;
+    lift += (clearance(state, distance, frame.up, dir) - lift) * Math.min(1, dt * 7);
+    const elevation = frame.up + lift;
     const portrait = Math.max(0, 1 - camera.aspect);
     const shake = sway.shake;
     if (cockpit || hood) {
@@ -189,17 +186,19 @@ export async function createRuntime(
       camera.rotateX(cockpit ? -0.131 : -0.105);
       camera.rotateX(shake * 0.16 * Math.sin(state.elapsed * 63));
       // A blow tips the head. Only pitch would move the near plane over the bodywork.
-      if (!calm) camera.rotateZ((sway.roll - state.driftAngle * 0.035) * dir);
+      if (!calm)
+        camera.rotateZ((sway.roll - state.driftAngle * 0.035 + rush.bank * 0.4) * dir + rush.roll);
     } else {
       const yaw = look * 0.84;
       const reach = distance + portrait * 2.5;
       const s = c.s - dir * reach * Math.cos(yaw);
       let x =
         c.x * 0.95 +
-        (rear ? 0 : rig.lag) +
+        (rear ? 0 : rig.lag * (1 + 0.45 * rush.rush)) +
         sway.side +
+        rush.side +
         (wide ? 1.75 * Math.cos(state.elapsed * 0.3) * (calm ? 0 : 1) : 0);
-      const y = c.y + elevation + sway.up + shake * Math.sin(state.elapsed * 63);
+      const y = c.y + elevation + sway.up + rush.up + shake * Math.sin(state.elapsed * 63);
       if (look) {
         const [left, right] = corridor(s, c.x);
         x = Math.max(left, Math.min(right, x - reach * Math.sin(yaw)));
@@ -209,25 +208,38 @@ export async function createRuntime(
         const roof = state.takedown ? over(state, camera.position) : y;
         camera.position.y = Math.max(roof, groundHeight(s, x) + 1.1);
       }
-      const ahead = wide ? 11 : 6;
+      const { ahead } = frame;
       path(
         c.s + dir * ahead * Math.cos(yaw),
         c.x * 0.85 + ahead * Math.sin(yaw),
-        0.52 + c.y * 0.66,
+        frame.aim + c.y * 0.66,
         target,
       );
       camera.lookAt(target);
-      if (!calm) camera.rotateZ(sway.roll);
+      if (!calm) camera.rotateZ(sway.roll + rush.bank * dir + rush.roll);
     }
-    boostFov += ((state.boosting && !calm ? 8 : 0) - boostFov) * Math.min(1, dt * 6);
+    // A tall screen is already wide from top to bottom. Open it by less.
+    const lens = cockpit
+      ? 72 + 4 * rush.rush + 7 * rush.surge
+      : hood
+        ? 67 + 9 * rush.rush + 8 * rush.surge
+        : frame.fov;
+    const base = cockpit ? 72 : hood ? 67 : wide ? 62 : 54;
     camera.fov =
-      (cockpit ? 72 : hood ? 67 : wide ? 62 : 54) + portrait * (cockpit ? 49 : 27) + boostFov;
+      base + (lens - base) * (1 - 0.5 * Math.min(1, portrait)) + portrait * (cockpit ? 49 : 27);
     const far = shots.frame(state, dt, camera);
     // The crash camera keeps the road ahead of the wreck readable.
     const focus = cut === "takedown" ? far : 0;
     camera.updateProjectionMatrix();
     world.strain(budget.pixels / (ceiling * settings.resolution ** 2));
-    const shot = { ...choice, focus, packDepth: composite?.enabled, rear: actors.rear(camera, dt) };
+    const shot = {
+      ...choice,
+      focus,
+      packDepth: composite?.enabled,
+      rear: actors.rear(camera, dt),
+      // A cut has its own lens. The road's comes back as the view eases home.
+      streak: calm || shots.hudCut ? STILL : streak(rush),
+    };
     world.render(camera, state, shot, actors.submit, actors.movers);
     composite?.draw(camera, state, body, shot);
     if (running) audio.update(state, lapse, dt, camera, body, cut ?? (rear ? "Rear" : VIEWS[view]));
@@ -276,7 +288,8 @@ export async function createRuntime(
     frames.clear();
     shots.reset();
     rig.reset();
-    accumulator = pendingRam = boostFov = lift = felt = shifted = buzz = touch = 0;
+    haste.reset();
+    accumulator = pendingRam = lift = felt = shifted = buzz = touch = 0;
   }
 
   function resume() {

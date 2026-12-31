@@ -11,6 +11,7 @@ import { VehicleVisual } from "../vehicles/VehicleVisual";
 import { MustangVisual } from "../vehicles/mustang/MustangVisual";
 import { MUSTANG_SPEC, MUSTANGS } from "../vehicles/mustang/spec";
 import { rearMirrors } from "./mirrors";
+import { wake } from "./wake";
 import { windscreen } from "./windscreen";
 import { conditions } from "./presentation";
 import { mountedBody } from "./mounted";
@@ -109,6 +110,7 @@ async function driver(
   const wheels = struts();
   const floor = underCar(art, car.root, true, lite);
   const boost = nitro(art, car.root, floor.contact, lite);
+  const mist = wake(art, floor.contact, ground, lite);
   const tails = [-1, 1].map((side) =>
     art.halo(car.root, 0xff171b, side * 0.64, 0.8, -2.21, 1.38, 0.73),
   );
@@ -230,7 +232,11 @@ async function driver(
     floor.floor.visible =
       roadHeight(state, r.s, r.x) > -0.12 &&
       (!thrown || (thrown.p.y - car.root.position.y > 0.6 && thrown.p.y < 1.1));
-    boost.update(state.boosting, state.elapsed, reducedMotion);
+    const box = state.transmission;
+    // Unburnt fuel goes off in the pipes as an upshift cuts the drive.
+    const pop = box.changes > 0 && box.direction > 0 && !thrown ? 1 - box.age / 0.13 : 0;
+    boost.update(state.boosting, state.elapsed, reducedMotion, r.speed, pop);
+    mist.update(r.s, thrown ? 0 : r.speed, state.boosting ? boost.tint : null, reducedMotion);
     return car.root;
   };
   const paint = () => (car.root.getObjectByName("body") as PaintedBody).material[0].color;

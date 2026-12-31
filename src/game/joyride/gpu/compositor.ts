@@ -5,6 +5,7 @@ import { Matrix4, Vector3, type PerspectiveCamera, type Object3D } from "three";
 import type { JoyrideState } from "../model";
 import type { Exposure } from "../scene";
 import { conditions } from "../presentation";
+import { STILL } from "../speed";
 import { COMMANDS, Emissions, RECORD } from "./emissions";
 import common from "./frame.wgsl?raw";
 import physics from "./fragments.wgsl?raw";
@@ -213,7 +214,7 @@ async function prepare(
       uniforms.set(
         [
           wet,
-          calm ? 0 : 0.014,
+          calm ? 0 : 0.014 * (0.6 + 0.8 * (options.streak ?? STILL).shutter),
           0.32 + (factor - 1) * 0.56,
           stream.lights.some((v, i) => i % 4 === 3 && v !== 0) ? 1 : 0,
         ],
