@@ -17,7 +17,7 @@ export function weatherAt(t: number) {
 
 /** The storm breaks over the last act, whatever the race clock says. */
 export function conditions(t: number, s: number, dry = false) {
-  if (dry) return { rain: 0, night: 0, dusk: 0, mist: 0.0017, storm: 0 };
+  if (dry) return { rain: 0, night: 0, dusk: 0, mist: 0.0043, storm: 0 };
   const weather = weatherAt(t);
   const storm = Math.max(0, Math.min(1, (s - 1660) / 160));
   return { ...weather, storm, rain: weather.rain + (1 - weather.rain) * 0.75 * storm };
