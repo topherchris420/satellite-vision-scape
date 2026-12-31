@@ -67,12 +67,19 @@ describe("Photon hierarchy", () => {
 
   test("puts every triangle in exactly one leaf, and every left child straight after its parent", () => {
     const seen = new Uint8Array(mesh.indices.length / 3);
+    // Following the shader's child indices must visit every slot once, in depth-first order.
+    const pending = [0];
     for (let i = 0; i < bvh.nodeCount; i++) {
+      expect(pending.pop()).toBe(i);
       const count = bvh.nodes[i * 8 + 7];
       const a = bvh.nodes[i * 8 + 3];
       if (count > 0) for (let k = a; k < a + count; k++) seen[bvh.order[k]]++;
-      else expect(a).toBeGreaterThan(i + 1);
+      else {
+        expect(a).toBeGreaterThan(i + 1);
+        pending.push(a, i + 1);
+      }
     }
+    expect(pending).toHaveLength(0);
     expect(seen.every((x) => x === 1)).toBe(true);
   });
 
@@ -81,6 +88,7 @@ describe("Photon hierarchy", () => {
     expect(new Set(Array.from(material, (m) => PARTS[m]))).toEqual(new Set(outside));
     // The shader's stack holds 40 levels.
     expect(car.depth).toBeLessThan(40);
+    expect(car.nodes.length).toBe(car.nodeCount * 8);
     expect(car.geo.length).toBe(car.triangles * 12);
     expect(car.shade.length).toBe(car.triangles * 12);
     for (let k = 0; k < car.triangles; k++) {
