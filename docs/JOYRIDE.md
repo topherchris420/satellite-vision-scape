@@ -226,8 +226,7 @@ At startup, the compositor draws a known colour into a tiny test surface. If the
 
 | | Full | Light |
 | --- | --- | --- |
-| Sky | Photographed storm HDRI or a procedural clear sky, also used to light the cars | The same, with fewer strands in the high cloud |
-| Desert | Wind-sorted sand with ripples and swells, loose stones, dry brush, and a long shadow behind every low plant | Wind-sorted sand with ripples |
+| Sky | Photographed storm HDRI or a procedural clear sky, also used to light the cars | The same |
 | Road | Procedural noise, normal, roughness and wear maps, craters | The same |
 | Reflections in the road | A mirrored view of the scene and the cars, smeared towards you as a wet surface does | Signs, lamps and tail lights only |
 | Reflections in the paint | Sky, street lamps, neon signs, tunnel ribs, rail and road | Sky only |
@@ -243,10 +242,6 @@ At startup, the compositor draws a known colour into a tiny test surface. If the
 | Color grade | Yes | The same |
 
 In dry weather the renderer skips the road mirror pass, and the cars reflect the clear sky. Both paths also include the following details.
-
-- **Sand.** The ground is worked out per pixel from the course's one noise tile. Pale sand gathers in drifts along the wind, ripples stand across it, and a darker red crust shows between them. Rain turns all of it dark. The relief is only drawn: the ground is as flat as before to a wheel.
-- **Air.** The ground, the plants and the buildings fade into the same dust at the same distance.
-- **Smoke.** Each puff is shaded by the thicker smoke between it and the sun.
 
 - **Contact with the road.** The wheels stay on the ground while the body moves on its springs, drop into holes, and hang in the air. A dark patch worked out from the car's floor and tyres lies under each vehicle.
 - **Dirt.** Spray builds up low on the body and behind each wheel, cut by rain runs. It is made of round drops in three sizes, computed per pixel, so it holds up close and fades to a tint from afar.

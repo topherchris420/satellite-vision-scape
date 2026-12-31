@@ -108,7 +108,7 @@ export function plumes(capacity: number, noise: T.Texture, sun: T.Vector3) {
                +.13*texture2D(noiseMap,p*5.1).b;
         // Billows: a round body eaten away by noise, more of it as it ages.
         float body=1.-r*r;
-        float density=smoothstep(.20+.34*age,.52+.38*age,body*.72+n*.62-.12);
+        float density=smoothstep(.16+.36*age,.62+.30*age,body*.72+n*.62-.12);
         // Meet the road softly instead of slicing through it.
         density*=smoothstep(-.02,.34,world.y)*look.w;
         float fade=(1.-smoothstep(.45,1.,age))*smoothstep(0.,.03,age);
@@ -120,15 +120,10 @@ export function plumes(capacity: number, noise: T.Texture, sun: T.Vector3) {
         vec3 side=vec3(viewMatrix[0][0],viewMatrix[1][0],viewMatrix[2][0]);
         vec3 up=vec3(viewMatrix[0][1],viewMatrix[1][1],viewMatrix[2][1]);
         vec3 normal=normalize(side*at.x+up*at.y+eye*sqrt(max(.02,1.-r*r))+(n-.5)*.9);
-        // The same billows a little nearer the sun. Where they are thicker than
-        // here, this side of the smoke lies in their shadow.
-        vec2 to=vec2(dot(sun,side),dot(sun,up))*.0062;
-        float m=.62*texture2D(noiseMap,p+to-vec2(0.,age*.012)).r+.38*texture2D(noiseMap,p*2.3+to*2.+age*.02).g;
-        float fold=clamp(1.+(n-m)*2.7,.34,1.75);
         float day=1.-night;
         float lit=.5+.5*dot(normal,sun);
-        float through=pow(max(0.,dot(-eye,sun)),5.)*(1.-density*.82);
-        vec3 c=tint*fold*(mix(vec3(.30,.31,.36),vec3(.05,.065,.12),night)*(.72+.28*normal.y)
+        float through=pow(max(0.,dot(-eye,sun)),5.)*(1.-density*.62);
+        vec3 c=tint*(mix(vec3(.30,.29,.36),vec3(.05,.065,.12),night)*(.72+.28*normal.y)
               +vec3(1.,.60,.32)*day*(.52*lit*lit+1.5*through));
         if(flash.w>0.){vec3 d=flash.xyz-world;c+=tint*vec3(1.,.42,.12)*flash.w*.55/(1.+dot(d,d)*.05);}
         c=mix(c,haze,1.-exp(-mist*mist*depth*depth));

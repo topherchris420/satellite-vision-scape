@@ -44,7 +44,7 @@ export function createScene(
   const world = new T.Group();
   scene.add(world);
   const tile = noiseTile();
-  const sky = sunsetSky(tile, photo, lite);
+  const sky = sunsetSky(tile, photo);
   const ridges = ranges(tile, lite);
   world.add(sky, ridges);
   // Convolve each sky only once. Clear air gets its own sun and horizon
@@ -86,11 +86,7 @@ export function createScene(
   sky.material.uniforms.haze.value = haze.color;
   const sunset = new T.Color(0xcf9c86),
     twilight = new T.Color(0x1c3a4c),
-    clear = new T.Color(0xdfc3a6);
-  // Under cloud the far side of everything is lit by cold sky. In the open the
-  // same light has crossed miles of pale sand first.
-  const cold = new T.Color(0x72c5ff),
-    open = new T.Color(0xe6dccd);
+    clear = new T.Color(0xe2bb96);
   const rain = rainfall(lite);
   const stock = lite ? null : film(renderer, light);
   const optics = stock ? null : lens(lite);
@@ -224,8 +220,7 @@ export function createScene(
     if (strike > 0) haze.color.lerp(glare, 0.42 * strike);
     sun.intensity = dry ? 4.34 : 3.85 - 3.32 * night;
     fill.intensity = 1.06 - 0.5 * night;
-    rim.color.copy(dry ? open : cold);
-    rim.intensity = dry ? 0.95 : 0.9 + 0.45 * night + 3.4 * strike;
+    rim.intensity = 0.9 + 0.45 * night + 3.4 * strike;
     scene.environmentIntensity = dry ? 0.78 : 1 - 0.64 * night;
     ridges.material.uniforms.haze.value.copy(haze.color);
     ridges.material.uniforms.night.value = night;
@@ -248,9 +243,6 @@ export function createScene(
     if (water) asphalt.pool.value.set(water.x, water.s, water.width, water.length);
     dirt.material.uniforms.haze.value.copy(haze.color);
     dirt.material.uniforms.night.value = night;
-    dirt.material.uniforms.mist.value = haze.density;
-    dirt.material.uniforms.clear.value = +dry;
-    scrub.shade(night, haze.density);
     for (const { userData } of [materials.solid, materials.tall])
       if (userData.wet) userData.wet.value = weather.rain;
     light.dig(state);

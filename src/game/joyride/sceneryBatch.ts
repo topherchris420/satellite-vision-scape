@@ -31,7 +31,7 @@ const clearAir = (mat: T.Material) => {
         `#ifdef USE_FOG
         float thin=fogDensity*.5*vFogDepth;
         float upper=min(.8,1.-exp(-thin*thin));
-        float veil=mix(groundHaze(vFogDepth,fogDensity),upper,smoothstep(.10,.65,siteHeight));
+        float veil=mix(groundHaze(vFogDepth),upper,smoothstep(.10,.65,siteHeight));
         gl_FragColor.rgb=mix(gl_FragColor.rgb,fogColor,veil);
       #endif`,
       );

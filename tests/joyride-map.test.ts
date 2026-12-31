@@ -105,13 +105,6 @@ describe("Pine Gap beside the race", () => {
       list.forEach((p, i) => i && expect(p.s).toBeGreaterThanOrEqual(list[i - 1].s));
   });
 
-  test("dry brush stands clear of the road, and only on full graphics", () => {
-    const full = plantings(false);
-    expect(full.brush.length).toBeGreaterThan(1500);
-    for (const p of full.brush) expect(beside([p.x, p.z]).clear).toBeGreaterThan(2);
-    expect(plantings(true).brush).toEqual([]);
-  });
-
   test("the sun goes down in the west", () => {
     expect(bearing(SUN.x, SUN.z)).toBeGreaterThan(240);
     expect(bearing(SUN.x, SUN.z)).toBeLessThan(290);
