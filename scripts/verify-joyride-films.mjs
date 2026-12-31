@@ -1,8 +1,12 @@
 // Run against the preview server with node scripts/verify-joyride-films.mjs http://localhost:3000
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { chromium } from "playwright";
 
 const origin = new URL(process.argv[2]).origin;
+const { frames } = JSON.parse(
+  await readFile(new URL("../src/game/joyride/domeRush.json", import.meta.url), "utf8"),
+);
 const browser = await chromium.launch({
   executablePath: process.env.CHROME || undefined,
   args: ["--disable-webgl"],
@@ -21,7 +25,7 @@ try {
         if (!played.has(req.url())) errors.push("A film downloaded before play: " + req.url());
       }
     });
-    const films = [["cinematic", 24], ["rush", 23], ["gameplay", 40], ["full", 57]];
+    const films = [["cinematic", 24], ["rush", Math.round(frames / 30)], ["gameplay", 40], ["full", 57]];
     await page.goto(origin + "/joyride?watch=cinematic");
     for (const [watch, seconds] of films) {
       if (watch !== "cinematic") {
@@ -52,7 +56,10 @@ try {
       if (width < 900) await button.tap();
       else await button.press("Enter");
       await page.waitForFunction(() => document.querySelector("video").currentTime > 0.1);
-      assert.equal(await player.evaluate((v) => Math.round(v.duration)), seconds);
+      const duration = await player.evaluate((v) => v.duration);
+      assert.equal(Math.round(duration), seconds);
+      if (watch === "rush")
+        assert.equal(Math.round(duration * 30), frames, "Dome Rush must match its 30 fps ghost capture");
       assert.equal(await player.evaluate((v) => v.muted), false);
       assert.deepEqual(
         await player.evaluate((v) => [v.videoWidth, v.videoHeight]),

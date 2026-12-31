@@ -14,7 +14,7 @@
 </p>
 
 <p align="center">
-  <strong>Joyride · Dome Rush</strong> · 23 seconds · Silent preview with flashing lights<br />
+  <strong>Joyride · Dome Rush</strong> · 20 seconds · Silent preview with flashing lights<br />
   <a href="https://geotwn.vercel.app/joyride?watch=rush">
     <picture>
       <source media="(prefers-reduced-motion: reduce)" srcset="docs/media/pine-gap-joyride-dome-rush.jpg" />
@@ -233,9 +233,9 @@ There are two ways into **99.9% SURE**. [Open Pine Gap in a browser](https://geo
 ### [Joyride](https://geotwn.vercel.app/joyride)
 
 [![Dome Rush in the rain. A police cruiser takes a hit beside the Mustang on the wet road past the domes.](docs/media/pine-gap-joyride-dome-rush.jpg)](https://geotwn.vercel.app/joyride?watch=rush)
-*▶ [Dome Rush, 23 seconds](https://geotwn.vercel.app/joyride?watch=rush) · A scripted WebGPU run captured frame by frame. Ten takedowns, two crashes and a seven-hit chain. Wear headphones for the binaural mix. Contains flashing lights.*
+*▶ [Dome Rush, 20 seconds](https://geotwn.vercel.app/joyride?watch=rush) · A scripted WebGPU run captured frame by frame. Ten takedowns, one crash and an eight-hit chain. Wear headphones for the binaural mix. Contains flashing lights.*
 
-**[Race the film](https://geotwn.vercel.app/joyride?challenge=rush)** from the Dome Rush player. Chase the cyan Mustang on the same wet road with a stock car and Air One overhead. The [scripted run](docs/JOYRIDE.md#race-the-film) took 21.49 seconds on the race clock. The extra time in the video comes from slow motion.
+**[Race the film](https://geotwn.vercel.app/joyride?challenge=rush)** from the Dome Rush player. Chase the cyan Mustang on the same wet road with a stock car and Air One overhead. The [scripted run](docs/JOYRIDE.md#race-the-film) took 19.50 seconds on the race clock. The extra time in the video comes from slow motion.
 
 The gold coupé pulls up beside you. Hold **Z** or **X** to check the window, listen for its exhaust, then tap **Q** or **E** to hit back. Land a counter as its warning builds and you get a full tank of nitrous for the next jump.
 
@@ -245,6 +245,8 @@ The gold coupé pulls up beside you. Hold **Z** or **X** to check the window, li
 | **Dome Rush** | 1.13 km at 144 km/h | 18 / 15 s | Start by the domes. Earn up to 20 extra seconds from takedowns. |
 | **Duel** | 2.49 km at 86 km/h | 72 / 64 s | Beat the gold coupé across the line. It can ram, jump and recover from a crash. |
 | **Pursuit** | 2.49 km | 72 / 64 s | Dodge the patrol and jump its roadblocks in the original traffic-free chase. |
+
+**Practice** from the event menu to try both counters, hold a six-metre drift and fire nitrous. The drills leave your records and garage alone.
 
 **Drive** with WASD or the arrows. Hold **Shift** for nitrous. Turn with **Space** to start a slide and countersteer to catch it. Drifting refills the tank. A standard controller uses the triggers, **A** or **RB** for nitrous and **B** for drift. Touch starts with auto gas, and you steer by sliding a thumb.
 

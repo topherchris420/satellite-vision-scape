@@ -797,7 +797,7 @@ export function Joyride({
   const conditions = grid ? (
     <DailyTerms grid={grid} />
   ) : (
-    <Difficulty settings={settings} change={change} />
+    <Difficulty settings={settings} change={change} pending={!restored} />
   );
   // The controls make way for the contracts once a run has been driven. Pause always has them.
   const keysShown = paused || (startMenu && (locked || !book.runs));
@@ -989,7 +989,8 @@ export function Joyride({
                   That challenge link is damaged or out of date. Ask for it again, or pick an event.
                 </p>
               )}
-              {startMenu && !locked && <Events picked={picked} pick={pick} />}
+              {/* Wait for the saved grid so an early choice cannot be silently replaced. */}
+              {startMenu && !locked && <Events picked={picked} pick={pick} pending={!restored} />}
               {locked && <Rival grid={grid} run={result} />}
               {outcome ? (
                 <Headline outcome={outcome} book={book} />

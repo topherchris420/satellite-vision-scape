@@ -29,7 +29,7 @@ Each event separates Arcade from Expert and helicopter on from off. Combat event
 
 ## Race the film
 
-Open **Rush** below the driving controls, then choose **Race the film**. You can also open `/joyride?challenge=rush` directly. The cyan Mustang follows the scripted run in the 23-second [Dome Rush film](media/pine-gap-joyride-dome-rush.mp4). Its race time is 21.49 seconds, with ten takedowns and a longest chain of seven. Camera cuts and slow motion stretch the film without changing the race clock.
+Open **Rush** below the driving controls, then choose **Race the film**. You can also open `/joyride?challenge=rush` directly. The cyan Mustang follows the scripted run in the 20-second [Dome Rush film](media/pine-gap-joyride-dome-rush.mp4). Its race time is 19.50 seconds, with ten takedowns and a longest chain of eight. Camera cuts and slow motion stretch the film without changing the race clock.
 
 The setup is Arcade, stock performance, rain and Air One. Your paint and controls stay yours. A negative **Film** gap means you reached this stretch of road sooner. Drive through the ghost freely. At the finish, compare the time, takedowns and longest chain. **Options → Film ghost** hides the car and its live gap. **All events** returns to your previous setup. You earn cash and set personal records on the usual Dome Rush board. The scripted run never counts as your best.
 
@@ -65,11 +65,13 @@ Three contracts are on offer at a time, and each asks for something deliberate: 
 | Look back | Hold V | Hold LB | Rear view button |
 | Pause | Esc or P | Menu | Pause button |
 
+**Practice.** Choose **Practice** on the event menu. The first two drills hold the warning open until you ram left or right. Next, hold the handbrake and steer through a six-metre drift. Release both brakes and hold nitrous for half a second to finish. Miss a move and that drill starts over. Exit at any time. Practice uses a stock car on dry tarmac and leaves your garage, contracts and records alone.
+
 **Touch steering.** The further your thumb is from the middle of the pad, the harder the turn. It stays with your thumb past the edge and straightens when you lift. **Options → Touch steering → Buttons** brings back one button for each side.
 
-**Side ram.** Spend 16% nitrous at 58 km/h or faster with the tyres planted. A tap drives the car sideways for up to 0.21 seconds. The next tap can fire 0.92 seconds after the first. Release and tap again to spend more. Miss near the barrier and the car can roll. Riding the rail slows you down.
+**Side ram.** Spend 16% nitrous at 58 km/h or faster with the tyres planted. A tap drives the car sideways for up to 0.23 seconds. The next tap can fire 0.92 seconds after the first. Release and tap again to spend more. Miss near the barrier and the car can roll. Riding the rail slows you down.
 
-**Spin and counter.** Get your nose level with the other car's rear quarter and strike sideways at speed to spin it out. Hit a car in the last 42% of its warning or during its lunge to counter. A warning wedge shows the threatening side. Aim with the car. The ram has no target lock.
+**Spin and counter.** Get your nose level with the other car’s rear quarter, then steer or ram into it at speed to spin it out. Drifting into a car without steering toward it gives no extra force. Hit a car in the last 42% of its warning or during its lunge to counter. A warning wedge shows the threatening side. Aim with the car. The ram has no target lock.
 
 **Other takedowns.** Pin the patrol against a rail. Shove a cruiser into traffic, another car, a roadblock or a ramp. Land on its roof or lead the helicopter's missile onto it.
 
@@ -79,7 +81,7 @@ Three contracts are on offer at a time, and each asks for something deliberate: 
 
 **Heat.** Up to four cruisers can attack, or three with the gold coupé in Duel. From four stars, heavier units join the patrol. A replacement can arrive about 2.4 seconds after a wreck.
 
-**Barriers.** In a combat event, steer off the rail as soon as the warning appears. After 0.45 seconds of continuous contact above 68 km/h the energy lost to friction wears through the bodywork. A high-speed grind can wreck the car. Armour slows the damage. The recovery shield protects you from this extra wear.
+**Barriers.** In a combat event, steer off the rail as soon as the warning appears. A brief lull between shoves gives no new grace period while you stay pinned. After 0.45 seconds of continuous contact above 68 km/h the energy lost to friction wears through the bodywork. A high-speed grind can wreck the car. Armour slows the damage. The recovery shield protects you from this extra wear.
 
 ## Gear changes
 
@@ -251,7 +253,7 @@ The lamps, signs and tunnel ribs in the paint are calculated from their position
 
 Sound, sparks, smoke, debris, slow motion, camera, rumble, the HUD and the ghost read the simulation and never write to it. `tests/joyride-kit.test.ts` runs a chase with and without them and compares the results, and `tests/joyride-director.test.ts` does the same for slow motion.
 
-- The Mustang's dents move body vertices. Instanced wrecks carry two local impact sites into the colour and shadow shaders.
+- The Mustang’s body follows the moving frame. The colour and shadow shaders on the other wrecks read the same chassis, hub and tyre displacements from a texture. Two local creases add detail to the bent panels.
 - The ghost is your fastest escape in this browser, stored as ten poses a second (about 11 kB). It is one draw call.
 - Lightning strikes at seven fixed points of the last act. **Flashing lights** off keeps the distant bolt and leaves the light on the road steady.
 

@@ -1,9 +1,8 @@
 // Play the daily run, send a challenge and take it up in a second browser.
 // Run against the preview server. Set SOFTWARE=1 for headless Linux.
-// A second argument runs one part: challenge, daily, thumb or inspection.
+// A second argument runs one part: challenge, daily, thumb, practice or inspection.
 //
-// Two runs get away with auto gas and nobody at the wheel. The simulation has no
-// clock and no chance in it, so they end the same way every time.
+// The challenge and daily run use recorded steering on a simulated standard controller.
 import { strict as assert } from "node:assert";
 import { joyrideBrowser } from "./joyride-browser.mjs";
 
@@ -11,18 +10,18 @@ const origin = process.argv[2] ?? "http://127.0.0.1:3000";
 const shots = process.env.SHOTS;
 const browser = await joyrideBrowser(process.env.SOFTWARE === "1", false);
 const quick = { autoGas: true, sound: false, music: false, webgpu: false, graphics: "light" };
-const settings = { ...quick, resolution: 0.5, cuts: false };
+const settings = { ...quick, resolution: 0.5, cuts: false, motion: "reduced", rumble: false };
 const STORE = "pine-gap.joyride.";
 
 async function open(path, { saved = {}, context = {}, date } = {}) {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, ...context });
   await ctx.grantPermissions(["clipboard-read", "clipboard-write"]);
   const page = await ctx.newPage();
-  page.setDefaultTimeout(170_000);
+  page.setDefaultTimeout(process.env.SOFTWARE === "1" ? 480_000 : 170_000);
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
   if (date)
-    // Only the date is made up. A false clock would hold up the frames as well.
+    // Change the calendar day independently of the animation clock.
     await page.addInitScript((first) => {
       const Real = Date;
       const now = () => Real.parse(sessionStorage.getItem("today") ?? first);
@@ -58,6 +57,49 @@ const results = (page) => page.locator(".joy-next").waitFor();
 const words = async (page, part) =>
   (await page.locator(part).innerText()).replace(/\s+/g, " ").toLowerCase();
 
+// Steer every quarter second and hold nitro. Each turn is left, right or straight.
+// These are ordinary inputs, recorded from the scripted driver in joyride-helpers.
+// The game still advances at 120 Hz. A fixed presentation cadence keeps the same
+// inputs on the same steps on a GPU and on a slow software renderer.
+const challengeLine =
+  "LRR.R.R.RR.LLLRRRRRRLLLL.R.L..RLLR..LLRRRRRLLLL....LLL.R.LRR.R.RRRR......LLLLLLL..LLRRR..R.LLRR.L.R";
+const dailyLine =
+  "LRR..R.LLRRRRLLLLLLL.RLL..L.LLRLLLLLLRLRLLRRL.....R..RR...R.LRRL.LLLLLLLLLRRRLRLLLR.R..R.RRRLLRR.LRL.....RR";
+
+async function steer(page, line) {
+  await page.evaluate((turns) => {
+    const animate = window.requestAnimationFrame.bind(window);
+    const pad = {
+      connected: true,
+      mapping: "standard",
+      axes: [0, 0, 0, 0],
+      buttons: Array.from({ length: 16 }, (_, i) => ({ pressed: i === 5, value: Number(i === 5) })),
+    };
+    let drawing = false;
+    let clock = 0;
+    let last = -1;
+    let i = -1; // The opening frame has zero elapsed time.
+    window.requestAnimationFrame = (draw) =>
+      animate((time) => {
+        if (time !== last) {
+          clock += 250;
+          last = time;
+        }
+        drawing = true;
+        try {
+          draw(clock);
+        } finally {
+          drawing = false;
+        }
+      });
+    navigator.getGamepads = () => {
+      // Ignore menu polls between frames. Rumble is disabled for the recorded runs.
+      if (drawing) pad.axes[0] = "L.R".indexOf(turns[i++] ?? ".") - 1;
+      return [pad];
+    };
+  }, line);
+}
+
 async function challenge() {
   const build = { engine: 3, nitro: 3, armour: 3, ram: 3, gearing: -2, balance: 0, shot: 0 };
   const sender = await open("/joyride", {
@@ -66,10 +108,11 @@ async function challenge() {
       "garage.v1": { cash: 0, build, look: { plate: "GT 65" }, owned: [] },
     },
   });
+  await steer(sender.page, challengeLine);
   await sender.page.getByRole("button", { name: "Start Dome Rush" }).click();
   await results(sender.page);
   const [time] = /\d+\.\d\d/.exec(await words(sender.page, ".joy-summary > div"));
-  assert.ok(Math.abs(time - 27.56) < 0.1, "the hands-off run took " + time);
+  assert.ok(Number(time) === 24.59, "the scripted drive took " + time);
   await sender.shot("sent");
   await sender.page.getByRole("button", { name: "Challenge a friend" }).click();
   await sender.page.getByRole("button", { name: "Link copied" }).waitFor();
@@ -88,6 +131,7 @@ async function challenge() {
   assert.ok((await words(friend.page, ".joy-target")).includes(`gt 65 ${time} s`));
   assert.equal(await friend.page.locator(".joy-events").count(), 0);
   await friend.shot("challenge");
+  await steer(friend.page, challengeLine);
   await start.click();
   await results(friend.page);
   const target = await words(friend.page, ".joy-target");
@@ -112,16 +156,21 @@ async function challenge() {
 async function daily() {
   const day = await open("/joyride", { date: "2029-04-14T22:00:00Z" });
   const { page } = day;
+  // The event labels are server-rendered before the saved selection is restored.
+  await page.locator(".joy-events:enabled").waitFor();
   await page.getByText("Daily", { exact: true }).click();
   assert.match(await words(page, ".joy-terms"), /14 april · arcade · stock/);
-  await page.getByRole("button", { name: "Start daily run" }).click();
+  const start = page.getByRole("button", { name: "Start daily run" });
+  await start.waitFor();
+  await steer(page, dailyLine);
+  await start.click();
   // It ends the next day, and still counts for the day it started.
   await page.evaluate(() => sessionStorage.setItem("today", "2029-04-15T00:01:00Z"));
   await results(page);
-  assert.match(await words(page, ".joy-summary >> nth=0"), /29\.\d\d s.*first escape here/);
+  assert.match(await words(page, ".joy-summary >> nth=0"), /26\.66 s.*first escape here/);
   const { day: date, time, ghost } = await day.kept("daily.v1");
   assert.equal(date, "2029-04-14");
-  assert.ok(Math.abs(time - 29.575) < 0.1 && ghost.data.length > 1200);
+  assert.ok(Math.abs(time - 26.658333) < 0.01 && ghost.data.length > 1200);
   assert.ok((await day.kept("garage.v1")).cash > 0);
   const boards = await page.evaluate(() =>
     Object.keys(localStorage).filter((k) => /record/.test(k)),
@@ -129,6 +178,7 @@ async function daily() {
   assert.deepEqual(boards, []);
   await day.shot("daily-result");
   await page.reload();
+  await page.locator(".joy-events:enabled").waitFor();
   await page.getByText("Daily", { exact: true }).click();
   assert.match(await words(page, ".joy-terms"), /15 april/);
   assert.equal(await page.getByText("Best today").count(), 0);
@@ -180,6 +230,10 @@ async function thumb() {
   await touch("touchCancel");
   await turned(0);
   await phone.shot("thumb");
+  // Restart on the straight. The touch sequence above can leave a slow
+  // software renderer grinding the barrier, too slow for a drift.
+  await page.keyboard.press("KeyR");
+  await page.waitForFunction(() => Number.parseInt(document.querySelector("output").value) < 65);
   // The car answers: a held slide with the handbrake on is a drift.
   const points = () =>
     page.evaluate(() =>
@@ -211,6 +265,42 @@ async function thumb() {
   assert.equal(await pad.count(), 0);
   await phone.close();
   console.log("thumb: gentle", gentle + "%, full 100%, straight after a cancel and a pause");
+}
+
+async function practice() {
+  const driver = await open("/joyride");
+  const { page } = driver;
+  const begin = page.locator(".joy-practice");
+  const memory = () => page.evaluate(() => JSON.stringify(localStorage));
+  await begin.waitFor();
+  const before = await memory();
+  await begin.click();
+  const cue = (phase, text) =>
+    page.locator(`.joy-coach[data-phase="${phase}"]`).filter({ hasText: text });
+  for (const key of ["Q", "E"]) {
+    await cue("now", "Tap " + key).waitFor();
+    await page.keyboard.press("Key" + key);
+    await cue("passed", "Counter landed").waitFor();
+  }
+  await cue("drive", "Space").waitFor();
+  await page.keyboard.down("Space");
+  await page.keyboard.down("ArrowRight");
+  await cue("passed", "6 m drift").waitFor();
+  await page.keyboard.up("ArrowRight");
+  await page.keyboard.up("Space");
+  await cue("drive", "Shift").waitFor();
+  await page.keyboard.down("Shift");
+  await page.getByText(/Practice complete. You landed both counters/).waitFor();
+  await page.keyboard.up("Shift");
+  await driver.shot("practice-complete");
+  assert.equal(await memory(), before);
+  await begin.click();
+  await cue("now", "Tap Q").waitFor();
+  await page.getByRole("button", { name: "Exit practice" }).click();
+  await begin.waitFor();
+  assert.equal(await memory(), before);
+  await driver.close();
+  console.log("practice: both counters, drift, nitro and exit all left storage untouched");
 }
 
 async function inspection() {
@@ -262,9 +352,11 @@ async function inspection() {
 }
 
 try {
-  const parts = { challenge, daily, thumb, inspection };
+  const parts = { challenge, daily, thumb, practice, inspection };
   const only = process.argv[3];
-  await Promise.all(Object.keys(parts).flatMap((k) => (only && k !== only ? [] : parts[k]())));
+  // Each drive needs the active page for input, visibility and the clipboard.
+  if (only) assert.ok(Object.hasOwn(parts, only), "unknown verification: " + only);
+  for (const [name, run] of Object.entries(parts)) if (!only || name === only) await run();
 } finally {
   await browser.close();
 }

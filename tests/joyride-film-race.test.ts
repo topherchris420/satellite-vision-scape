@@ -68,11 +68,11 @@ test("the Dome Rush film and its race ghost come from a playable stock run", () 
   const actual = scriptedRun();
   expect(actual).toMatchObject({
     status: "escaped",
-    frames: 676,
-    crashes: 2,
+    frames: 612,
+    crashes: 1,
     jumps: 1,
     takedowns: 10,
-    chain: 7,
+    chain: 8,
   });
   // Round-trip like storage so -0 and 0 have the same representation.
   expect(JSON.parse(JSON.stringify(actual))).toEqual(FILM_RUN);
