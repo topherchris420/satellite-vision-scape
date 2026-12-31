@@ -34,6 +34,10 @@ const phoneSized = {
 
 async function open(path, { saved = {}, context = {}, date, on = browser } = {}) {
   const ctx = await on.newContext({ viewport: { width: 1280, height: 720 }, ...context });
+  // Chrome lets a click write to the clipboard. Playwright's headless shell of it does not,
+  // until it is told to. The other engines have no such permission to give.
+  if (ctx.browser().browserType().name() === "chromium")
+    await ctx.grantPermissions(["clipboard-write"]);
   const page = await ctx.newPage();
   page.setDefaultTimeout(software ? 480_000 : 170_000);
   const errors = [];

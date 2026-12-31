@@ -21,6 +21,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: joyride-browsers-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   play:
     name: ${{ matrix.engine }} on ${{ matrix.os }}, links opened in ${{ matrix.friend }}
