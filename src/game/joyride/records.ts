@@ -42,14 +42,12 @@ export function boardOf(run: JoyrideState): Board {
     game?.dry,
   );
 }
-/**
- * Whether a run belongs on your boards: the usual traffic, in a stock car or your
- * own. A daily run and a friend's upgrades are races you cannot set up in the menu.
- */
-export function counts({ takedown: game }: JoyrideState, own: Build): boolean {
-  if (!game) return true;
-  return game.seed === TRAFFIC && (!tuned(game.build) || sameBuild(game.build, own));
-}
+/** Whether the car was built to something that is not in your garage, as in a friend's challenge. */
+export const borrowed = ({ takedown: game }: JoyrideState, own: Build) =>
+  !!game && tuned(game.build) && !sameBuild(game.build, own);
+/** Whether a run belongs on your boards. One with its own traffic cannot be set up in the menu. */
+export const counts = (run: JoyrideState, own: Build) =>
+  (!run.takedown || run.takedown.seed === TRAFFIC) && !borrowed(run, own);
 const SURFACES: Surface[] = [...PREFIXES];
 for (const prefix of PREFIXES) if (prefix) SURFACES.push(`dry.${prefix}`);
 export const BOARDS: Board[] = SURFACES.flatMap((event) =>

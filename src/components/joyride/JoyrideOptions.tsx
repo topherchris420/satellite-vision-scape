@@ -1,5 +1,6 @@
 import { Headphones, Square } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import type { Grid } from "@/game/joyride/grid";
 import type { Settings } from "@/game/joyride/settings";
 import { CHECK_SECONDS, listen, type Listening } from "@/game/joyride/sound/check";
 import {
@@ -175,16 +176,18 @@ export function JoyrideOptions({
   settings,
   change,
   running,
-  filmRace = false,
+  grid = null,
   close,
 }: {
   settings: Settings;
   change: Change;
   /** A paused run is waiting. Rebuilding the renderer would lose it. */
   running: boolean;
-  filmRace?: boolean;
+  /** A race that is set up for you decides the conditions. */
+  grid?: Grid | null;
   close: () => void;
 }) {
+  const rival = grid?.target?.name;
   return (
     <div className="joy-content joy-options">
       <h2>Options</h2>
@@ -254,10 +257,10 @@ export function JoyrideOptions({
             [true, "Dry"],
           ]}
           change={change}
-          disabled={running || filmRace}
+          disabled={running || !!grid}
           note={
-            filmRace
-              ? "The film was driven in rain. Choose All events to change the weather."
+            grid
+              ? "This race sets its own weather. Choose another event to change it."
               : "A dry road gives both cars more grip. Weather conditions have separate records, medals and ghosts."
           }
         />
@@ -271,10 +274,10 @@ export function JoyrideOptions({
           [false, "Classic"],
         ]}
         change={change}
-        disabled={running || filmRace}
+        disabled={running || !!grid}
         note={
-          filmRace
-            ? "Air One is on for the film race."
+          grid
+            ? "This race decides whether Air One flies."
             : "Air One fires missiles that break up the road. Classic is the course without it. Each keeps its own records and ghost."
         }
       />
@@ -321,10 +324,10 @@ export function JoyrideOptions({
               onChange={(e) => change(key, e.target.checked)}
             />
             <span>
-              {filmRace && key === "ghost" ? "Film ghost" : label}
+              {rival && key === "ghost" ? rival + " ghost" : label}
               <small>
-                {filmRace && key === "ghost"
-                  ? "Show the scripted Mustang and your gap to it in seconds."
+                {rival && key === "ghost"
+                  ? "Show the car to beat and your gap to it in seconds."
                   : note}
               </small>
             </span>

@@ -5,7 +5,7 @@ import { dailyGrid, dayOf, improveDaily, parseDaily, type Daily } from "../src/g
 import { filmGrid, FILM_GHOST, FILM_GRID } from "../src/game/joyride/filmRace";
 import { STOCK } from "../src/game/joyride/garage";
 import { applyGrid } from "../src/game/joyride/grid";
-import { counts } from "../src/game/joyride/records";
+import { borrowed, counts } from "../src/game/joyride/records";
 import { defaults } from "../src/game/joyride/settings";
 import { newDuel, newRun, newRush } from "../src/game/joyride/simulation";
 import { layOut, TRAFFIC } from "../src/game/joyride/traffic";
@@ -61,6 +61,14 @@ describe("grids", () => {
     expect(counts(newRun("arcade", true, { ...own }), own)).toBe(true);
     expect(counts(newRun("arcade", true, borrowed), own)).toBe(false);
     expect(counts(newRun("arcade", true, STOCK, false, 41), own)).toBe(false);
+  });
+
+  test("only a car built to something you do not have is borrowed", () => {
+    const own = { ...STOCK, engine: 1 };
+    expect(borrowed(newRun("arcade", true, { ...STOCK, engine: 2 }), own)).toBe(true);
+    expect(borrowed(newRun("arcade", true, { ...own }), own)).toBe(false);
+    expect(borrowed(newRun("arcade", true, STOCK, false, 41), own)).toBe(false);
+    expect(borrowed(newRun("arcade", true), own)).toBe(false);
   });
 });
 

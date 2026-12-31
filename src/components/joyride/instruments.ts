@@ -370,7 +370,8 @@ export interface Readout {
   fps?: number;
   /** Seconds behind (positive) or ahead of the best run here. */
   gap?: number;
-  filmRace?: boolean;
+  /** Whose run the gap is to, when it is not your own. */
+  rival?: string;
   /** The camera has left the car. */
   cut?: Cut | null;
   settings: Pick<Settings, "hud" | "contrast" | "captions" | "motion">;
@@ -380,7 +381,7 @@ export interface Readout {
 export function instruments(
   canvas: HTMLCanvasElement,
   r: JoyrideState,
-  { touch, pad, view, fps, gap, filmRace, cut, settings }: Readout,
+  { touch, pad, view, fps, gap, rival, cut, settings }: Readout,
 ) {
   const g = canvas.getContext("2d");
   if (!g) return;
@@ -511,7 +512,8 @@ export function instruments(
   text("BODY", 0, 86, 18, white, "left");
   if (gap !== undefined)
     text(
-      (filmRace ? "FILM  " : "BEST RUN  ") +
+      (rival ? rival.toUpperCase() : "BEST RUN") +
+        "  " +
         (gap < 0 ? "−" : "+") +
         Math.abs(gap).toFixed(2) +
         " s",

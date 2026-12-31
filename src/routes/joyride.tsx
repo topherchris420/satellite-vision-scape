@@ -1,6 +1,7 @@
 import { JoyrideFilms } from "@/components/joyride/JoyrideFilms";
 import { createFileRoute, useLocation } from "@tanstack/react-router";
 import { Joyride } from "@/components/joyride/Joyride";
+import { MARK } from "@/game/joyride/challenge";
 
 export const Route = createFileRoute("/joyride")({
   head: () => ({
@@ -21,12 +22,16 @@ export const Route = createFileRoute("/joyride")({
 function JoyridePage() {
   // Watching should also work without WebGL, keyboard capture or a running game.
   const search = useLocation({ select: (location) => location.searchStr });
+  // A friend's run travels after the #, which never reaches a server.
+  const hash = useLocation({ select: (location) => location.hash });
   const params = new URLSearchParams(search);
   const watch = params.get("watch");
-  const filmRace = params.get("challenge") === "rush";
+  const film = params.get("challenge") === "rush";
+  const mark = MARK.slice(1);
+  const code = hash.startsWith(mark) ? hash.slice(mark.length) : null;
   return watch ? (
     <JoyrideFilms watch={watch} />
   ) : (
-    <Joyride key={filmRace ? "film" : "menu"} filmRace={filmRace} />
+    <Joyride key={film ? "film" : (code ?? "menu")} film={film} code={film ? null : code} />
   );
 }

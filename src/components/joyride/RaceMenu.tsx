@@ -1,11 +1,13 @@
-import { AlarmClock, Clock3, CloudRain, Flag, Siren, Sun, Zap } from "lucide-react";
+import { AlarmClock, CalendarDays, Clock3, CloudRain, Flag, Siren, Sun, Zap } from "lucide-react";
 import { LENGTH, path, RAMPS, YARD } from "@/game/joyride/course";
 import { FACILITY } from "@/game/joyride/facility";
-import { FILM_RUN } from "@/game/joyride/filmRace";
+import { tuned } from "@/game/joyride/garage";
+import type { Grid } from "@/game/joyride/grid";
 import type { JoyrideState } from "@/game/joyride/model";
 import { RULES } from "@/game/joyride/rules";
 import type { Settings } from "@/game/joyride/settings";
 import { RUSH_BANK, rushPrize } from "@/game/joyride/takedown";
+import { difference, eventName } from "./wording";
 
 type Event = Settings["event"];
 type Selection = {
@@ -13,7 +15,10 @@ type Selection = {
   change: <K extends keyof Settings>(key: K, value: Settings[K]) => void;
 };
 
+/** What can be picked. The daily run is one of the others, chosen by the date. */
+export type Choice = Event | "daily";
 const events = [
+  { id: "daily", label: "Daily", icon: CalendarDays },
   { id: "takedown", label: "Takedown", icon: Zap },
   { id: "rush", label: "Dome Rush", icon: AlarmClock },
   { id: "duel", label: "Duel", icon: Flag },
@@ -35,7 +40,7 @@ const driving = (dry: boolean) =>
     },
   ] as const;
 
-export function Events({ settings, change }: Selection) {
+export function Events({ picked, pick }: { picked: Choice; pick: (event: Choice) => void }) {
   return (
     <fieldset className="joy-select joy-events">
       <legend>Event</legend>
@@ -45,8 +50,8 @@ export function Events({ settings, change }: Selection) {
             type="radio"
             name="joy-event"
             value={id}
-            checked={settings.event === id}
-            onChange={() => change("event", id)}
+            checked={picked === id}
+            onChange={() => pick(id)}
           />
           <span>
             <Icon aria-hidden size={19} />
@@ -55,6 +60,30 @@ export function Events({ settings, change }: Selection) {
         </label>
       ))}
     </fieldset>
+  );
+}
+
+/** A date like 31 December, the same day for everyone. */
+const written = (day: string) =>
+  new Date(day).toLocaleDateString("en-GB", { day: "numeric", month: "long", timeZone: "UTC" });
+/** The conditions of a race that is set up for you. */
+const terms = ({ mode, build, dry, helicopter, event, day }: Grid) =>
+  [
+    day && written(day),
+    mode === "expert" ? "Expert" : "Arcade",
+    build && (tuned(build) ? "Tuned" : "Stock"),
+    event !== "pursuit" && (dry ? "Dry" : "Rain"),
+    helicopter ? "Air One" : "No Air One",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
+export function DailyTerms({ grid }: { grid: Grid }) {
+  return (
+    <p className="joy-terms">
+      <b>{terms(grid)}</b>
+      The same traffic for everyone until 00:00 UTC.
+    </p>
   );
 }
 
@@ -123,49 +152,52 @@ export function Difficulty({ settings, change }: Selection) {
 const start = (event: Event) => (event === "rush" ? YARD.start : 0);
 const length = (event: Event) => ((LENGTH - start(event)) / 1000).toFixed(2);
 
-function difference(n: number, digits = 0) {
-  return (n < 0 ? "−" : n > 0 ? "+" : "") + Math.abs(n).toFixed(digits);
-}
-
 /** A race in simulation time, independent of cinematic cuts and slow motion. */
-export function FilmTarget({ run }: { run: JoyrideState | null }) {
-  const { ghost, takedowns, chain } = FILM_RUN;
+export function Rival({ grid, run }: { grid: Grid; run: JoyrideState | null }) {
+  const { target, event } = grid;
+  if (!target) return null;
   const game = run?.takedown;
   const finished = run?.status === "escaped";
+  const fight = event !== "pursuit";
+  const title = eventName(event);
   return (
     <div className="joy-target">
       <div>
-        <strong>Dome Rush</strong> Arcade · Stock · Rain · Air One
+        <strong>{title}</strong> {terms(grid)}
       </div>
-      <table aria-label="Dome Rush film comparison">
+      <table aria-label={`${title}: ${target.name} and you`}>
         <thead>
           <tr>
             <td />
             <th scope="col">Time</th>
-            <th scope="col">Takedowns</th>
-            <th scope="col">Chain</th>
+            <th scope="col">{fight ? "Takedowns" : "Jumps"}</th>
+            {fight && <th scope="col">Chain</th>}
           </tr>
         </thead>
         <tbody>
           <tr>
-            <th scope="row">Film</th>
-            <td>{ghost.time.toFixed(2)} s</td>
-            <td>{takedowns}</td>
-            <td>×{chain}</td>
+            <th scope="row">{target.name}</th>
+            <td>{target.time.toFixed(2)} s</td>
+            <td>{fight ? target.takedowns : target.jumps}</td>
+            {fight && <td>×{target.chain}</td>}
           </tr>
-          {run && game && (
+          {run && (
             <>
               <tr>
                 <th scope="row">You</th>
                 <td>{finished ? run.elapsed.toFixed(2) + " s" : "DNF"}</td>
-                <td>{game.log.length}</td>
-                <td>×{game.bestChain}</td>
+                <td>{game ? game.log.length : run.jumps}</td>
+                {game && <td>×{game.bestChain}</td>}
               </tr>
               <tr>
                 <th scope="row">Gap</th>
-                <td>{finished ? difference(run.elapsed - ghost.time, 2) + " s" : "—"}</td>
-                <td>{difference(game.log.length - takedowns)}</td>
-                <td>{difference(game.bestChain - chain)}</td>
+                <td>{finished ? difference(run.elapsed - target.time, 2) + " s" : "—"}</td>
+                <td>
+                  {game
+                    ? difference(game.log.length - target.takedowns)
+                    : difference(run.jumps - target.jumps)}
+                </td>
+                {game && <td>{difference(game.bestChain - target.chain)}</td>}
               </tr>
             </>
           )}
@@ -179,13 +211,17 @@ export function Briefing({
   settings: { event, mode, ghost },
   touch,
   pad,
-  filmRace = false,
+  grid = null,
+  lent = false,
 }: {
   settings: Settings;
   touch: boolean;
   pad: boolean;
-  filmRace?: boolean;
+  grid?: Grid | null;
+  /** The race is in upgrades that are not yours. */
+  lent?: boolean;
 }) {
+  const filmRace = grid?.kind === "film";
   const limit = RULES[mode][event === "pursuit" ? "limit" : event === "duel" ? "takedown" : event];
   const action = touch
     ? "Tap a Ram button to sideswipe"
@@ -195,20 +231,31 @@ export function Briefing({
   return (
     <div className="joy-briefing" aria-live="polite">
       <h2>
-        {event === "rush"
-          ? "Rolling start"
-          : event === "duel"
-            ? "Beat the coupé"
-            : event === "takedown"
-              ? "Wreck the patrol"
-              : "Lose the tail"}
+        {grid?.kind === "daily"
+          ? "Daily " + eventName(event)
+          : event === "rush"
+            ? "Rolling start"
+            : event === "duel"
+              ? "Beat the coupé"
+              : event === "takedown"
+                ? "Wreck the patrol"
+                : "Lose the tail"}
         <span>{length(event)} km</span>
         <span>
           <Clock3 size={15} aria-hidden /> {limit} s
         </span>
       </h2>
       <p>
-        {filmRace ? (
+        {grid?.kind === "challenge" ? (
+          <>
+            {ghost
+              ? `The cyan ghost drives the run in this link. A negative gap means you’re ahead. `
+              : "Turn the ghost on in Options to see the run in this link. "}
+            {action}.
+            {lent &&
+              ` You race in ${grid.target!.name}’s upgrades, so it pays nothing and keeps no record.`}
+          </>
+        ) : filmRace ? (
           <>
             {action}. Earn {rushPrize("slam")} s per takedown or {rushPrize("counter")} s for a
             counter.{" "}
@@ -219,8 +266,8 @@ export function Briefing({
         ) : event === "rush" ? (
           <>
             Start at 144 km/h. {action}. Earn {rushPrize("slam")} s per takedown,{" "}
-            {rushPrize("counter")} s for counters or revenge and {rushPrize("pileup")} s for
-            the first hit in a pile-up. Bank up to {RUSH_BANK} s.
+            {rushPrize("counter")} s for counters or revenge and {rushPrize("pileup")} s for the
+            first hit in a pile-up. Bank up to {RUSH_BANK} s.
           </>
         ) : event === "duel" ? (
           <>

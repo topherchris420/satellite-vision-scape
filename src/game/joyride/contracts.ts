@@ -230,6 +230,16 @@ export function progress({ id, need }: Offer, run: JoyrideState) {
   return { have, share: Math.max(0, Math.min(1, share)) };
 }
 
+/** The same in words, or nothing when it was not that kind of run. */
+export function tally(offer: Offer, run: JoyrideState): string {
+  const { have } = progress(offer, run);
+  if (have === null) return "";
+  const { over } = contract(offer.id);
+  const read = offer.unit === " s" ? have.toFixed(1) : have.toLocaleString("en");
+  const unit = have === 1 ? offer.unit.replace(/es$/, "") : offer.unit;
+  return over ? read + unit : `${read} of ${offer.need.toLocaleString("en")}${offer.unit}`;
+}
+
 /** Pays what a finished run has done, and puts new ones on offer for the next. */
 export function settle(book: Book, run: JoyrideState): { book: Book; done: Offer[]; paid: number } {
   if (run.status === "running") return { book, done: [], paid: 0 };

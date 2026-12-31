@@ -7,6 +7,7 @@ import {
   progress,
   settle,
   swap,
+  tally,
   type Book,
   type ContractId,
 } from "../src/game/joyride/contracts";
@@ -177,6 +178,20 @@ describe("contracts", () => {
     expect(closest([], run)).toBeNull();
     // With nothing begun, the first is as good as any.
     expect(closest(offers, lost())!.id).toBe("rail");
+  });
+
+  test("progress reads as numbers", () => {
+    const says = (id: ContractId, run: JoyrideState, level = 0) =>
+      tally(onOffer(holding(id, level))[0], run);
+    const run = won();
+    Object.assign(run.takedown!, { oncoming: 1040.6, crashes: 1 });
+    expect(says("rail", falls(run, "rail"))).toBe("1 of 2");
+    expect(says("oncoming", run, 2)).toBe("1,040 of 1,200 m");
+    expect(says("fast", run)).toBe("60.0 s");
+    expect(says("clean", run)).toBe("1 crash");
+    expect(says("rush", run)).toBe("");
+    const rush = ended(newRush("arcade", true), "escaped", { elapsed: 10 });
+    expect(says("rush", rush, 1)).toBe("8.0 of 9 s");
   });
 
   test("a player of middling skill finishes some of them within ten runs", () => {

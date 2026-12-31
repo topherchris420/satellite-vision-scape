@@ -71,20 +71,21 @@
     sans-serif;
   text-transform: uppercase;
 }
-.joy-events label:nth-of-type(2) {
-  flex-grow: 1.13;
+/* Each as wide as its name, so that five fit on one line. */
+.joy-events label {
+  flex: 1 1 auto;
 }
-.joy-events label:nth-of-type(3) {
-  flex-grow: 0.68;
+.joy-events span {
+  padding-inline: 5px;
 }
-.joy-events label:nth-of-type(4) {
-  flex-grow: 0.89;
+.joy-events label:first-of-type span {
+  color: var(--aqua);
 }
 .joy-events svg {
   width: 17px;
   transform: skew(7deg);
 }
-@media (max-width: 420px), (max-width: 650px) and (orientation: landscape) {
+@media (max-width: 500px), (max-width: 1140px) and (orientation: landscape) {
   .joy-events label svg {
     display: none;
   }
@@ -103,6 +104,172 @@
 .joy-air input:focus-visible + span {
   outline: 3px solid white;
   outline-offset: 3px;
+}
+.joy .joy-notice {
+  max-width: none;
+  margin: 0 0 12px;
+  padding: 8px 12px;
+  border-left: 3px solid var(--pink);
+  background: #2b0b24d9;
+}
+.joy .joy-terms {
+  max-width: none;
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: #cecede;
+}
+.joy-terms b {
+  display: block;
+  color: white;
+}
+/* What to go for next, before the detail. */
+.joy-next {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-width: 440px;
+  font-size: 14px;
+  background: #08061ca6;
+}
+.joy-next li {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 6px 10px;
+}
+.joy-next li + li {
+  border-top: 1px solid #ffffff1f;
+}
+.joy-next b {
+  flex-shrink: 0;
+  color: white;
+  margin: 0;
+  font:
+    19px/1.1 JoyRace,
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+.joy-next em {
+  font-style: normal;
+  color: var(--aqua);
+}
+.joy-next svg {
+  vertical-align: -2px;
+}
+.joy-done,
+.joy-next .joy-done b {
+  color: var(--acid);
+}
+.joy-contracts {
+  max-width: 440px;
+  margin-block: 0 18px;
+}
+.joy .joy-contracts h2,
+.joy .joy-statistics h2 {
+  font-size: 21px;
+  margin: 0 0 4px;
+}
+.joy-contracts ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  background: #08061ca6;
+}
+.joy-contracts li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 4px 6px 10px;
+}
+.joy-contracts li + li {
+  border-top: 1px solid #ffffff1f;
+}
+.joy-contracts div {
+  flex: 1;
+  min-width: 0;
+  font-size: 14px;
+}
+.joy-contracts em {
+  float: right;
+  font-style: normal;
+  font-weight: 700;
+  color: var(--acid);
+}
+.joy-contracts small {
+  display: block;
+  font-size: 12px;
+  line-height: 1.4;
+  color: #cecede;
+}
+.joy-contracts small span {
+  color: white;
+}
+.joy-contracts i {
+  display: block;
+  height: 3px;
+  margin-top: 4px;
+  background: #ffffff24;
+}
+.joy-contracts i i {
+  margin: 0;
+  background: var(--aqua);
+}
+.joy .joy-contracts button {
+  min-width: 36px;
+  min-height: 36px;
+  padding: 0;
+  border-color: transparent;
+  background: none;
+  color: #cecede;
+}
+.joy-statistics {
+  margin-top: 20px;
+}
+/* On the menu the goal says enough, on a line of its own. */
+.joy-start .joy-contracts b {
+  display: none;
+}
+.joy-start .joy-contracts {
+  margin-bottom: 10px;
+}
+.joy-start .joy-contracts li {
+  padding-block: 1px;
+}
+.joy-start .joy-contracts small {
+  font-size: 13px;
+}
+.joy-start .joy-contracts button {
+  min-height: 32px;
+}
+/* A wide screen has room for the goals beside the result, so neither needs a scroll. */
+@media (min-width: 960px) {
+  .joy-content.joy-split {
+    display: grid;
+    grid-template-columns: 465px minmax(0, 440px);
+    column-gap: clamp(24px, 6vw, 110px);
+    width: 100%;
+  }
+  .joy-split > * {
+    grid-column: 1;
+    min-width: 0;
+  }
+  .joy-split > .joy-more {
+    grid-area: 2 / 2 / span 8;
+    align-self: start;
+    padding-top: 28px;
+  }
+}
+.joy-link {
+  width: 100%;
+  min-height: 42px;
+  padding: 0 10px;
+  color: white;
+  background: #08061cbf;
+  border: 1px solid var(--aqua);
+  font: 13px/1 monospace;
+  user-select: text;
 }
 .joy-target {
   width: min(100%, 440px);

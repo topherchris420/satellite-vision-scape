@@ -105,7 +105,9 @@ function Screening({ film }: { film: Film }) {
       </div>
       <div className="jr-caption">
         <h2>{film.title}</h2>
-        <a href={film.src}>Open MP4 <ArrowUpRight size={15} aria-hidden /></a>
+        <a href={film.src}>
+          Open MP4 <ArrowUpRight size={15} aria-hidden />
+        </a>
       </div>
       {failed && <p role="alert">Playback failed. Try opening the MP4 directly.</p>}
       <p>{film.note}</p>
@@ -120,17 +122,27 @@ export function JoyrideFilms({ watch }: { watch: string }) {
       <div className="jr-theater">
         <header>
           {selected.id === "rush" ? (
-            <a href="/joyride"><ArrowLeft size={17} aria-hidden /> All events</a>
+            <a href="/joyride">
+              <ArrowLeft size={17} aria-hidden /> All events
+            </a>
           ) : (
-            <a href="/"><ArrowLeft size={17} aria-hidden /> Pine Gap</a>
+            <a href="/">
+              <ArrowLeft size={17} aria-hidden /> Pine Gap
+            </a>
           )}
           {selected.id === "rush" ? (
-            <a href="/joyride?challenge=rush">Race the film <ArrowUpRight size={18} aria-hidden /></a>
+            <a href="/joyride?challenge=rush">
+              Race the film <ArrowUpRight size={18} aria-hidden />
+            </a>
           ) : (
-            <a href="/joyride">Play Joyride <ArrowUpRight size={18} aria-hidden /></a>
+            <a href="/joyride">
+              Play Joyride <ArrowUpRight size={18} aria-hidden />
+            </a>
           )}
         </header>
-        <h1>Joyride <span>Films</span></h1>
+        <h1>
+          Joyride <span>Films</span>
+        </h1>
         <div className="jr-program">
           <Screening film={selected} key={selected.id} />
           <nav aria-label="Joyride films">
@@ -143,7 +155,10 @@ export function JoyrideFilms({ watch }: { watch: string }) {
                 <img src={film.poster} width="160" height="90" alt="" />
                 <span>
                   {film.title}
-                  <small>{film === selected ? "Selected · " : ""}{film.duration}</small>
+                  <small>
+                    {film === selected ? "Selected · " : ""}
+                    {film.duration}
+                  </small>
                 </span>
               </a>
             ))}
