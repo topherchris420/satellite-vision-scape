@@ -1,0 +1,83 @@
+name: Joyride in three engines
+
+# Plays Joyride's daily run, challenge links, thumb steering and practice in Playwright's
+# builds of Chromium, Firefox and WebKit. Each engine also sends a challenge to another one.
+# The runners have no graphics card and no touch screen. The phone is a small window with
+# touch switched on, so nothing here measures a real phone, or Safari on one.
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "src/components/joyride/**"
+      - "src/game/joyride/**"
+      - "src/routes/joyride.tsx"
+      - "scripts/joyride-*.mjs"
+      - "scripts/verify-joyride-replay.mjs"
+      - "package.json"
+      - "bun.lock"
+      - ".github/workflows/joyride-browsers.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: joyride-browsers-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  play:
+    name: ${{ matrix.engine }} on ${{ matrix.os }}, links opened in ${{ matrix.friend }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # Playwright 1.56 has builds for these images, not for the ones `latest` points to.
+        include:
+          - { engine: chromium, friend: firefox, os: ubuntu-24.04 }
+          - { engine: firefox, friend: webkit, os: ubuntu-24.04 }
+          - { engine: webkit, friend: chromium, os: ubuntu-24.04 }
+          # The same engine on Apple's own graphics, text and compression libraries.
+          - { engine: webkit, friend: webkit, os: macos-15 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: bun install --frozen-lockfile
+      - run: bunx playwright install --with-deps ${{ matrix.engine }} ${{ matrix.friend }}
+      - name: Build and serve the site
+        run: |
+          NITRO_PRESET=node-server bunx vite build
+          PORT=3000 HOST=127.0.0.1 nohup node .output/server/index.mjs > server.log 2>&1 &
+          for i in $(seq 1 60); do curl -sf http://127.0.0.1:3000/joyride > /dev/null && break; sleep 2; done
+      - name: Play
+        env:
+          SOFTWARE: "1"
+          ENGINE: ${{ matrix.engine }}
+          FRIEND: ${{ matrix.friend }}
+          SHOTS: shots
+        run: |
+          mkdir -p shots
+          play() {
+            failed=0
+            for part in challenge daily thumb practice touch inspection; do
+              node scripts/verify-joyride-replay.mjs http://127.0.0.1:3000 $part || { echo "::error::$ENGINE $part failed"; failed=1; }
+            done
+            return $failed
+          }
+          # One display for every part, kept up between them.
+          if [ "$RUNNER_OS" = Linux ]; then
+            xvfb-run -a -s "-screen 0 1400x1000x24 -noreset" bash -c "$(declare -f play); play"
+          else
+            play
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: joyride-${{ matrix.engine }}-${{ matrix.os }}
+          path: shots

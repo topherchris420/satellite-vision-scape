@@ -152,6 +152,21 @@ const actions: Record<string, Action> = {
 };
 
 /**
+ * A finger resting on the pedals when a menu takes their place would press whatever
+ * is under it on the way up. Keep it from ever counting as a tap. The buttons that
+ * are tapped, like Pause, are left alone. React listens passively, so this cannot be a prop.
+ */
+function keepHeld(controls: HTMLDivElement | null) {
+  if (!controls) return;
+  const start = (e: TouchEvent) => {
+    const button = (e.target as Element).closest("button");
+    if (!button || button.dataset.held) e.preventDefault();
+  };
+  controls.addEventListener("touchstart", start, { passive: false });
+  return () => controls.removeEventListener("touchstart", start);
+}
+
+/**
  * `film` races the run in the film and `code` the run in a friend's link. Without
  * either it is the menu, where the daily run is one of the events.
  */
@@ -760,6 +775,7 @@ export function Joyride({
       buttons.current.delete("touch" + e.pointerId);
     }
     return {
+      "data-held": true,
       onPointerDown(e: PointerEvent<HTMLButtonElement>) {
         e.preventDefault();
         e.currentTarget.setPointerCapture(e.pointerId);
@@ -822,6 +838,7 @@ export function Joyride({
         <Replay player={watching} close={closeReplay} film={inspect && screen === "ready"} />
       ) : playing ? (
         <div
+          ref={keepHeld}
           className="joy-controls"
           onContextMenu={(e) => e.preventDefault()}
           onPointerDown={(e) => {

@@ -278,6 +278,29 @@ WEBGPU=1 node scripts/verify-joyride-clip.mjs http://localhost:5173
 EVENT=duel WEBGPU=1 BINAURAL=1 node scripts/perf-joyride.mjs http://localhost:5173
 ```
 
+### Browsers
+
+`verify-joyride-replay.mjs` plays the daily run, challenge links, thumb steering, practice and the film inspection. `ENGINE` picks the browser and `FRIEND` the one that opens the challenge. Install both with `bunx playwright install`.
+
+```sh
+ENGINE=firefox FRIEND=webkit node scripts/verify-joyride-replay.mjs http://localhost:5173
+```
+
+[The workflow](../.github/workflows/joyride-browsers.yml) runs it for each pull request that touches Joyride: in Chromium, Firefox and WebKit on Linux, and in WebKit on macOS. Each Linux browser sends its link to another one. The recorded drives must finish in the same time in all of them.
+
+These are desktop builds on machines without a touch screen, so read the results as follows.
+
+| Checked | How | What it leaves out |
+| --- | --- | --- |
+| Daily run, challenge, practice, storage | The real game, with recorded or typed input | Nothing about speed: the runners may draw in software |
+| Copying the link | The browser's own clipboard, pasted back with the keyboard | A phone's permission prompts |
+| Copying by hand | A refused clipboard, then the keyboard | |
+| Share sheet | A stand-in for `navigator.share` that accepts, closes and fails | The sheet itself |
+| One finger tapping, or a mouse dragging the pad | The browser's own input | Finger size and palm rejection |
+| Two fingers | Chromium: its own touch input. Firefox and WebKit: pointer events made in the page | In those two, the browser's own touch handling and gestures |
+
+Playwright's WebKit is not Safari, and no result here was measured on a phone or tablet. On one, check that a thumb holds full lock past the pad while another holds **Drift**, that lifting a thumb as a race ends presses nothing, and that **Challenge a friend** opens the share sheet.
+
 ## Controllers
 
 Any pad the browser reports with the [standard mapping](https://w3c.github.io/gamepad/#remapping) works in the race and in the menus. Unplugging it pauses the run. Some browsers will not start sound from a controller button alone. Press any key or tap once.
