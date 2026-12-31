@@ -1,3 +1,4 @@
+import * as fixed from "./deterministic";
 import { curvature, HALF_WIDTH, LENGTH, RAMPS, waterAt } from "./course";
 import { breakBoards } from "./contacts";
 import { roadHeight } from "./craters";
@@ -57,12 +58,12 @@ export function driveRival(state: JoyrideState, dt: number) {
   const water = game.dry ? 0 : waterAt(r.s, r.x);
   const grip = 1 - 0.32 * water;
   if (race.airtime > 0) {
-    r.roll *= Math.exp(-1.2 * dt);
+    r.roll *= fixed.exp(-1.2 * dt);
     race.boosting = false;
   } else if (r.recovery > 0) {
     r.recovery -= dt;
     r.speed = Math.max(0, r.speed - (7 + 0.08 * r.speed) * dt);
-    r.lateral *= Math.exp(-1.1 * dt);
+    r.lateral *= fixed.exp(-1.1 * dt);
     r.tell = r.lunge = 0;
     unit.rest = elapsed + 0.5;
     race.boosting = false;
@@ -109,18 +110,18 @@ export function driveRival(state: JoyrideState, dt: number) {
     const max = r.lunge > 0 ? 13 : 10;
     const steer = clamp((clamp(target, -EDGE, EDGE) - r.x) * 4.8, -max, max);
     r.lateral = approach(r.lateral, steer, dt * grip * (r.lunge > 0 ? 79 : 37));
-    if (race.ramp >= 0) r.lateral *= Math.exp(-3 * dt);
+    if (race.ramp >= 0) r.lateral *= fixed.exp(-3 * dt);
   }
   if (race.airtime === 0) {
     const spin = r.recovery > 0 ? Math.sign(r.lateral || 1) * Math.min(0.5, r.recovery * 0.55) : 0;
-    r.yaw += (Math.atan2(r.lateral, Math.max(9, r.speed)) + spin - r.yaw) * Math.min(1, dt * 14);
+    r.yaw += (fixed.atan2(r.lateral, Math.max(9, r.speed)) + spin - r.yaw) * Math.min(1, dt * 14);
     r.steer = r.yaw;
     r.roll = approach(r.roll, clamp(r.lateral * (spin ? -0.02 : 0.006), -0.22, 0.22), 0.64 * dt);
     if (race.ramp < 0) {
       const a = roadHeight(state, r.s + 1.4, r.x),
         b = roadHeight(state, r.s - 1.4, r.x);
       r.y += ((a + b) * 0.5 - r.y) * Math.min(1, dt * 24);
-      r.pitch += (Math.atan2(a - b, 2.8) - r.pitch) * Math.min(1, dt * 24);
+      r.pitch += (fixed.atan2(a - b, 2.8) - r.pitch) * Math.min(1, dt * 24);
       if (a < -0.12) r.speed = Math.max(Math.min(r.speed, 18), r.speed - dt * 22);
     }
   }

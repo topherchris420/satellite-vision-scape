@@ -6,7 +6,7 @@ import type { Soundstage, Voice } from "./mixer";
  * clock. The stage owns node lifetime and adds travel time and both ears. */
 type Units = { hz: number; gain: number; cutoff: number; pace: number };
 type Motor = Units & { clip?: AudioBuffer; at?: number };
-type Rolling = Units & { slip: number };
+type Rolling = Units & { slip: number; thump?: number; rate?: number; phase?: number };
 type Sweep = Units & { rate: number };
 type Horn = { big: boolean; honk: boolean };
 const follow = (p: AudioParam, v: number, t: number, lag = 0.036) => p.setTargetAtTime(v, t, lag);
@@ -190,8 +190,47 @@ export const tyre = (buffer: AudioBuffer) => (v: Voice) => {
   jitter.gain.value = 275;
   jitter.connect(tone.frequency);
   noise(v, buffer, filter(v, "lowpass", 165, 0, jitter), 0.33);
-  return ({ hz, gain, cutoff, pace, slip }: Rolling) => {
+  // A rim with runout strikes the road once per revolution, even if
+  // several revolutions pass between pictures. A short band-limited
+  // impulse train excites the wheel well through this tyre's own inlet.
+  let impact: OscillatorNode | undefined;
+  let knock: GainNode | undefined;
+  let origin = 0,
+    measured = 0,
+    frequency = 0;
+  return ({ hz, gain, cutoff, pace, slip, rate = 0, thump = 0, phase = 0 }: Rolling) => {
     const t = v.ctx.currentTime;
+    if (!impact && thump > 0.001 && rate > 0.4) {
+      knock = level(v);
+      const modes = filter(v, "bandpass", 96, 1.18, knock);
+      const real = new Float32Array(33),
+        imag = new Float32Array(33);
+      for (let k = 1; k < real.length; k++) {
+        const phi = phase * 2 * Math.PI * k;
+        const rolloff = Math.exp(-0.076 * k);
+        real[k] = Math.cos(phi) * rolloff;
+        imag[k] = -Math.sin(phi) * rolloff;
+      }
+      impact = v.keep(v.ctx.createOscillator());
+      impact.setPeriodicWave(v.ctx.createPeriodicWave(real, imag));
+      origin = phase;
+      measured = t;
+      frequency = rate;
+      impact.frequency.value = rate;
+      impact.connect(modes);
+      impact.start(t);
+    }
+    if (impact && knock) {
+      // Lock the audio oscillator to the material angle. Changes in
+      // tyre speed and replay time scale must not gradually move the
+      // bump to the opposite side of the wheel. Slew over a few blocks.
+      origin += (t - measured) * frequency;
+      measured = t;
+      const error = phase - origin - Math.round(phase - origin);
+      frequency = rate + Math.max(-0.28 * rate, Math.min(0.28 * rate, error * 12));
+      impact.frequency.setValueAtTime(frequency, t);
+      follow(knock.gain, thump, t, 0.009);
+    }
     follow(band.frequency, cutoff, t);
     follow(road.playbackRate, pace, t);
     follow(tread.gain, gain, t);

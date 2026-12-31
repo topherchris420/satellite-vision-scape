@@ -11,6 +11,7 @@ import { difference, eventName } from "./wording";
 
 type Event = Settings["event"];
 type Selection = {
+  pending: boolean;
   settings: Settings;
   change: <K extends keyof Settings>(key: K, value: Settings[K]) => void;
 };
@@ -40,9 +41,17 @@ const driving = (dry: boolean) =>
     },
   ] as const;
 
-export function Events({ picked, pick }: { picked: Choice; pick: (event: Choice) => void }) {
+export function Events({
+  picked,
+  pick,
+  pending = false,
+}: {
+  picked: Choice;
+  pick: (event: Choice) => void;
+  pending?: boolean;
+}) {
   return (
-    <fieldset className="joy-select joy-events">
+    <fieldset className="joy-select joy-events" disabled={pending}>
       <legend>Event</legend>
       {events.map(({ id, label, icon: Icon }) => (
         <label key={id}>
@@ -87,11 +96,11 @@ export function DailyTerms({ grid }: { grid: Grid }) {
   );
 }
 
-export function Difficulty({ settings, change }: Selection) {
+export function Difficulty({ settings, change, pending }: Selection) {
   const weather = settings.event !== "pursuit";
   const clear = weather && settings.dry;
   return (
-    <div className="joy-rules">
+    <div className="joy-rules" inert={pending}>
       <fieldset className="joy-select">
         <legend>Driving</legend>
         {driving(clear).map(({ id, label, note }) => (

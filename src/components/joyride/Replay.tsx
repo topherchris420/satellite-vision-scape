@@ -8,6 +8,7 @@ import {
   Pause,
   Play,
   RotateCcw,
+  ScanLine,
   X,
 } from "lucide-react";
 import type { Playback } from "@/game/joyride/playback";
@@ -23,7 +24,77 @@ function download(file: Blob, name: string) {
   window.setTimeout(() => URL.revokeObjectURL(link.href), 30000);
 }
 
-export function Replay({ player, close }: { player: Playback; close: () => void }) {
+type Inspection = NonNullable<ReturnType<Playback["read"]>["report"]>;
+
+function FrameReport({ report }: { report: Inspection | null }) {
+  if (!report) return <aside className="joy-frame">Waiting for contact</aside>;
+  const corners =
+    report.wheels.length === 6 ? ["FL", "FR", "ML", "MR", "RL", "RR"] : ["FL", "FR", "RL", "RR"];
+  return (
+    <aside className="joy-frame" aria-label="Structural damage">
+      <div>
+        <strong>{report.kind}</strong>
+        <span>{report.kj} kJ crush work</span>
+      </div>
+      <div>
+        Max offset <b>{report.mm} mm</b>
+        <span>
+          {report.broken} broken {report.broken === 1 ? "link" : "links"}
+        </span>
+      </div>
+      <ul>
+        <li>Frame</li>
+        <li>Suspension</li>
+        <li>Bent</li>
+        <li>Broken</li>
+      </ul>
+      <table aria-label="Wheel damage">
+        <thead>
+          <tr>
+            <th>Wheel</th>
+            <th>Toe</th>
+            <th>Camber</th>
+            <th>Rim</th>
+            <th>Strut</th>
+          </tr>
+        </thead>
+        <tbody>
+          {report.wheels.map((w, i) => (
+            <tr key={i}>
+              <th>
+                {corners[i]}
+                {w.flat && !w.lost && <em> flat</em>}
+              </th>
+              {w.lost ? (
+                <td colSpan={2} className="joy-broken">
+                  Detached
+                </td>
+              ) : (
+                <>
+                  <td>{w.toe}°</td>
+                  <td>{w.camber}°</td>
+                </>
+              )}
+              <td>{w.mm}</td>
+              <td>{w.set}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <small>Rim bend and strut shortening in mm</small>
+    </aside>
+  );
+}
+
+export function Replay({
+  player,
+  close,
+  film,
+}: {
+  player: Playback;
+  close: () => void;
+  film?: boolean;
+}) {
   const [position, setPosition] = useState(player.read);
   const [saving, save] = useState<"ready" | "saving" | "error" | "movie-error">("ready");
   const drag = useRef({ x: 0, y: 0 });
@@ -67,6 +138,7 @@ export function Replay({ player, close }: { player: Playback; close: () => void 
         const delta = e.shiftKey ? 0.25 : STEP;
         player.scrub(player.read().time + (e.code === "ArrowLeft" ? -delta : delta));
       } else if (e.code === "KeyC" && !e.repeat) player.cycle();
+      else if (e.code === "KeyX" && !e.repeat) player.inspect();
     }
     function hide() {
       if (document.hidden) {
@@ -75,10 +147,12 @@ export function Replay({ player, close }: { player: Playback; close: () => void 
       }
     }
     window.addEventListener("keydown", key);
+    window.addEventListener("resize", player.redraw);
     document.addEventListener("visibilitychange", hide);
     return () => {
       player.listen();
       window.removeEventListener("keydown", key);
+      window.removeEventListener("resize", player.redraw);
       document.removeEventListener("visibilitychange", hide);
     };
   }, [player, close]);
@@ -111,7 +185,7 @@ export function Replay({ player, close }: { player: Playback; close: () => void 
     );
   }
   return (
-    <section className="joy-replay" aria-label="Crash replay">
+    <section className="joy-replay" data-inspect={position.inspect} aria-label="Crash replay">
       <div
         className="joy-orbit"
         aria-hidden
@@ -125,7 +199,7 @@ export function Replay({ player, close }: { player: Playback; close: () => void 
       <header>
         <div>
           <b>
-            Crash replay{" "}
+            {film ? "Film" : position.inspect ? "Replay" : "Crash replay"}{" "}
             <span>
               {index + 1} / {count}
             </span>
@@ -142,6 +216,17 @@ export function Replay({ player, close }: { player: Playback; close: () => void 
                 " secondary hit"}
           </p>
         </div>
+        <button
+          className="joy-xray"
+          type="button"
+          aria-label="Frame X-ray"
+          aria-pressed={position.inspect}
+          title="Inspect frame and wheels (X)"
+          onClick={() => player.inspect()}
+        >
+          <ScanLine size={18} />
+          <span>X-ray</span>
+        </button>
         {player.canRecord && (
           <button
             className="joy-save"
@@ -168,6 +253,7 @@ export function Replay({ player, close }: { player: Playback; close: () => void 
           <X size={19} />
         </button>
       </header>
+      {position.inspect && <FrameReport report={position.report} />}
       <footer>
         {saving === "error" && <p role="alert">Couldn’t save this frame. Try another angle.</p>}
         {saving === "movie-error" && (

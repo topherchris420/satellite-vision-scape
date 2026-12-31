@@ -1,4 +1,6 @@
 /// <reference types="@webgpu/types" />
+import { snapshot } from "./readback";
+import { createDisplay } from "./display";
 import { Matrix4, Vector3, type PerspectiveCamera, type Object3D } from "three";
 import type { JoyrideState } from "../model";
 import type { Exposure } from "../scene";
@@ -70,14 +72,25 @@ async function pipelines(device: GPUDevice, format: GPUTextureFormat) {
   return { simulation, graphics, eject, advance, resolve, shard };
 }
 
+function photoFile(image: ImageData) {
+  const canvas = document.createElement("canvas");
+  canvas.width = image.width;
+  canvas.height = image.height;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("No photo canvas");
+  ctx.putImageData(image, 0, 0);
+  return new Promise<Blob>((resolve, reject) =>
+    canvas.toBlob((file) => (file ? resolve(file) : reject(new Error("No frame"))), "image/png"),
+  );
+}
+
 async function prepare(
   device: GPUDevice,
   source: HTMLCanvasElement,
   output: HTMLCanvasElement,
   lite: boolean,
+  fail: (error: unknown) => void,
 ) {
-  const context = output.getContext("webgpu");
-  if (!context) throw new Error("No WebGPU canvas");
   const format = navigator.gpu.getPreferredCanvasFormat();
   const pipe = await pipelines(device, format);
   const pool = lite ? 4096 : 16384;
@@ -132,7 +145,7 @@ async function prepare(
     return image;
   }
 
-  context.configure({ device, format, alphaMode: "opaque" });
+  const screen = createDisplay(device, format, output, fail);
   const clip = new Matrix4(),
     inverse = new Matrix4();
   const previous = new Vector3(),
@@ -140,6 +153,9 @@ async function prepare(
   let last = -1,
     count = 0;
   return {
+    pixels(previous?: ImageData) {
+      return snapshot(device, screen.texture(), previous);
+    },
     get count() {
       return count;
     },
@@ -149,25 +165,32 @@ async function prepare(
       stream.reset();
     },
     dispose() {
-      context.unconfigure();
+      screen.dispose();
       image?.destroy();
       device.destroy();
     },
-    draw(camera: PerspectiveCamera, r: JoyrideState, body: Object3D, options: Exposure) {
+    draw(
+      camera: PerspectiveCamera,
+      r: JoyrideState,
+      body: Object3D,
+      options: Exposure,
+      film = false,
+    ) {
       const texture = resize();
       const { width, height } = texture;
       // Keep the user's adaptive pixel budget. Only upscale on the full path,
       // where the extra taps recover subpixel rail and windscreen edges.
-      const factor = lite
-        ? 1
-        : Math.max(
-            1,
-            Math.min(
-              1.32,
-              (source.clientWidth * devicePixelRatio) / width,
-              Math.sqrt(2250000 / (width * height)),
-            ),
-          );
+      const factor =
+        lite || film
+          ? 1
+          : Math.max(
+              1,
+              Math.min(
+                1.32,
+                (source.clientWidth * devicePixelRatio) / width,
+                Math.sqrt(2250000 / (width * height)),
+              ),
+            );
       const w = Math.round(width * factor),
         h = Math.round(height * factor);
       if (output.width !== w) output.width = w;
@@ -233,7 +256,7 @@ async function prepare(
         label: "Resolve, light and composite",
         colorAttachments: [
           {
-            view: context.getCurrentTexture().createView(),
+            view: screen.texture().createView(),
             loadOp: "clear",
             clearValue: [0, 0, 0, 1],
             storeOp: "store",
@@ -250,7 +273,7 @@ async function prepare(
       render.end();
       q.submit([cmd.finish()]);
       count += stream.emitted;
-      output.hidden = false;
+      if (!film) return screen.present();
     },
   };
 }
@@ -283,7 +306,7 @@ export function compositor(source: HTMLCanvasElement, output: HTMLCanvasElement,
       if (!dead) shutdown();
     });
     try {
-      const ready = await prepare(device, source, output, lite);
+      const ready = await prepare(device, source, output, lite, fallback);
       if (dead) ready.dispose();
       else layer = ready;
     } catch (e) {
@@ -291,11 +314,18 @@ export function compositor(source: HTMLCanvasElement, output: HTMLCanvasElement,
       throw e;
     }
   }
-  void start().catch((e) => {
+  function fallback(e: unknown) {
     if (!dead) console.warn("Joyride using WebGL 2", e);
     shutdown();
-  });
+  }
+  void start().catch(fallback);
   return {
+    pixels(previous?: ImageData) {
+      return layer?.pixels(previous);
+    },
+    photo() {
+      return layer?.pixels().then(photoFile);
+    },
     get enabled() {
       return !!layer;
     },
@@ -304,7 +334,7 @@ export function compositor(source: HTMLCanvasElement, output: HTMLCanvasElement,
     },
     draw(...args: Parameters<NonNullable<typeof layer>["draw"]>) {
       try {
-        layer?.draw(...args);
+        return layer?.draw(...args);
       } catch (e) {
         console.warn("Joyride using WebGL 2", e);
         shutdown();

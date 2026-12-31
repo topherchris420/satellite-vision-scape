@@ -1,5 +1,6 @@
 import { Matrix4, Vector3 } from "three";
 import type { Lump } from "./debris";
+import type { Frame } from "./structure";
 
 /**
  * Narrow phase for tumbling cars, in world metres. A face makes a patch of
@@ -20,14 +21,24 @@ class Box {
   body!: Lump;
   axes = vectors(3);
   extent = new Vector3();
+  centre = new Vector3();
+  cg = new Vector3();
+  frame?: Frame;
   inverse = new Vector3();
   invMass = 0;
 
-  set(body: Lump, mass: number) {
+  set(body: Lump, mass: number, frame?: Frame) {
     this.body = body;
     const [x, y, z] = this.axes;
     matrix.makeRotationFromQuaternion(body.turn).extractBasis(x, y, z);
     this.extent.copy(body.half);
+    this.centre.copy(body.p);
+    this.cg.copy(body.p);
+    this.frame = frame;
+    if (frame) {
+      this.cg.add(frame.cg);
+      this.centre.add(work.copy(frame.centre).applyQuaternion(body.turn));
+    }
     const a = body.half.x ** 2,
       b = body.half.y ** 2,
       c = body.half.z ** 2;
@@ -46,6 +57,7 @@ class Box {
 
   /** World inverse inertia tensor in the moving box basis. */
   rotate(v: Vector3) {
+    if (this.frame) return work.copy(v).applyMatrix3(this.frame.inverse);
     const [x, y, z] = this.axes;
     return work
       .set(0, 0, 0)
@@ -55,18 +67,20 @@ class Box {
   }
 
   massTerm(r: Vector3, n: Vector3) {
+    if (!this.invMass) return 0;
     cross.crossVectors(r, n);
     return this.invMass + cross.dot(this.rotate(cross));
   }
 
   kick(r: Vector3, n: Vector3, impulse: number) {
+    if (!this.invMass) return;
     this.body.v.addScaledVector(n, impulse * this.invMass);
     this.body.spin.addScaledVector(this.rotate(cross.crossVectors(r, n)), impulse);
   }
 
   /** Midpoint of the edge facing the other car, or the support vertex. */
   support(out: Vector3, sign: number, edge = -1) {
-    out.copy(this.body.p);
+    out.copy(this.centre);
     for (let i = 0; i < 3; i++) {
       if (i === edge) continue;
       const dir = this.axes[i];
@@ -86,10 +100,18 @@ let depth = Infinity,
   edgeB = -1;
 
 /** Test all 15 separating axes. Prefer stable face contacts for nearly parallel edges. */
-function overlaps(x: Lump, y: Lump) {
+function overlaps() {
   depth = Infinity;
   edgeA = edgeB = -1;
-  delta.subVectors(y.p, x.p);
+  delta.subVectors(b.centre, a.centre);
+  // A bumper can move farther in one tick than the width of a
+  // quarter-panel overlap. Sweep the relative translation back one
+  // tick. The face crossed last is the one which struck first, even
+  // when the shallowest static axis now points out through the door.
+  let entry = 1 / 120;
+  let crossed = false;
+  const swept = !!(a.frame && b.frame);
+  if (swept) work.subVectors(a.body.v, b.body.v);
   for (let k = 0; k < 15; k++) {
     const i = k % 3,
       j = Math.floor((k - 6) / 3);
@@ -102,7 +124,14 @@ function overlaps(x: Lump, y: Lump) {
     const d = delta.dot(axis);
     const overlap = a.radius(axis) + b.radius(axis) - Math.abs(d);
     if (overlap <= 0) return false;
-    if (overlap + (k < 6 ? 0 : 0.003) < depth) {
+    const closing = swept ? work.dot(axis) * (d < 0 ? -1 : 1) : 0;
+    const time = closing > 3 ? overlap / closing : Infinity;
+    const enters = time + (k < 6 ? 0 : 0.0001) < entry;
+    if (enters || (!crossed && overlap + (k < 6 ? 0 : 0.003) < depth)) {
+      if (enters) {
+        crossed = true;
+        entry = time;
+      }
       normal.copy(axis).multiplyScalar(d < 0 ? -1 : 1);
       depth = overlap;
       face = k;
@@ -130,7 +159,7 @@ function patch(ref: Box, other: Box, k: number, sign: number) {
     v = (f + 2) % 3;
   const reach = other.extent.getComponent(f);
   incident
-    .copy(other.body.p)
+    .copy(other.centre)
     .addScaledVector(other.axes[f], other.axes[f].dot(refNormal) > 0 ? -reach : reach);
   for (let i = 0; i < 4; i++)
     points[i]
@@ -141,7 +170,7 @@ function patch(ref: Box, other: Box, k: number, sign: number) {
   for (let s = 0; s < 4 && count; s++) {
     const i = (k + 1 + (s >> 1)) % 3;
     axis.copy(ref.axes[i]).multiplyScalar(s % 2 ? -1 : 1);
-    const plane = axis.dot(ref.body.p) + ref.extent.getComponent(i);
+    const plane = axis.dot(ref.centre) + ref.extent.getComponent(i);
     let n = 0;
     let prev = points[count - 1],
       distance = prev.dot(axis) - plane;
@@ -156,7 +185,7 @@ function patch(ref: Box, other: Box, k: number, sign: number) {
     count = n;
     for (let p = 0; p < count; p++) points[p].copy(clipped[p]);
   }
-  const plane = ref.body.p.dot(refNormal) + ref.extent.getComponent(k);
+  const plane = ref.centre.dot(refNormal) + ref.extent.getComponent(k);
   let n = 0;
   for (let i = 0; i < count; i++) {
     const penetration = plane - points[i].dot(refNormal);
@@ -201,38 +230,68 @@ const relative = (c: Contact) =>
     .add(a.body.v)
     .sub(work.crossVectors(b.body.spin, c.s))
     .sub(b.body.v);
-const strike = { at: new Vector3(), velocity: new Vector3(), speed: 0, impulse: 0, energy: 0 };
+const strike = {
+  incoming: [
+    { v: new Vector3(), spin: new Vector3() },
+    { v: new Vector3(), spin: new Vector3() },
+  ],
+  normal,
+  at: new Vector3(),
+  velocity: new Vector3(),
+  speed: 0,
+  impulse: 0,
+  energy: 0,
+};
 
 /**
  * Accumulated normal impulses and a Coulomb friction disk. Separate position
  * correction never feeds overlap back as kinetic energy. Returns null for
  * separated boxes and a borrowed result (N·s, J, m/s) otherwise.
  */
-export function collide(x: Lump, mx: number, y: Lump, my: number) {
+export function collide(x: Lump, mx: number, y: Lump, my: number, frameA?: Frame, frameB?: Frame) {
   if (
     (x.rest && y.rest) ||
     Math.abs(x.p.y - y.p.y) > 9 ||
-    x.p.distanceToSquared(y.p) > (x.half.length() + y.half.length()) ** 2
+    x.p.distanceToSquared(y.p) >
+      (x.half.length() +
+        y.half.length() +
+        (frameA?.centre.length() ?? 0) +
+        (frameB?.centre.length() ?? 0)) **
+        2
   )
     return null;
-  a.set(x, mx);
-  b.set(y, my);
-  if (!overlaps(x, y)) return null;
+  a.set(x, mx, frameA);
+  b.set(y, my, frameB);
+  if (!overlaps()) return null;
   // Don't let a settling neighbour's sub-millimetre corrections wake the
   // entire queue again. Include corner speed so a spinning roof still hits.
-  if ((x.rest || y.rest) && depth < 0.025) {
+  if ((x.rest || y.rest) && depth < 0.045) {
     const moving = x.rest ? y : x;
-    if (moving.v.length() + moving.spin.length() * moving.half.length() < 0.05) return null;
+    // A resting car still supports the weight of another. Use the
+    // static contact until a real hit has enough speed to wake both.
+    const speed = moving.v.length() + moving.spin.length() * moving.half.length();
+    if (speed < 0.48) {
+      if (!frameA || !frameB) {
+        if (speed < 0.18) return null;
+      } else (x.rest ? a : b).invMass = 0;
+    }
   }
   const n =
     face >= 6 ? edge() : (face < 3 ? patch(a, b, face, 1) : patch(b, a, face - 3, -1)) || edge();
+  // Keep the incident motion. When both bodies have a deformable
+  // structure, this solve predicts severity and locates the contact
+  // patch. The actual exchange then happens between the masses.
+  strike.incoming[0].v.copy(x.v);
+  strike.incoming[0].spin.copy(x.spin);
+  strike.incoming[1].v.copy(y.v);
+  strike.incoming[1].spin.copy(y.spin);
   strike.speed = strike.impulse = strike.energy = 0;
   strike.at.set(0, 0, 0);
   strike.velocity.copy(x.v).lerp(y.v, my / (mx + my));
   for (let i = 0; i < n; i++) {
     const c = contacts[i];
-    c.r.subVectors(points[i], x.p);
-    c.s.subVectors(points[i], y.p);
+    c.r.subVectors(points[i], a.cg);
+    c.s.subVectors(points[i], b.cg);
     c.mass = 1 / (a.massTerm(c.r, normal) + b.massTerm(c.s, normal));
     c.push = 0;
     c.friction.set(0, 0, 0);
@@ -276,11 +335,17 @@ export function collide(x: Lump, mx: number, y: Lump, my: number) {
   }
   if (strike.impulse > 0) strike.at.divideScalar(strike.impulse);
   else strike.at.copy(points[0]);
-  const correction = (Math.max(0, depth - 0.014) * 0.64) / (mx + my);
-  x.p.addScaledVector(normal, -correction * my);
-  y.p.addScaledVector(normal, correction * mx);
+  // A fitted box encloses voids behind a crumpled corner. Never move
+  // two lattices apart by more than a skin plus the intervening motion.
+  const limit = frameA && frameB ? 0.045 + strike.speed / 140 : Infinity;
+  const correction = Math.min(limit, Math.max(0, depth - 0.014) * 0.64);
+  const total = a.invMass + b.invMass;
+  x.p.addScaledVector(normal, (-correction * a.invMass) / total);
+  y.p.addScaledVector(normal, (correction * b.invMass) / total);
   if (strike.impulse > 0 || correction > 0) {
-    for (const l of [x, y]) {
+    for (const collider of [a, b]) {
+      if (!collider.invMass) continue;
+      const l = collider.body;
       if (l.rest || strike.speed > 0.5) l.still = 0;
       l.rest = false;
     }

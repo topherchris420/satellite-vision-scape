@@ -1,3 +1,5 @@
+import * as fixed from "./deterministic";
+import { loadDriver, settleDriver } from "./drivenFrame";
 import {
   CLEARANCE,
   CONTAINERS,
@@ -27,7 +29,7 @@ import { conditions } from "./presentation";
 import { pursuer, pursuit } from "./pursuit";
 import { ramSpeed, tapRam } from "./ram";
 import { RULES, type Mode } from "./rules";
-import { restingRide, suspend } from "./ride";
+import { touchDown, restingRide, suspend } from "./ride";
 import { burst, newTakedown } from "./takedown";
 import { TRAFFIC, wakeTraffic } from "./traffic";
 
@@ -254,7 +256,7 @@ function walls(state: JoyrideState, previousS: number, previousX: number) {
     return;
   }
   if (game && closing > STEEP && c.speed > 24 && state.elapsed > game.shield) {
-    crashOut(state, "wall", { across: -side * closing * 0.45, roll: side * 3.6 }, side, 0.7);
+    crashOut(state, "wall", "contact", side, 0.7);
     return;
   }
   if (closing > 2.6 && (state.lastCrash < 0 || state.elapsed - state.lastCrash > 0.48)) {
@@ -279,7 +281,11 @@ function walls(state: JoyrideState, previousS: number, previousX: number) {
       c.speed > GRIND_SPEED &&
       state.elapsed > game.shield
     ) {
-      state.damage = Math.min(1, state.damage + grindWear(initial, c.speed) * game.tune.armour);
+      // High-load sliding removes metal. Recovery can straighten a
+      // bent panel, but it cannot undo this work against the rail.
+      const work = grindWear(initial, c.speed) * game.tune.armour * (game.dry ? 1.25 : 1);
+      game.abrasion = Math.min(1, game.abrasion + work);
+      state.damage = Math.min(1, state.damage + work);
       if (state.damage >= 1) {
         crashOut(
           state,
@@ -306,6 +312,7 @@ function drive(state: JoyrideState, input: JoyrideInput) {
     rules = RULES[state.mode];
   const airborne = state.airtime > 0;
   const tune = state.takedown?.tune ?? CLASSIC;
+  const rig = state.takedown?.rig;
   const throttle = clamp(Number(input.throttle), 0, 1);
   const pedal = clamp(Number(input.brake), 0, 1);
   const turn = clamp(input.steer, -1, 1);
@@ -319,6 +326,7 @@ function drive(state: JoyrideState, input: JoyrideInput) {
   const surface =
     (1 - rules.rain * rain - rules.water * state.water - (gravel ? rules.gravel : 0)) *
     (1 - 0.2 * state.roughRoad) *
+    (rig?.grip ?? 1) *
     state.load;
   state.grip = surface * (state.shaken > 0 ? 0.62 : 1);
   const upset = state.grip;
@@ -383,7 +391,8 @@ function drive(state: JoyrideState, input: JoyrideInput) {
       (drift ? 1.6 * Math.abs(steer) : 0) +
       state.water * 5 +
       state.roughRoad * 2 +
-      over * 46;
+      over * 46 +
+      (rig?.resistance ?? 0);
     // The drivetrain takes up load progressively. Braking cuts torque
     // immediately and develops full pressure more quickly than the throttle.
     if (pedal) state.acceleration = Math.min(0, state.acceleration);
@@ -402,7 +411,14 @@ function drive(state: JoyrideState, input: JoyrideInput) {
     // Front bite rises as the nose loads up, and goes away with the wheels locked.
     const bite = (1 + 0.1 * state.transfer) * (1 - 0.72 * state.lock);
     const grip = (locked ? 3.8 : slide ? 4.4 : 7.5) * upset * tune.grip;
-    const sideForce = (steer * bite * lateralSpeed - state.lateral) * grip - bendForce;
+    // Tyres oppose the slip angle, not a fixed sideways speed. The same
+    // 3 m/s drift deflects the tread less at 200 km/h than at 100. Fade
+    // the stability assist into this response at speed.
+    const restoring = state.takedown ? Math.min(1, 41 / Math.max(1, c.speed)) : 1;
+    const sideForce =
+      (steer * bite * lateralSpeed - state.lateral * restoring) * grip -
+      bendForce +
+      (rig?.pull ?? 0) * Math.min(1, c.speed / 20) * grip;
     state.lateral = clamp(
       state.lateral + clamp(sideForce, -48, 48) * dt,
       -lateralSpeed,
@@ -417,16 +433,16 @@ function drive(state: JoyrideState, input: JoyrideInput) {
       dt * (drift ? 1.65 : (returning ? 2.1 : 1.6) * (rules.stability ? 1 : 0.72)),
     );
     // Arcade settles the car on a ramp, so a last-second correction is not a sideways launch.
-    if (rules.stability && state.ramp >= 0) state.lateral *= Math.exp(-3 * dt);
-    c.yaw = Math.atan2(state.lateral, Math.max(9, c.speed)) * 0.6 + state.driftAngle;
+    if (rules.stability && state.ramp >= 0) state.lateral *= fixed.exp(-3 * dt);
+    c.yaw = fixed.atan2(state.lateral, Math.max(9, c.speed)) * 0.6 + state.driftAngle;
     c.roll = approach(c.roll, steer * Math.min(0.056, c.speed * 0.003), dt * 0.46);
   } else {
     // No extra grip or engine thrust in flight.
     state.acceleration = 0;
     // Arcade straightens a crooked take-off a little. Expert lands where it was thrown.
-    if (rules.stability) state.lateral *= Math.exp(-1.1 * dt);
-    c.roll *= Math.exp(-1.2 * dt);
-    state.driftAngle *= Math.exp(-2.45 * dt);
+    if (rules.stability) state.lateral *= fixed.exp(-1.1 * dt);
+    c.roll *= fixed.exp(-1.2 * dt);
+    state.driftAngle *= fixed.exp(-2.45 * dt);
   }
   state.nitro = clamp(
     state.nitro +
@@ -476,6 +492,7 @@ function jump(state: JoyrideState, previousS: number) {
   if (!speed) return;
   state.lastLanding = state.elapsed;
   state.lastAirTime = state.airtime;
+  if (state.takedown) touchDown(state);
   const drop = land(c, state, speed);
   state.shaken = Math.max(state.shaken, 0.32 * drop);
   state.impacts.push({
@@ -485,6 +502,7 @@ function jump(state: JoyrideState, previousS: number) {
     x: 0,
     z: 0,
   });
+  loadDriver(state, "landing", clamp(speed / 15, 0.1, 1), 0, 0);
   if (state.cleared) {
     state.lastClear = state.elapsed;
     state.jumps++;
@@ -533,7 +551,7 @@ function obstacles(state: JoyrideState, previousS: number) {
     if (previousS <= face || state.lateral * side < -1) {
       if (state.takedown && previousS <= face && c.speed > 18) {
         c.s = Math.max(previousS, face);
-        crashOut(state, "container", { along: c.speed * 0.25, pitch: 1.4 }, -side, 1);
+        crashOut(state, "container", "contact", -side, 1);
         if (state.takedown.crash) return;
       }
       if (state.elapsed - Math.max(0, state.lastCrash) > 0.48)
@@ -622,7 +640,7 @@ export function step(state: JoyrideState, input: JoyrideInput) {
   airstrike(state, STEP);
   if (state.status !== "running") return;
   if (!game?.crash) {
-    if (state.heli) suspend(state, STEP, thump);
+    if (state.heli || game) suspend(state, STEP, thump);
     obstacles(state, prev);
     yard(state, prev);
   }
@@ -632,6 +650,10 @@ export function step(state: JoyrideState, input: JoyrideInput) {
   }
   if (game) combat(state, prev, heat, STEP);
   else pursuit(state, STEP, hit);
+  if (game?.rig) {
+    settleDriver(state, STEP);
+    if (game.rig.crippled) crashOut(state, "traffic", "contact", Math.sign(state.lateral) || 1, 0);
+  }
   if (state.status !== "running") return;
   // Sub-step finish order, including two cars crossing in the same tick.
   if (opponent && opponent.s >= LENGTH) {

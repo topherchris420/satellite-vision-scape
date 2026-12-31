@@ -14,6 +14,7 @@ export interface Film {
   width: number;
   height: number;
   mix?: Mix;
+  pixels?(previous?: ImageData): Promise<ImageData> | undefined;
 }
 export interface FilmFrame {
   width: number;
@@ -61,8 +62,8 @@ export async function makeMovie(
     throw new Error("No Opus encoder");
   signal.throwIfAborted();
 
-  // Copy synchronously, before either GPU presents and discards its buffer.
-  // The compositor can switch back to WebGL at any point during the shot.
+  // The compositor can switch back to WebGL on any frame. Keep the
+  // encoding surface stable and reuse the CPU raster on WebGPU.
   const canvas = document.createElement("canvas");
   canvas.width = width;
   canvas.height = height;
@@ -75,6 +76,7 @@ export async function makeMovie(
   if (audio) output.addAudioTrack(audio);
   const mix = ctx ? film.mix!(ctx) : undefined;
   const target = { width, height, mix };
+  let pixels: ImageData | undefined;
   let rendered: Promise<AudioBuffer> | undefined;
   // Cancel outstanding ear-filter requests if the player leaves during setup.
   const release = () => mix?.dispose();
@@ -87,7 +89,13 @@ export async function makeMovie(
       signal.throwIfAborted();
       const at = time(i);
       const image = paint(target, at, i ? at - time(i - 1) : 0, 1 / fps);
-      copy.drawImage(image, 0, 0, width, height);
+      // Initiate both paths synchronously with paint, before presentation.
+      const transfer = film.pixels?.(pixels);
+      if (transfer) {
+        pixels = await transfer;
+        signal.throwIfAborted();
+        copy.putImageData(pixels, 0, 0);
+      } else copy.drawImage(image, 0, 0, width, height);
       await video.add(i / fps, 1 / fps);
       signal.throwIfAborted();
       if (ctx) {

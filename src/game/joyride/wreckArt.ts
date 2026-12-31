@@ -2,7 +2,10 @@ import * as T from "three";
 import { mulberry32 } from "@/lib/freeroam/rng";
 import { heading, path, railSide } from "./course";
 import { DEBRIS_STEP, tumble, type Lump, type Stuff } from "./debris";
-import type { FleetArt, Hub } from "./fleetArt";
+import type { FleetArt } from "./fleetArt";
+import { suspensionArt } from "./suspensionArt";
+import { looseSkin } from "./wheelSkin";
+import { SECTORS } from "./structure";
 import { block, coat, loft, turned, Workshop, type V } from "./shapes";
 import type { Plumes } from "./plumes";
 import type { GroundLight } from "./light";
@@ -19,13 +22,7 @@ import { CARS } from "./wreck";
  * back. The pieces settle by the solver that settles the thrown road.
  */
 const LOOSE: Stuff = { bounce: 0.42, friction: 0.5, air: 0.12, settle: 0.5, solid: false };
-export const RUBBER: Stuff = {
-  bounce: 0.53,
-  friction: 0.85,
-  air: 0.084,
-  settle: 0.22,
-  solid: true,
-};
+export { RUBBER } from "./runningGear";
 type Piece = "wheel" | "panel" | "bumper" | "shard";
 export interface Landing {
   piece: Piece;
@@ -117,6 +114,19 @@ export function wreckArt(
     root.add(mesh);
     return { piece, mesh, lumps: [] as Lump[], next: 0 };
   });
+  const rods = suspensionArt(art, root, lite);
+  const profiles = new Float32Array(most.wheel * SECTORS * 4);
+  const map = art.keep(new T.DataTexture(profiles, SECTORS, most.wheel, T.RGBAFormat, T.FloatType));
+  map.needsUpdate = true;
+  const tyres = heaps[0].mesh;
+  tyres.material = art.keep(material.clone());
+  looseSkin(map, tyres.material);
+  if (!lite) {
+    tyres.customDepthMaterial = art.keep(
+      new T.MeshDepthMaterial({ depthPacking: T.RGBADepthPacking }),
+    );
+    looseSkin(map, tyres.customDepthMaterial);
+  }
   const sparks = art.keep(createSparks(lite ? 220 : 1300));
   root.add(sparks.mesh);
 
@@ -138,17 +148,15 @@ export function wreckArt(
   const wide = () => rng() - 0.5;
 
   function shed(
-    piece: Piece,
+    piece: Exclude<Piece, "wheel">,
     from: Lump,
     how: { out: number; up: number },
     colour: T.Color,
-    hub?: Hub,
   ) {
     const heap = heaps.find((h) => h.piece === piece)!;
-    const half = hub ? HALF.wheel.clone().multiplyScalar(hub.radius / HALF.wheel.y) : HALF[piece];
+    const half = HALF[piece];
     // Somewhere on the shell it is leaving, moving as that bit of it moves.
     at.set(wide() * 2 * from.half.x, wide() * 1.4 * from.half.y, wide() * 2 * from.half.z);
-    if (hub) at.copy(hub.centre);
     at.applyQuaternion(from.turn);
     const p = at.clone().add(from.p);
     p.y = Math.max(p.y, half.length() * 0.6);
@@ -160,24 +168,13 @@ export function wreckArt(
         .addScaledVector(at.setY(0).normalize(), how.out * (0.4 + rng()))
         .add(at.set(wide() * how.out, how.up * (0.3 + rng()), wide() * how.out)),
       turn: new T.Quaternion().setFromEuler(new T.Euler(rng() * 6, rng() * 6, rng() * 6)),
-      spin: new T.Vector3(wide(), wide(), wide()).multiplyScalar(piece === "wheel" ? 26 : 20),
+      spin: new T.Vector3(wide(), wide(), wide()).multiplyScalar(20),
       half,
       s: from.s,
       still: 0,
       anchor: p.clone(),
       rest: false,
     };
-    if (hub) {
-      // The departing tyre retains the spin of its axle as well as the
-      // velocity of its attachment point on a rotating car.
-      lump.tyre = true;
-      lump.turn.copy(from.turn);
-      const rolling = from.v.dot(v.set(0, 0, 1).applyQuaternion(from.turn)) / hub.radius;
-      lump.spin
-        .multiplyScalar(0.24)
-        .add(from.spin)
-        .addScaledVector(v.set(1, 0, 0).applyQuaternion(from.turn), rolling);
-    }
     // The oldest piece gives up its place.
     const i = heap.next;
     heap.next = (i + 1) % most[piece];
@@ -199,13 +196,13 @@ export function wreckArt(
   /** Glass, trim and hot metal, all at once. */
   function burst(w: Wreck, force: number, calm: boolean) {
     const some = (n: number) => Math.round(n * force * (lite ? 0.3 : 1) * (calm ? 0.5 : 1));
-    for (let i = some(26); i > 0; i--)
+    for (let i = some(17); i > 0; i--)
       shed("shard", w.body, { out: 5, up: 5 }, GLASS[Math.floor(rng() ** 1.7 * GLASS.length)]);
-    for (let i = some(3.4); i > 0; i--) shed("panel", w.body, { out: 4, up: 5 }, shell(w));
+    for (let i = some(1.5); i > 0; i--) shed("panel", w.body, { out: 4, up: 5 }, shell(w));
   }
 
   function strike(b: Bang, calm: boolean) {
-    const n = Math.round((lite ? 16 : 74) * (0.25 + b.force) * (calm ? 0.35 : 1));
+    const n = Math.round((lite ? 12 : 46) * (0.25 + b.force) * (calm ? 0.35 : 1));
     const speed = Math.hypot(b.v.x, b.v.z);
     for (let i = 0; i < n; i++) {
       // A fan that leaves along the slide, most of it low and fast.
@@ -351,6 +348,7 @@ export function wreckArt(
     update(state: JoyrideState, dt: number, calm: boolean, flashing = true) {
       landings.length = 0;
       const now = state.elapsed;
+      const previous = last;
       const game = state.takedown;
       if (now < last || now - last > 0.5 || !game) clear();
       last = now;
@@ -362,14 +360,9 @@ export function wreckArt(
           // Scrubbing into the middle of a run must not re-launch every
           // bumper or plume from the start. Missing wheels stay missing.
           const fresh = now - w.born < 0.32;
-          if (fresh) burst(w, 1, calm);
-          const look = fleet.looks.get(w.id);
-          if (fresh) shed("bumper", w.body, { out: 3, up: 5 }, shell(w));
-          if (fresh && w.kind !== "mustang" && look) {
-            // The instance has already hidden these tyres for this frame.
-            for (let bits = look.lost, k = 0; bits; bits >>>= 1, k++)
-              if (bits & 1) shed("wheel", w.body, { out: 6, up: 6.5 }, plain, fleet.hub(w.kind, k));
-          }
+          if (fresh) burst(w, fleet.looks.get(w.id)?.crush ?? 0.3, calm);
+          if (fresh && (w.initialHit?.force ?? 0) > 0.75 && Math.abs(w.initialHit?.z ?? 0) > 1.42)
+            shed("bumper", w.body, { out: 2, up: 2.8 }, shell(w));
           if (fresh && w.burning && !lite)
             for (let i = 0; i < 9; i++)
               smoke.emit({
@@ -382,7 +375,7 @@ export function wreckArt(
         burn(w, now, calm);
         // Dragging steel leaves a tail of fire on the road behind it.
         const speed = Math.hypot(w.body.v.x, w.body.v.z);
-        const low = w.body.p.y - w.reach.y < 0.07;
+        const low = w.frame.sliding;
         if (low && speed > 5 && due("drag" + w.id, now, lite ? 0.07 : 0.022))
           strike(
             {
@@ -398,7 +391,7 @@ export function wreckArt(
         const b = game.bangs[heard];
         if (now - b.t > 0.4) continue;
         strike(b, calm);
-        if (b.force <= 0.4) continue;
+        if (b.force <= 0.5 || (b.surface && !b.pair)) continue;
         if (b.pair) {
           // A resolved contact names both cars, even after a skipped frame.
           for (const w of game.wrecks) {
@@ -420,10 +413,36 @@ export function wreckArt(
       owed = Math.min(owed + dt, 0.1);
       const steps = Math.floor(owed / DEBRIS_STEP);
       owed -= steps * DEBRIS_STEP;
+      rods(state);
+      tyres.count = 0;
+      for (const { body: l, wheel, contact, push } of game.loose) {
+        if (contact >= 0 && previous >= 0 && contact > previous && now - previous < 0.16)
+          landings.push({ piece: "wheel", p: l.p.clone(), push });
+        if (Math.abs(l.s - state.car.s) > 160 || tyres.count >= most.wheel) continue;
+        const i = tyres.count++;
+        const sx = l.half.x / HALF.wheel.x,
+          sy = l.half.y / HALF.wheel.y;
+        tyres.setMatrixAt(i, m.compose(l.p, l.turn, scale.set(sx, sy, sy)));
+        tyres.setColorAt(i, plain);
+        for (let k = 0; k < SECTORS; k++) {
+          const j = (i * SECTORS + k) * 4;
+          profiles[j] = wheel.radial[k] / sy;
+          profiles[j + 1] = wheel.lateral[k] / sx;
+          profiles[j + 2] = wheel.rubber[k] / sy;
+          profiles[j + 3] = wheel.shear[k] / sx;
+        }
+      }
+      tyres.visible = !!tyres.count;
+      if (tyres.count)
+        tyres.instanceColor!.needsUpdate =
+          tyres.instanceMatrix.needsUpdate =
+          map.needsUpdate =
+            true;
       for (const { piece, mesh, lumps } of heaps) {
+        if (piece === "wheel") continue;
         for (const [i, l] of lumps.entries()) {
           for (let n = 0; n < steps && !l.rest; n++) {
-            tumble(l, state, DEBRIS_STEP, l.tyre ? RUBBER : LOOSE, strikePoint);
+            tumble(l, state, DEBRIS_STEP, LOOSE, strikePoint);
             // Ignore normal resting support. Each audible knock belongs
             // to a real contact in this frame, not to the parent wreck.
             if (strikePoint.push > 1.55) {
@@ -433,8 +452,7 @@ export function wreckArt(
           // Carried on to the moment shown, or slow motion would show each step.
           at.copy(l.p);
           if (!l.rest) at.addScaledVector(l.v, owed);
-          const size = l.tyre ? scale.setScalar(l.half.y / HALF.wheel.y) : one;
-          mesh.setMatrixAt(i, m.compose(at, l.turn, size));
+          mesh.setMatrixAt(i, m.compose(at, l.turn, one));
         }
         mesh.count = lumps.length;
         mesh.visible = lumps.length > 0;

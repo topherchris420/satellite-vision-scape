@@ -157,13 +157,17 @@ export class MustangVisual implements VehicleModel {
   }
 
   /**
-   * Arcade presentation has a chassis pose but no soft-body wheel transforms.
+   * Base pose before Joyride adds local frame and wheel deformations.
    * `travel` is how far each wheel stands above its place in the body, metres.
    * `stance` sets the wheels further out (metres) and leans their tops in (radians).
    */
-  poseRigid(spin: number, steer: number, speed: number, travel?: readonly number[], stance = { out: 0, camber: 0 }): boolean {
+  poseRigid(
+    spin: number, steer: number, speed: number, travel?: readonly number[],
+    stance = { out: 0, camber: 0 }, rpm = 0,
+  ): boolean {
     if (!this.steering) return false;
     this.steering.quaternion.setFromAxisAngle(this.column, steer * this.spec.steering.wheelRatio);
+    this.needles[0].quaternion.setFromAxisAngle(this.dialNormal, SWEEP * (1 - 2 * clamp(rpm / TACH_FULL, 0, 1)));
     this.needles[1].quaternion.setFromAxisAngle(this.dialNormal, SWEEP * (1 - 2 * clamp(speed / SPEED_FULL, 0, 1)));
     for (let i = 0; i < this.wheels.length; i++) {
       const wheel = this.wheels[i];

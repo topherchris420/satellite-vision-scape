@@ -59,7 +59,7 @@ try {
       for (let i = 0; i < 200 && !c.enabled; i++)
         await new Promise((resolve) => setTimeout(resolve, 50));
       if (!c.enabled) throw Error("WebGPU unavailable or pipeline failed");
-      function draw() {
+      async function draw() {
         gl.enable(gl.SCISSOR_TEST);
         // Same colour throughout. A plane one metre away covers the left
         // half while the right has depth at infinity.
@@ -68,14 +68,27 @@ try {
           gl.clearColor(0.075, 0.12, 0.18, i ? 1 : 0.25 + 0.75 / 7);
           gl.clear(gl.COLOR_BUFFER_BIT);
         }
-        c.draw(camera, r, body, { flashing: false, reducedMotion: false });
+        const presented = c.draw(camera, r, body, { flashing: false, reducedMotion: false });
+        const capture = c.pixels();
+        if (presented) await presented;
         g.drawImage(output, 0, 0);
-        return g.getImageData(0, 0, 640, 360).data;
+        const shown = g.getImageData(0, 0, 640, 360).data;
+        const read = await capture;
+        if (!read || read.width !== source.width || read.height !== source.height)
+          throw Error("Incorrect GPU capture size");
+        // Check the actual visible canvas too, including both sides of the depth split.
+        for (const x of [0, source.width - 1]) {
+          const k = x * 4;
+          for (let j = k; j < k + 4; j++)
+            if (Math.abs(shown[j] - read.data[j]) > 2)
+              throw Error("Display differs from captured texture");
+        }
+        return shown;
       }
-      const before = draw();
+      const before = await draw();
       r.blasts.push({ x: 0, y: 0.8, s: 0, t: 0 });
       r.elapsed = 0.13;
-      const after = draw();
+      const after = await draw();
       const counts = [0, 0];
       for (let i = 0; i < before.length; i += 4) {
         const diff =
@@ -87,9 +100,9 @@ try {
       const emitted = c.emitted;
       r.elapsed = 0;
       r.blasts.length = 0;
-      const restarted = draw().every((v, i) => Math.abs(v - before[i]) < 2);
+      const restarted = (await draw()).every((v, i) => Math.abs(v - before[i]) < 2);
       source.width = 500;
-      draw();
+      await draw();
       const resized = output.width === 500;
       device.destroy();
       await device.lost;

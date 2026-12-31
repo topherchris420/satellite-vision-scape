@@ -59,6 +59,11 @@
   text-shadow: none;
   white-space: nowrap;
 }
+.joy-events:disabled,
+.joy-rules[inert] {
+  pointer-events: none;
+  opacity: 0.62;
+}
 .joy-events {
   margin: 0 4px;
   transform: skew(-7deg);

@@ -1,9 +1,16 @@
 import { describe, expect, test } from "bun:test";
 import { Vector3 } from "three";
-import { CONTAINERS, HALF_WIDTH, locate, rightEdge } from "../src/game/joyride/course";
+import {
+  CONTAINERS,
+  HALF_WIDTH,
+  groundHeight,
+  locate,
+  rightEdge,
+} from "../src/game/joyride/course";
 import { STOCK } from "../src/game/joyride/garage";
 import type { JoyrideState, Rider, WreckKind } from "../src/game/joyride/model";
 import { newRun, STEP } from "../src/game/joyride/simulation";
+import { SHELL, SKIN } from "../src/game/joyride/structure";
 import { CARS, launch, roll, type Throw } from "../src/game/joyride/wreck";
 
 const FLIP: Throw = { along: 45, across: 6, up: 6, pitch: -3, yaw: 3, roll: 7 };
@@ -56,7 +63,11 @@ describe("wrecks", () => {
         expect(Math.abs(locate(p, w.body.s).x)).toBeCloseTo(HALF_WIDTH, 0);
         if (!rail) {
           const local = p.sub(before).applyQuaternion(back);
-          expect(new Vector3().copy(w.dents[0]).distanceTo(local)).toBeLessThan(1e-6);
+          // Contacts lie on the deformed skin. Creases live on the rest mesh.
+          const half = CARS[w.kind].half;
+          const material = local.clone().clamp(half.clone().negate(), half);
+          expect(material.distanceTo(local)).toBeLessThan(SKIN);
+          expect(new Vector3().copy(w.dents[0]).distanceTo(material)).toBeLessThan(1e-6);
           expect(w.dents[0].force).toBeCloseTo(b.force);
         }
         rail = true;
@@ -111,17 +122,52 @@ describe("wrecks", () => {
         const { w } = throwOne("cruiser", s, side * 5, { ...FLIP, across: side * 14 });
         expect(w.x).toBeGreaterThan(-HALF_WIDTH - 0.6);
         expect(w.x).toBeLessThan(rightEdge(w.body.s) + 0.6);
-        expect(Math.abs(w.body.p.y)).toBeLessThan(4);
+        expect(w.body.rest).toBe(true);
+        // A car can come to rest on the high end of a launch ramp.
+        // Require a real support beneath it in that case.
+        expect(Math.abs(w.body.p.y - groundHeight(w.body.s, w.x))).toBeLessThan(4);
+        if (w.body.p.y > 3) {
+          let clearance = Infinity;
+          const p = new Vector3();
+          for (let i = 0; i < SHELL; i++) {
+            p.fromArray(w.frame.net.x, i * 3);
+            const at = locate(p, w.body.s);
+            clearance = Math.min(clearance, Math.abs(p.y - groundHeight(at.s, at.x)));
+          }
+          expect(clearance).toBeLessThan(0.15);
+        }
       }
   });
 
   test("they do not slide through a container", () => {
     const box = CONTAINERS[0];
-    const { w } = throwOne("cruiser", box.s - 14, box.x, { ...FLIP, across: 0, up: 1 });
-    const clear =
-      Math.abs(w.body.s - box.s) >= box.length + w.reach.s - 0.1 ||
-      Math.abs(w.x - box.x) >= box.width + w.reach.x - 0.1;
-    expect(clear).toBe(true);
+    // A folded nose has less forward reach than the undamaged tail.
+    // Test every actual shell node throughout contact, not the largest
+    // symmetric extent of a bounding box after the car has stopped.
+    const p = new Vector3();
+    for (const kind of Object.keys(CARS) as WreckKind[]) {
+      const state = newRun("arcade", false, STOCK);
+      state.car.s = box.s - 14;
+      const w = launch(state, kind, at(state.car.s, box.x), { ...FLIP, across: 0, up: 1 });
+      let closest = Infinity;
+      for (let tick = 0; tick < 1440 && !w.body.rest; tick++) {
+        state.elapsed += STEP;
+        roll(state, STEP);
+        for (let i = 0; i < SHELL; i++) {
+          p.fromArray(w.frame.net.x, i * 3);
+          const { s, x } = locate(p, w.body.s);
+          const clear = Math.max(
+            Math.abs(s - box.s) - box.length,
+            Math.abs(x - box.x) - box.width,
+            p.y - 2.6,
+          );
+          closest = Math.min(closest, clear);
+        }
+      }
+      expect(closest).toBeWithin(0.02, SKIN + 0.01);
+      expect(w.frame.net.crushed).toBeGreaterThan(1e4);
+      expect(w.body.rest).toBe(true);
+    }
   });
 
   test("a blow never adds energy that was not there", () => {

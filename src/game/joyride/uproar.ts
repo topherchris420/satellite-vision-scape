@@ -1,7 +1,10 @@
 import { Vector3, type Object3D, type PerspectiveCamera } from "three";
+import { FailureSounds } from "./sound/failures";
+import { wheelBeat } from "./wheelBeat";
+import { hubShift } from "./structure";
 import { WHEEL } from "../vehicles/mustang/body";
 import { heading, path, railSide } from "./course";
-import { drivetrain } from "./drivetrain";
+import { crankHz, drivetrain } from "./drivetrain";
 import { COUPE_TIPS, type Outlet } from "./exhaust";
 import type { JoyrideState, Vec } from "./model";
 import { conditions, strikeClock } from "./presentation";
@@ -49,6 +52,8 @@ const outside = { radius: 15, level: 1, bounce: true };
 /** Everything tied to a point in the world. Only the radio, music, lock and
  * score cues bypass this stage. Positions come from the interpolated frame. */
 export class Uproar {
+  private readonly damage = new FailureSounds();
+  private readonly hub = new Vector3();
   private changes = 0;
   private readonly transmission = drivetrain();
   private readonly tips = { ...outside, axis: new Vector3() };
@@ -101,6 +106,7 @@ export class Uproar {
     this.changes = 0;
     this.transmission.reset();
     this.hornUntil.clear();
+    this.damage.reset();
     this.landingSounds.reset();
   }
 
@@ -112,6 +118,8 @@ export class Uproar {
     this.hit = state.impacts.length;
     this.blasts = state.blasts.length;
     this.made = game?.made ?? 0;
+    if (game?.rig) this.damage.seek(game.rig);
+    for (const w of game?.wrecks ?? []) this.damage.seek(w.frame);
     this.lastStrike = this.strike(state).index;
     this.ram = game?.ram.fired ?? -9;
     this.changes = state.transmission.changes;
@@ -122,6 +130,7 @@ export class Uproar {
     pace: number,
     body: Object3D,
     clips: { motor?: AudioBuffer; boost?: AudioBuffer },
+    clock: number,
   ) {
     const { car, braking, boosting, drifting, water, lock } = r;
     const { stage, noise } = this;
@@ -131,7 +140,7 @@ export class Uproar {
     const shifted = changes > this.changes && age < 0.24 ? direction : 0;
     this.changes = changes;
     const thrown = r.takedown?.crash;
-    const hz = thrown ? 15 : Math.max(13, 117 * rpm - 5.5),
+    const hz = crankHz(rpm, !!thrown),
       gain = (thrown ? 0.22 : 1) * (0.095 + 0.195 * load);
     stage.loop("intake", contact(body, 0, 0.78, 1.31), motor, intake, {
       hz,
@@ -202,19 +211,38 @@ export class Uproar {
       lock,
       r.shaken > 0 ? 0.5 : 0,
     );
+    const rig = thrown?.wreck.frame ?? r.takedown?.rig;
     for (let i = 0; i < 4; i++) {
       const front = i < 2,
         side = i % 2 ? 1 : -1;
-      const p = contact(body, side * WHEEL.track, 0.17, front ? WHEEL.frontX : WHEEL.rearX);
-      const pressure = Math.max(0.3, 1 + r.transfer * (front ? 0.36 : -0.36) - side * car.roll * 3);
-      const roll = thrown || air ? 0 : Math.min(1, speed / 38) * pressure;
-      const slip = sliding * roll * (1 - water * 0.68) * (front && drifting ? 0.52 : 1);
+      const wheel = rig?.wheels[i];
+      if (wheel?.detached) continue;
+      const offset = this.hub.setScalar(0);
+      if (rig && wheel) hubShift(rig, wheel, offset);
+      const travel = wheel ? offset.y : r.ride.hub[i] - r.ride.y;
+      const p = contact(
+        body,
+        side * WHEEL.track - offset.x,
+        0.17 + travel,
+        (front ? WHEEL.frontX : WHEEL.rearX) + offset.z,
+      );
+      const pressure = wheel
+        ? Math.min(1.6, wheel.normalLoad / 4050)
+        : Math.max(0.3, 1 + r.transfer * (front ? 0.36 : -0.36) - side * car.roll * 3);
+      const velocity = thrown ? thrown.wreck.body.v.length() : speed;
+      const roll = air ? 0 : Math.min(1, velocity / 38) * pressure;
+      const skid = thrown && wheel ? Math.min(1, wheel.slip / 7) : sliding;
+      const slip = skid * roll * (1 - water * 0.68) * (front && drifting ? 0.52 : 1);
+      const beat = wheel && wheelBeat(wheel);
       stage.loop("tyre" + i, p, ground, this.wheel, {
-        hz: 740 + 160 * slip + i * 47 + speed * 2,
+        hz: 740 + 160 * slip + i * 47 + velocity * 2,
         gain: roll * (0.026 + 0.046 * weather.rain + 0.088 * water) + slip * 0.089,
         slip: slip * (gravel ? 0.004 : 0.022),
         cutoff: gravel ? 520 : 750 + i * 56 + slip * 560 + water * 1300,
         pace,
+        thump: beat?.amplitude,
+        rate: beat ? beat.rate * clock : 0,
+        phase: beat?.phase,
       });
     }
     for (const side of [-1, 1]) {
@@ -386,6 +414,17 @@ export class Uproar {
       );
     }
     if (!game) return;
+    if (game.rig)
+      this.damage.play(
+        stage,
+        noise,
+        game.rig,
+        body.position,
+        body.quaternion,
+        camera.position,
+        pace,
+        true,
+      );
     for (const w of game.wrecks) {
       const p = w.body.p;
       if (w.id >= this.made) {
@@ -393,9 +432,10 @@ export class Uproar {
         if (w.burning) stage.once(p, outside, 1.85, (v) => blast(v, noise));
         else stage.once(p, outside, 0.87, (v) => crush(v, noise, 0.58, "steel", pace));
       }
+      this.damage.play(stage, noise, w.frame, p, w.body.turn, camera.position, pace);
       if (p.distanceToSquared(camera.position) > 65 ** 2) continue;
       const speed = w.body.v.length();
-      const dragging = p.y - w.reach.y < 0.12 && speed > 3;
+      const dragging = w.frame.sliding && speed > 3;
       if (dragging || w.burning || (r.elapsed - w.born < 3 && !w.body.rest))
         stage.loop("wreck" + w.id, p, { radius: 10, level: 1 }, this.hiss, {
           gain: dragging ? Math.min(0.38, speed * 0.012) : w.burning ? 0.22 : 0.04,
@@ -431,7 +471,7 @@ export class Uproar {
   ) {
     const pace = dt > 0 ? 0.48 + (0.52 * lapse) / dt : 1;
     this.stage.begin(r, camera, dt, view, dt > 0 ? lapse / dt : 0, body);
-    const rain = this.own(r, pace, body, clips);
+    const rain = this.own(r, pace, body, clips, dt > 0 ? lapse / dt : 0);
     this.fleet(r, pace, lapse);
     this.airborne(r, pace);
     this.debris(r, body, pace, camera);

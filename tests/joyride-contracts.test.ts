@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import {
   closest,
   newBook,
@@ -194,19 +194,28 @@ describe("contracts", () => {
     expect(says("rush", rush, 1)).toBe("8.0 of 9 s");
   });
 
-  test("a player of middling skill finishes some of them within ten runs", () => {
-    let book = newBook(),
-      paid = 0;
-    for (const react of [20, 18, 16, 20, 18, 16, 14, 12, 14, 12]) {
-      const result = settle(
-        book,
-        drive(newRun("arcade", true, STOCK), rammer({ react, fight: true })),
-      );
-      book = result.book;
-      paid += result.paid;
+  describe("ten runs with the stock car", () => {
+    // Same driver and traffic give an identical finish. Simulate each
+    // distinct race separately, then settle in the original order.
+    const reactions = [20, 18, 16, 20, 18, 16, 14, 12, 14, 12];
+    const finishes = new Map<number, JoyrideState>();
+    for (const react of new Set(reactions)) {
+      beforeAll(() => {
+        finishes.set(react, drive(newRun("arcade", true, STOCK), rammer({ react, fight: true })));
+      });
     }
-    expect(paid).toBeGreaterThanOrEqual(600);
-    // And is nowhere near done with them.
-    expect(Object.values(book.level).filter((l) => l === 3).length).toBeLessThan(4);
-  }, 30000);
+
+    test("a player of middling skill finishes some contracts within ten runs", () => {
+      let book = newBook(),
+        paid = 0;
+      for (const react of reactions) {
+        const result = settle(book, finishes.get(react)!);
+        book = result.book;
+        paid += result.paid;
+      }
+      expect(paid).toBeGreaterThanOrEqual(600);
+      // And is nowhere near done with them.
+      expect(Object.values(book.level).filter((l) => l === 3).length).toBeLessThan(4);
+    });
+  });
 });

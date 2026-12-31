@@ -330,18 +330,17 @@ describe("your own crash", () => {
 });
 
 describe("a whole run", () => {
-  test("the same inputs are the same run, to the last bolt", () => {
-    for (const helicopter of [false, true]) {
+  for (const helicopter of [false, true]) {
+    const air = helicopter ? "with Air One" : "without Air One";
+    test(`the same inputs are the same run ${air}, to the last bolt`, () => {
       const { run: a, tape } = fight("expert", BRAWLER, { helicopter });
       const b = newRun("expert", helicopter, STOCK);
       for (const input of tape) step(b, input);
       expect(b).toEqual(a);
-    }
-  });
+    });
 
-  test("there is a fight in it, whoever drives, and nothing leaves the road", () => {
     for (const react of [10, 25])
-      for (const helicopter of [false, true]) {
+      test(`reaction time ${react} ${air} leads to a fight on the road`, () => {
         const { run: r } = fight("arcade", { react, fight: true }, { helicopter }, (state) => {
           const { car: c, police } = state;
           expect(Math.abs(c.x)).toBeLessThan(17.5);
@@ -352,8 +351,8 @@ describe("a whole run", () => {
         expect(r.takedown!.log.length).toBeGreaterThanOrEqual(4);
         expect(r.takedown!.crashes).toBeLessThan(8);
         expect(r.elapsed).toBeLessThanOrEqual(RULES.arcade.takedown + 0.01);
-      }
-  });
+      });
+  }
 
   test("parts help", () => {
     const max = { ...STOCK, engine: 3, nitro: 3, armour: 3, ram: 3 };

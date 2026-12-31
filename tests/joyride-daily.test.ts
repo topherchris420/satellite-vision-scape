@@ -92,17 +92,18 @@ describe("the daily run", () => {
     expect(new Set(grids.map((g) => g.helicopter)).size).toBe(2);
   });
 
-  test("can be escaped, whatever the day brings", () => {
-    const start = { takedown: newRun, rush: newRush, duel: newDuel, pursuit: newRun };
-    for (const day of days(14)) {
+  // Run the same fortnight, with a separate result and time budget per grid.
+  for (const day of days(14)) {
+    test(`can escape the ${dailyGrid(day).event} on ${day}`, () => {
+      const start = { takedown: newRun, rush: newRush, duel: newDuel, pursuit: newRun };
       const g = dailyGrid(day);
       const won = [8, 12, 16, 20, 10, 14, 6, 18, 24].some((react) => {
         const run = start[g.event](g.mode, g.helicopter, g.build!, g.dry, g.seed);
         return drive(run, rammer({ react, fight: true })).status === "escaped";
       });
-      expect([day, g.event, won]).toEqual([day, g.event, true]);
-    }
-  }, 60000);
+      expect(won).toBe(true);
+    }, 60000);
+  }
 });
 
 describe("the daily record", () => {

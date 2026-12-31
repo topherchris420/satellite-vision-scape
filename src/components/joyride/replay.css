@@ -213,3 +213,120 @@
     min-height: 35px;
   }
 }
+
+.joy-replay header .joy-xray[aria-pressed="true"] {
+  color: #071323;
+  border-color: var(--aqua);
+  background: var(--aqua);
+}
+.joy-frame {
+  position: absolute;
+  pointer-events: none;
+  top: max(22%, 132px);
+  left: max(env(safe-area-inset-left), 3vw);
+  width: 262px;
+  padding: 12px;
+  border-radius: 9px;
+  border: 1px solid #80dbf33d;
+  border-left: 3px solid var(--aqua);
+  background: #08091eee;
+  font-size: 12px;
+  color: #f1f6ff;
+  line-height: 1.5;
+}
+.joy-frame div,
+.joy-frame ul {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.joy-frame strong {
+  font:
+    19px/1.3 JoyRace,
+    sans-serif;
+  text-transform: uppercase;
+  color: var(--aqua);
+}
+.joy-frame ul {
+  padding: 6px 0;
+  margin: 5px 0;
+  list-style: none;
+  font-size: 11px;
+  border-block: 1px solid #ffffff24;
+}
+.joy-frame li::before {
+  content: "";
+  display: inline-block;
+  height: 7px;
+  width: 7px;
+  margin-right: 3px;
+  border-radius: 2px;
+  background: #45f4ff;
+}
+.joy-frame li:nth-child(2)::before {
+  background: #c6ff36;
+}
+.joy-frame li:nth-child(3)::before {
+  background: #ff943b;
+}
+.joy-frame li:nth-child(4)::before {
+  background: #ff3366;
+}
+.joy-frame table {
+  font-size: inherit;
+  border-collapse: collapse;
+  text-align: right;
+  width: 100%;
+}
+.joy-frame th {
+  text-align: inherit;
+}
+.joy-frame th:first-child {
+  text-align: left;
+}
+.joy-frame thead,
+.joy-frame small {
+  color: #b9c3d7;
+}
+.joy-frame small {
+  display: block;
+  margin-top: 4px;
+  font-size: 11px;
+}
+.joy-frame em,
+.joy-frame .joy-broken {
+  color: #ff879c;
+  font-weight: 700;
+}
+@media (max-width: 900px), (max-height: 660px) {
+  .joy-replay[data-inspect="true"] header :is(h2, p) {
+    display: none;
+  }
+  .joy-frame {
+    top: calc(max(env(safe-area-inset-top), 3vh) + 52px);
+    transform: scale(0.9);
+    transform-origin: top left;
+  }
+  .joy-replay header .joy-xray span {
+    display: none;
+  }
+}
+@media (max-height: 550px) {
+  .joy-frame {
+    transform: scale(0.77);
+  }
+  .joy-frame small {
+    display: none;
+  }
+}
+@media (max-height: 380px) {
+  .joy-frame {
+    transform: scale(0.68);
+  }
+}
+@media (max-width: 365px) {
+  .joy-replay header :is(.joy-xray, .joy-save, button) {
+    min-width: 35px;
+    padding-inline: 7px;
+  }
+}

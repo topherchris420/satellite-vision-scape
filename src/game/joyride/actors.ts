@@ -1,3 +1,5 @@
+import { crankHz } from "./drivetrain";
+import { xray } from "./xray";
 import * as THREE from "three";
 import { MeshBatcher } from "../core/MeshBatcher";
 import { subsurface } from "../effects/Subsurface";
@@ -19,6 +21,7 @@ import { craterArt } from "./craterArt";
 import { roadHeight } from "./craters";
 import type { JoyrideState, Pursuer, Rider } from "./model";
 import { bodywork } from "./bodywork";
+import { rollingSkin } from "./wheelSkin";
 import { entry, newLook, type Look } from "./catalog";
 import { chassis, struts } from "./chassis";
 import { dresser } from "./dresser";
@@ -98,6 +101,7 @@ async function driver(
   const mount = mountedBody(car.root, art);
   const wear = bodywork(car.root, wardrobe.kit);
   const best = rival(art, car.root, lite);
+  const rolling = art.keep(rollingSkin(car.rolling.map(([mesh]) => mesh)));
   const rear = rearMirrors(car.root, art, lite);
   const screen = windscreen(car.root);
   let wiping = false;
@@ -193,7 +197,7 @@ async function driver(
     const sprung = springs.update(state, dt, reducedMotion, wardrobe.stand.drop);
     const thrown = state.takedown?.crash?.wreck.body;
     if (thrown) {
-      // Off its wheels it is a box, and goes where the box goes.
+      // The safety cell supplies the pose. Skinning adds its local displacements.
       placeTumble(car.root, thrown);
     } else {
       car.root.rotation.x += sprung.pitch - state.ride.pitch;
@@ -213,7 +217,9 @@ async function driver(
       r.speed,
       thrown ? HANGING : wheels(state, car.root, dt, wardrobe.stand.drop),
       wardrobe.stand,
+      60 * crankHz(state.transmission.rpm, !!thrown),
     );
+    rolling.update(state);
     if (silhouette) silhouette.visible = !cockpit;
     person.visible = !lite || cockpit;
     person.headVisible = !cockpit;
@@ -414,6 +420,7 @@ export async function createActors(
     flame.fit(COUPE_TIPS, 0xff7c19);
     footprint.neon.material.color.setHex(0xff860d);
     footprint.floor.visible = false;
+    const inspect = xray(art);
     const damage = wreckArt(art, fleet, air.plumes, ground.light, player.paint, lite);
     // The wet road shows what is overhead, and who is behind.
     for (const o of [air.ship, air.smoke, flares.mesh, fleet.root, damage.solid, ...chase.shown])
@@ -441,6 +448,7 @@ export async function createActors(
         hood = false,
         ghost: GhostPose | null = null,
         sideways = false,
+        subject?: number,
       ) {
         const body = player.update(state, dt, reducedMotion, cockpit, hood, ghost, sideways);
         chase.update(state, flashing);
@@ -462,6 +470,9 @@ export async function createActors(
         flares.end();
         air.update(state, dt, { reducedMotion, flashing }, cockpit || hood);
         damage.update(state, dt, reducedMotion, flashing);
+        inspect(
+          subject === undefined ? undefined : state.takedown?.wrecks.find((w) => w.id === subject),
+        );
         return body;
       },
       submit: chase.submit,

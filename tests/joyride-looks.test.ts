@@ -154,7 +154,11 @@ describe("traffic and wreckage", () => {
     r.elapsed = 2;
     fleet.update(r, 0);
     const mesh = fleet.root.getObjectByName("cruiser") as T.InstancedMesh;
-    expect(mesh.geometry.getAttribute("iFate").getY(0)).toBeGreaterThan(0);
+    // A surface dent alone cannot make a wheel disappear.
+    expect(mesh.geometry.getAttribute("iFate").getY(0)).toBe(0);
+    expect(mesh.geometry.getAttribute("supports").count).toBe(
+      mesh.geometry.getAttribute("position").count,
+    );
     expect(mesh.geometry.getAttribute("iFate").getY(0)).toBe(fleet.looks.get(w.id)!.lost);
     const dent = mesh.geometry.getAttribute("iDentA");
     expect(dent.getX(0)).toBeCloseTo(0.9);

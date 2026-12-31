@@ -1,5 +1,7 @@
 import { expect, test } from "bun:test";
 import { LENGTH, YARD } from "../src/game/joyride/course";
+import { filmCrash, filmInputs, INSPECT_TICK } from "../src/game/joyride/filmImpact";
+import { measurements } from "../src/game/joyride/inspectMetrics";
 import { FILM_GHOST, FILM_RUN, filmGrid } from "../src/game/joyride/filmRace";
 import { ghostPlayer, parseGhost } from "../src/game/joyride/ghost";
 import { defaults } from "../src/game/joyride/settings";
@@ -13,9 +15,10 @@ import { newRush, step, STEP } from "../src/game/joyride/simulation";
 function scriptedRun() {
   const race = newRush("arcade", true);
   const game = race.takedown!;
-  const drive = brawler({ react: 6, fight: true });
+  const drive = brawler({ react: 1, fight: true });
   const shots = director();
   const recorder = ghostRecorder(race.mode);
+  const controls = filmInputs();
   let owed = 0,
     frames = 0;
   recorder.record(race);
@@ -41,6 +44,8 @@ function scriptedRun() {
       frameTime *
       shots.pace(race, frameTime, { reducedMotion: false, cuts: true, hold: move.boost });
     while (owed >= STEP && race.status === "running") {
+      const archived = controls.next();
+      if (!archived.done) expect(archived.value).toEqual({ ram: 0, ...move });
       step(race, move);
       recorder.record(race);
       owed -= STEP;
@@ -63,7 +68,7 @@ test("the Dome Rush film and its race ghost come from a playable stock run", () 
   const actual = scriptedRun();
   expect(actual).toMatchObject({
     status: "escaped",
-    frames: 628,
+    frames: 612,
     crashes: 1,
     jumps: 1,
     takedowns: 10,
@@ -73,6 +78,25 @@ test("the Dome Rush film and its race ghost come from a playable stock run", () 
   expect(JSON.parse(JSON.stringify(actual))).toEqual(FILM_RUN);
   expect(actual.ghost.mode).toBe(FILM_GHOST.mode);
 }, 30000);
+
+test("the film inspection retains both sides of the pile-up, with the wheel damage at the selected tick", async () => {
+  const tape = await filmCrash(async () => {});
+  expect(tape.clips.map((hit) => hit.kind)).toEqual(["slam", "slam", "crash"]);
+  const driver = tape.open(tape.best());
+  expect(driver.clip.kind).toBe("crash");
+  expect(driver.clip.frame - tape.clips[1].frame).toBeLessThan(0.85 / STEP);
+  const at = driver.impact + (INSPECT_TICK - driver.clip.frame) * STEP;
+  const state = driver.seek(at);
+  expect(state.elapsed).toBeCloseTo(INSPECT_TICK * STEP, 7);
+  const frame = state.takedown!.crash!.wreck.frame;
+  const parts = measurements(frame);
+  expect(parts).toMatchObject({ kind: "mustang", broken: 14, kj: 96 });
+  expect(parts.wheels.map((wheel) => wheel.lost)).toEqual([false, true, false, true]);
+  expect(parts.wheels[1].mm).toBe(45);
+  expect(parts.wheels[2].set).toBe(8);
+  expect(driver.seek(driver.impact - STEP).takedown!.crash).toBeNull();
+  expect(measurements(driver.seek(at).takedown!.crash!.wreck.frame)).toEqual(parts);
+});
 
 test("the ghost rolls on its own clock and reports the exact gap at the finish", () => {
   const raw = JSON.stringify(FILM_GHOST);

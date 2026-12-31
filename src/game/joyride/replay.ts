@@ -1,3 +1,5 @@
+import type { Frame } from "./structure";
+import { Lattice } from "../vehicles/softbody/lattice";
 import { between } from "./between";
 import type { How, JoyrideInput, JoyrideState } from "./model";
 import { STEP, step } from "./simulation";
@@ -14,21 +16,41 @@ export interface Highlight {
   joules: number;
 }
 
-const KEY = Math.round(3 / STEP);
+const KEY = Math.round(0.4 / STEP);
 const LEAD = Math.round(1.4 / STEP);
 const TAIL = Math.round(2.7 / STEP);
 
 /** Keep shared references, including crash.wreck and entries in wrecks.
  * structuredClone strips the prototypes from Three's rigid body vectors. */
 function snapshot(state: JoyrideState) {
-  const copy = structuredClone(state);
-  const wrecks = state.takedown!.wrecks;
-  for (const [i, w] of copy.takedown!.wrecks.entries()) {
-    const from = wrecks[i].body;
+  const game = state.takedown!;
+  const { wrecks, loose } = game;
+  // Topology is immutable, identical for every car of the same model.
+  // Copy only the mutable arrays, retaining aliases such as crash.wreck.
+  const pack = (f: Frame): Frame => ({
+    ...f,
+    net: Object.assign(Object.create(Lattice.prototype) as Lattice, f.net, { beams: [] }),
+  });
+  const packed = wrecks.map((w) => ({ ...w, frame: pack(w.frame) }));
+  const crash = game.crash && { ...game.crash, wreck: packed[wrecks.indexOf(game.crash.wreck)] };
+  const rig = game.rig && pack(game.rig);
+  const copy = structuredClone({ ...state, takedown: { ...game, crash, rig, wrecks: packed } });
+  const source = [...wrecks, ...loose];
+  const cloned = copy.takedown!;
+  for (const [i, w] of [...cloned.wrecks, ...cloned.loose].entries()) {
+    const from = source[i].body;
     for (const key of ["p", "v", "anchor", "half", "spin"] as const)
       w.body[key] = from[key].clone();
     w.body.turn = from.turn.clone();
   }
+  function restore(frame: Frame, from: Frame) {
+    Object.setPrototypeOf(frame.net, Lattice.prototype);
+    frame.inverse = from.inverse.clone();
+    Object.assign(frame.net, { beams: from.net.beams });
+    for (const key of ["p", "v", "spin", "centre", "cg"] as const) frame[key] = from[key].clone();
+  }
+  for (const [i, { frame }] of cloned.wrecks.entries()) restore(frame, wrecks[i].frame);
+  if (cloned.rig && game.rig) restore(cloned.rig, game.rig);
   return copy;
 }
 
@@ -39,7 +61,7 @@ const rank = (h: Highlight) =>
 
 /**
  * Store the exact controls that reached each 120 Hz step. A checkpoint every
- * three seconds bounds the seek cost. All reconstruction happens on *copies*,
+ * 400 milliseconds bounds the seek cost. All reconstruction happens on *copies*,
  * with no calls to the live input, HUD, haptics, payout or ghost hooks.
  */
 export function replayTape(start: JoyrideState) {
@@ -78,18 +100,18 @@ export function replayTape(start: JoyrideState) {
       if (frame <= h.end && !game.wrecks.some((w) => w.id === h.subject)) h.end = frame - 1;
     }
     let clip = clips.at(-1);
-    if (won || crash) {
+    if (won) {
       const highlight: Highlight = {
         frame,
         end: frame + TAIL,
-        subject: won?.wreck ?? crash!.wreck.id,
-        kind: won?.how ?? "crash",
-        chain: won?.chain ?? 0,
+        subject: won.wreck,
+        kind: won.how,
+        chain: won.chain,
         speed,
         joules: 0,
       };
-      if (clip && frame - clip.frame < 0.85 / STEP) {
-        // Preserve a close chain as one shot and favour a credited takedown.
+      if (clip && clip.kind !== "crash" && frame - clip.frame < 0.85 / STEP) {
+        // Group a quick series of credited takedowns into one shot.
         if (highlight.chain >= clip.chain) {
           highlight.joules = clip.joules;
           clips[clips.length - 1] = clip = highlight;
@@ -99,12 +121,31 @@ export function replayTape(start: JoyrideState) {
         clips.push(clip);
       }
     }
+    // Keep the driver's own structure available for inspection even when
+    // both cars are lost on the same tick, or during a takedown chain.
+    if (crash) {
+      clip = {
+        frame,
+        end: frame + TAIL,
+        subject: crash.wreck.id,
+        kind: "crash",
+        chain: 0,
+        speed,
+        joules: 0,
+      };
+      clips.push(clip);
+    }
     for (; hit < game.bangs.length; hit++) {
       const { joules, pair } = game.bangs[hit];
       if (!joules || !pair) continue;
-      if (clip && frame - clip.frame <= TAIL && pair.includes(clip.subject))
-        clip.joules = Math.max(clip.joules, joules);
-      else if (joules > 750000 && (!clip || frame - clip.frame > 1.4 / STEP)) {
+      let seen = false;
+      for (let i = clips.length - 1; i >= 0 && frame - clips[i].frame <= TAIL; i--) {
+        const h = clips[i];
+        if (frame > h.end || !pair.includes(h.subject)) continue;
+        h.joules = Math.max(h.joules, joules);
+        seen = true;
+      }
+      if (!seen && joules > 750000 && (!clip || frame - clip.frame > 1.4 / STEP)) {
         const w = game.wrecks.find(
           (w) => pair.includes(w.id) && Math.hypot(w.body.s - state.car.s, w.x - state.car.x) <= 18,
         );

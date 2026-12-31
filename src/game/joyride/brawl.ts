@@ -1,3 +1,4 @@
+import * as fixed from "./deterministic";
 import { CLEARANCE, HALF_WIDTH, LENGTH, RAMPS, REACH, BLOCK_SHIFT } from "./course";
 import { hit } from "./contacts";
 import { roadHeight } from "./craters";
@@ -111,13 +112,13 @@ function drive(state: JoyrideState, i: number, rank: number, dt: number) {
   if (u.recovery > 0) {
     // Loose: no steering, tyres scrubbing, going wherever it was sent.
     u.recovery -= dt;
-    u.lateral *= Math.exp(-1.1 * dt);
+    u.lateral *= fixed.exp(-1.1 * dt);
     u.speed = Math.max(0, u.speed - (7 + 0.08 * u.speed) * dt);
     u.tell = u.lunge = 0;
     u.roll = clamp(-u.lateral * 0.02, -0.2, 0.2);
     unit.rest = Math.max(unit.rest, elapsed + 0.5);
   } else {
-    u.roll *= Math.exp(-6 * dt);
+    u.roll *= fixed.exp(-6 * dt);
     let side = i % 2 ? -1 : 1;
     // Go for the side with room to swing, and leave the player some road.
     if (Math.abs(car.x) > 3) side = -Math.sign(car.x);
@@ -168,6 +169,9 @@ function drive(state: JoyrideState, i: number, rank: number, dt: number) {
       agility = 10;
       grip = 40;
     }
+    // A driver already abreast holds the lane through the initial
+    // surprise. It takes a moment to react to a sudden spin beside them.
+    if (game.crash && gap <= 0 && elapsed - game.crash.since < 0.5) targetX = u.x;
     if (ramp) {
       targetX = (ramp.x === 0 ? Math.sign(u.x) || side : -Math.sign(ramp.x)) * 6.18;
       agility = 12;
@@ -198,11 +202,11 @@ function drive(state: JoyrideState, i: number, rank: number, dt: number) {
   const front = roadHeight(state, u.s + 1.4, u.x),
     rear = roadHeight(state, u.s - 1.4, u.x);
   u.y += ((front + rear) * 0.5 - u.y) * Math.min(1, dt * 24);
-  u.pitch += (Math.atan2(front - rear, 2.8) - u.pitch) * Math.min(1, dt * 24);
+  u.pitch += (fixed.atan2(front - rear, 2.8) - u.pitch) * Math.min(1, dt * 24);
   if (front < -0.12) u.speed = Math.max(Math.min(u.speed, 18), u.speed - dt * 22);
 
   const spin = u.recovery > 0 ? Math.sign(u.lateral || 1) * Math.min(0.5, u.recovery * 0.55) : 0;
-  u.yaw += (Math.atan2(u.lateral, Math.max(u.speed, 8)) + spin - u.yaw) * Math.min(1, dt * 14);
+  u.yaw += (fixed.atan2(u.lateral, Math.max(u.speed, 8)) + spin - u.yaw) * Math.min(1, dt * 14);
   u.steer = u.yaw;
   u.s += u.speed * dt;
   u.x += u.lateral * dt;
@@ -219,9 +223,16 @@ function scenery(state: JoyrideState, i: number, previousS: number) {
     u.x = side * EDGE;
     if (force > 1.5) {
       const bite = (force * (1 + 0.75 * unit.hurt)) / toughness(state, i);
-      bang(state.takedown!, state.elapsed, u.s, u.x + side * 0.95, 0.7, force / 11);
+      bang(state.takedown!, state.elapsed, u.s, u.x + side * 0.95, 0.7, force / 11, "rail");
       if (u.recovery > 0 && bite > RAIL) {
-        fell(state, i, yours ? "rail" : null, finish(u, Math.min(2.2, force * 0.11)));
+        fell(state, i, yours ? "rail" : null, {
+          along: u.speed,
+          across: u.lateral,
+          up: 0,
+          pitch: 0,
+          roll: 0,
+          yaw: 0,
+        });
         return;
       }
       unit.hurt += force * 0.045;
@@ -326,7 +337,7 @@ function intoTraffic(state: JoyrideState, i: number) {
     const ds = car.s - u.s,
       dx = car.x - u.x;
     if (Math.abs(ds) > size.long + 2.32 || Math.abs(dx) > size.wide + 0.97) continue;
-    const length = Math.hypot(ds, dx) || 1;
+    const length = fixed.hypot(ds, dx) || 1;
     const closing = ((u.speed - car.speed) * ds + (u.lateral - car.lateral) * dx) / length;
     if (closing < 4.5) continue;
     const share =

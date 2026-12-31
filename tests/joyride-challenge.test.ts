@@ -36,19 +36,24 @@ function escape(start: () => JoyrideState, day: string | null = null): Challenge
   throw new Error("nobody escaped");
 }
 
-let races: Record<string, Challenge>;
-beforeAll(() => {
-  const day = "2027-01-04";
-  const g = dailyGrid(day);
-  const start = { takedown: newRun, rush: newRush, duel: newDuel, pursuit: newRun }[g.event];
-  races = {
-    pursuit: escape(() => newRun("arcade", false)),
-    takedown: escape(() => newRun("arcade", true, TUNED, true)),
-    rush: escape(() => newRush("arcade", true)),
-    duel: escape(() => newDuel("arcade", false, STOCK, true)),
-    daily: escape(() => start(g.mode, g.helicopter, g.build!, g.dry, g.seed), day),
-  };
-});
+// Each fixture drives a complete race, including all secondary contacts.
+// Give each one its own hook so the test timeout applies per drive.
+const races: Record<string, Challenge> = {};
+const day = "2027-01-04";
+const g = dailyGrid(day);
+const daily = { takedown: newRun, rush: newRush, duel: newDuel, pursuit: newRun }[g.event];
+const events = {
+  pursuit: () => newRun("arcade", false),
+  takedown: () => newRun("arcade", true, TUNED, true),
+  rush: () => newRush("arcade", true),
+  duel: () => newDuel("arcade", false, STOCK, true),
+  daily: () => daily(g.mode, g.helicopter, g.build!, g.dry, g.seed),
+};
+for (const [name, start] of Object.entries(events)) {
+  beforeAll(() => {
+    races[name] = escape(start, name === "daily" ? day : null);
+  });
+}
 
 describe("a challenge link", () => {
   test("carries the rules, the result and the exact time of every event", async () => {

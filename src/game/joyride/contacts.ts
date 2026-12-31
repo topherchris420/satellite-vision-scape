@@ -1,3 +1,4 @@
+import { loadDriver } from "./drivenFrame";
 import type { Impact, JoyrideState, Rider } from "./model";
 import { CARS } from "./wreck";
 
@@ -51,6 +52,7 @@ export function hit(
   z: number,
 ) {
   state.impacts.push({ t: state.elapsed, kind, force, x, z });
+  loadDriver(state, kind, force, x, z);
   state.lastImpact = state.elapsed;
   const armour = state.takedown?.tune.armour ?? 1;
   state.damage = Math.min(1, state.damage + force * (WEAR[kind] ?? 0.13) * armour);

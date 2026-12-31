@@ -167,21 +167,25 @@ export interface Dent extends Vec {
   set?: number;
   force: number;
 }
-/** A car that has stopped being one: a rigid box in world space until it lies still. */
+/** The frame owns the physical state. Its fitted body supplies a camera pose and contact bounds. */
 export interface Wreck {
   id: number;
   kind: WreckKind;
   tint: number;
   born: number;
   body: Lump;
+  frame: import("./structure").Frame;
+  /** Load carried by a neighbouring wreck in a pile-up, N·s. */
+  support?: { id: number; push: number };
   /** Where it is across the road, how far it reaches each way, and how fast it goes. */
   x: number;
-  reach: { s: number; x: number; y: number };
+  reach: { s: number; x: number; y: number; top: number };
   along: number;
   across: number;
   /** Until then, whatever it hits is your doing. */
   credit: number;
   lastBang: number;
+  pulse: number;
   /** Up to two distinct areas of permanent deformation. */
   dents: Dent[];
   /** Preserve the strike that took the car off its wheels, even if later hits are deeper. */
@@ -229,6 +233,10 @@ export interface TakedownEvent {
 }
 
 export interface Flight {
+  /** Pitch velocity imparted at the lip of a ramp, radians per second. */
+  pitchRate?: number;
+  /** Fractional tick in contact after arriving from flight, seconds. */
+  groundTime?: number;
   airtime: number;
   vertical: number;
   ramp: number;
@@ -263,7 +271,10 @@ export interface Takedown {
   road: Civilian[];
   met: number;
   civilians: Civilian[];
+  rig: import("./structure").Frame | null;
   wrecks: Wreck[];
+  patches: import("./contactPatch").Patch[];
+  loose: import("./runningGear").LooseWheel[];
   made: number;
   bangs: Bang[];
   collisions: number;

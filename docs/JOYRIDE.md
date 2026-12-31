@@ -29,9 +29,11 @@ Each event separates Arcade from Expert and helicopter on from off. Combat event
 
 ## Race the film
 
-Open **Rush** below the driving controls, then choose **Race the film**. You can also open `/joyride?challenge=rush` directly. The cyan Mustang follows the scripted run in the 21-second [Dome Rush film](media/pine-gap-joyride-dome-rush.mp4). Its race time is 20.01 seconds, with ten takedowns and a longest chain of eight. Camera cuts and slow motion stretch the film without changing the race clock.
+Open **Rush** below the driving controls, then choose **Race the film**. You can also open `/joyride?challenge=rush` directly. The cyan Mustang follows the scripted run in the 20-second [Dome Rush film](media/pine-gap-joyride-dome-rush.mp4). Its race time is 19.50 seconds, with ten takedowns and a longest chain of eight. Camera cuts and slow motion stretch the film without changing the race clock.
 
 The setup is Arcade, stock performance, rain and Air One. Your paint and controls stay yours. A negative **Film** gap means you reached this stretch of road sooner. Drive through the ghost freely. At the finish, compare the time, takedowns and longest chain. **Options → Film ghost** hides the car and its live gap. **All events** returns to your previous setup. You earn cash and set personal records on the usual Dome Rush board. The scripted run never counts as your best.
+
+The [film player](https://geotwn.vercel.app/joyride?watch=rush) has three shortcuts. **Crash** starts just before the side impact. **Shifts** takes you into the cockpit for the changes from third through sixth. **Jump** shows the approach, flight and landing. In this run the Mustang leaves the ramp at 237.6 km/h, rises 2.15 m above the lip and spends 1.806 seconds in the air before the first tyre touches down.
 
 `tests/joyride-film-race.test.ts` drives the simulation using ordinary controls and checks its recorded poses and results against `src/game/joyride/domeRush.json`. The ghost uses ten samples per race second. While tumbling, it also interpolates the centre and orientation of the wreck. Older personal ghosts without this information still play.
 
@@ -65,11 +67,13 @@ Three contracts are on offer at a time, and each asks for something deliberate: 
 | Look back | Hold V | Hold LB | Rear view button |
 | Pause | Esc or P | Menu | Pause button |
 
+**Practice.** Choose **Practice** on the event menu. The first two drills hold the warning open until you ram left or right. Next, hold the handbrake and steer through a six-metre drift. Release both brakes and hold nitrous for half a second to finish. Miss a move and that drill starts over. Exit at any time. Practice uses a stock car on dry tarmac and leaves your garage, contracts and records alone.
+
 **Touch steering.** The further your thumb is from the middle of the pad, the harder the turn. It stays with your thumb past the edge and straightens when you lift. **Options → Touch steering → Buttons** brings back one button for each side.
 
-**Side ram.** Spend 16% nitrous at 58 km/h or faster with the tyres planted. A tap drives the car sideways for up to 0.21 seconds. The next tap can fire 0.92 seconds after the first. Release and tap again to spend more. Miss near the barrier and the car can roll. Riding the rail slows you down.
+**Side ram.** Spend 16% nitrous at 58 km/h or faster with the tyres planted. A tap drives the car sideways for up to 0.23 seconds. The next tap can fire 0.92 seconds after the first. Release and tap again to spend more. Miss near the barrier and the car can roll. Riding the rail slows you down.
 
-**Spin and counter.** Get your nose level with the other car's rear quarter and strike sideways at speed to spin it out. Hit a car in the last 42% of its warning or during its lunge to counter. A warning wedge shows the threatening side. Aim with the car. The ram has no target lock.
+**Spin and counter.** Get your nose level with the other car’s rear quarter, then steer or ram into it at speed to spin it out. Drifting into a car without steering toward it gives no extra force. Hit a car in the last 42% of its warning or during its lunge to counter. A warning wedge shows the threatening side. Aim with the car. The ram has no target lock.
 
 **Other takedowns.** Pin the patrol against a rail. Shove a cruiser into traffic, another car, a roadblock or a ramp. Land on its roof or lead the helicopter's missile onto it.
 
@@ -79,7 +83,7 @@ Three contracts are on offer at a time, and each asks for something deliberate: 
 
 **Heat.** Up to four cruisers can attack, or three with the gold coupé in Duel. From four stars, heavier units join the patrol. A replacement can arrive about 2.4 seconds after a wreck.
 
-**Barriers.** In a combat event, steer off the rail as soon as the warning appears. After 0.45 seconds of continuous contact above 68 km/h the energy lost to friction wears through the bodywork. A high-speed grind can wreck the car. Armour slows the damage. The recovery shield protects you from this extra wear.
+**Barriers.** In a combat event, steer off the rail as soon as the warning appears. A brief lull between shoves gives no new grace period while you stay pinned. After 0.45 seconds of continuous contact above 68 km/h the energy lost to friction wears through the bodywork. A high-speed grind can wreck the car. Armour slows the damage. The recovery shield protects you from this extra wear.
 
 ## Gear changes
 
@@ -87,17 +91,29 @@ The six-speed automatic runs at 120 Hz. Wheel speed, slip and throttle set engin
 
 ## Crash physics
 
-Road handling, take-offs, impacts and recovery share the 120 Hz step. The initial ram or launch is tuned for arcade play. Once thrown, each car has its own oriented box, mass, inertia, angular velocity and contact points. The Mustang weighs 1,650 kg, the coupé 1,560 kg, a standard cruiser 2,100 kg and a truck 8,200 kg in the simulation.
+**Try a glancing impact first.** In Takedown, Dome Rush or Duel, catch the front corner of another car. Listen for the change in tyre noise and check whether the Mustang still tracks straight. Open a [crash replay](#crash-replay), choose **Wheel height** with **C** and step through the contact. Press **X** to see the load-bearing members underneath the panels.
 
-- `collision.ts` checks the 15 separating axes of two oriented boxes. It clips overlapping faces into contact patches and finds the closest points on crossing edges. Off-centre impulses account for the angular velocity at the contact, restitution and sliding friction.
-- `wreck.ts`, `debris.ts` and `pileup.ts` handle the ground, rails, traffic and secondary impacts. A high flip can clear a sedan and hit a taller truck. A resting wreck remains an obstacle. Credit for a chain reaction expires.
-- Wheels tear off at the struck corner, inherit the spin and velocity of their hubs and roll on the tread or skid on the sidewall. Loose wheels, panels, bumpers and glass make their own sounds when they land. These parts cannot steer a car or change a score.
-- In combat events a ramp can give the suspension up to 6.5 m/s of upward speed. The car then falls at 9.81 m/s². A sideways kick adds no lift, and aftertouch requires ground contact.
-- `panels.ts` models the two strongest contact patches as damped springs on a rigid chassis. Beyond 55 mm of elastic travel the metal keeps a permanent set. Compression drives the visible dents and shortens the collision box along the struck axis. The same impact positions drive sound and debris. The energy readout in a replay is an estimate from the collision impulses, not a vehicle safety measurement.
+The race advances at 120 Hz. During a crash the deformable vehicles use smaller time steps, up to 720 Hz. Each four-wheel car has 53 chassis points and ten suspension and upright points per corner. The three-axle truck has 113 points. The simulation assigns 1,650 kg to the Mustang, 1,560 kg to the coupé, 2,100 kg to a standard cruiser and 8,200 kg to the truck.
+
+- **Body.** Seven cross-sections join the sills, tunnel, door beams and roof. Members stretch, take a permanent set or fracture according to their load. The end rails yield more easily than the passenger cell. `structure.ts` fits the car’s pose and inertia to the moving mass. The visible panels follow the structure, with smaller creases from local contact.
+- **Impact.** `collision.ts` tests oriented boxes fitted to the changing shape. `contactPatch.ts` distributes a hit between points on the two cars over time. A blow away from the centre also spins the car. `crashMotion.ts` handles individual points hitting the road, barriers and ramps. The wreck can be struck again while it settles.
+- **Suspension.** The driven Mustang can heave, pitch and roll on four independent hub masses. Springs, dampers, tyres and stops carry the load. A bent arm changes wheel alignment. A crushed strut loses travel. Damage can lower a corner, pull the steering or increase drag before the next collision. When the driver loses control, the wreck inherits the wheel positions, movement and existing damage.
+- **Tyres and rims.** Each wheel has 16 moving sectors. The tyre can flex radially and sideways, recover or lose pressure. A rim can stay out of round. Severed links release a wheel with its own mass, velocity and spin. The same deformation drives the picture, the tyre beat and the gamepad pulse.
+- **Jumps.** A sideways ram adds no lift. The ramp sets the launch velocity, limited to 6.5 m/s upward in combat events. After the lip the car falls at 9.81 m/s². It keeps the pitch momentum from take-off. Landing begins as the first drooping axle reaches the road. The suspension absorbs the remaining movement. Aftertouch needs ground contact.
+
+These are real-time game models. The dimensions, stiffnesses, failure loads and tyre parameters are estimates. They have no vehicle-specific crash-test calibration. The energy display describes the simulation and cannot predict real-world damage or occupant safety. Pursuit keeps its original driving rules.
 
 During a crash, steer the wreck for up to 2.5 seconds in Arcade or 2.9 in Expert. After the first tenth of a second you can spend 16% nitrous for one last directional kick. If you have bodywork left, recover on clear road with half the repairable damage fixed and 2.2 seconds of protection. In Arcade, repeated crashes extend protection up to 3.8 seconds. Grinding the rail permanently wears away bodywork for the rest of the run, even during recovery. The clock keeps running.
 
 Steer the wreck or kick it into a patrol car for a revenge bonus. If a cruiser runs into the wreck on its own, you earn a pile-up instead. If you held nitrous for slow motion, release it after recovery and press again to fire the next shot.
+
+### Reproduce the impact checks
+
+Run `bun scripts/verify-joyride-impacts.ts` for 150 car-to-car collisions and six straight-rail impacts. Add `--csv` for one row per car pair. The sweep changes the second vehicle, angle, overlap and closing speed. Its fastest cases stress the solver beyond ordinary driving speeds. Each pair must make contact and keep the same total mass, including detached wheels.
+
+`peak_ratio` compares the highest measured kinetic plus gravitational energy with the starting value over 80 race ticks. The estimate includes wheel spin but omits stored spring, beam and belt energy. An increase above 1% fails the check. `clearance_m` tracks how high the bottom of the fitted vehicle rises above the road.
+
+The barrier test starts the front of the car 15 mm from a straight rail and verifies contact in the first tick. At 15.6 m/s (56 km/h) the two front rails compress by an average of 677 mm at the peak. After a second, both remain 617 mm shorter while the centre sill has moved less than a millimetre along the car. At 3 m/s the front rails deflect by 51 mm but spring back to within 2 mm of their starting positions. The measurements use the local frame of the car, so sliding backwards after impact does not count as crush.
 
 ## The garage
 
@@ -128,13 +144,19 @@ A big takedown cuts away for 0.62 seconds. Automatic slow motion lasts 0.12 seco
 
 ### Crash replay
 
-After a nearby takedown or your own crash, open **Crash replay** on the pause or results screen. Select a hit, choose Trackside, Follow or High angle with **C**, drag to orbit and scroll to zoom. Play at ¼, ½ or full speed. Scrub to freeze, step one 120 Hz tick with ← or →, or add Shift for a quarter second. Press **Esc** to return to the pause or results screen.
+[![A side view of the Mustang in a slide. Cyan chassis members cross the doors and red fracture markers sit at both axles.](media/pine-gap-joyride-frame.jpg)](https://geotwn.vercel.app/joyride?inspect=rush)
+
+[Inspect the first Mustang crash in the film](https://geotwn.vercel.app/joyride?inspect=rush). The game replays the scripted controls and pauses at race time 4.26 s. Drag around to the far side to see where the two right wheels tore free. The frame is cyan and the suspension is lime. Orange marks bent members and red marks breaks. Turn off **X-ray** to compare the metalwork at the same instant. Closing this replay takes you to **Race the film**. Inspection leaves your records and credits alone.
+
+After a nearby takedown or your own crash, open **Crash replay** on the pause or results screen. Select a hit, choose Trackside, Follow, High angle or Wheel height with **C**, drag to orbit and scroll to zoom. Play at ¼, ½ or full speed. Scrub to freeze, step one 120 Hz tick with ← or →, or add Shift for a quarter second. Press **Esc** to return to the pause or results screen.
+
+**X-ray** or **X** shows the structure at the selected instant. Check the largest displacement, absorbed work and broken members, then compare toe, camber, strut shortening and rim bend at each wheel. Drag or zoom to see the far side. When a wheel comes off, its last rim and strut measurements remain visible. Hits involving both cars keep a separate shot of your Mustang, even during a takedown chain.
 
 **Save photo** downloads a PNG at the current time. **Save clip** renders the entire selected hit from your chosen angle, orbit, zoom and speed. Both leave the HUD out. The video uses your sound mode and ear filters for the effects. Turning sound off makes a silent clip. Music, dispatch, microphone and system audio stay out of the file.
 
 Clip export needs a browser with WebCodecs and WebM encoding on HTTPS or localhost. The result is a 30 fps WebM up to 1280 × 720 or 720 × 1280, with VP9 or VP8 video and 48 kHz stereo Opus when sound is on. A slow GPU takes longer to save the same frames. Keep the tab visible while saving. **Cancel**, **Esc** or switching tabs stops the export. You return to the same paused frame. Encoding runs on the device and uploads nothing.
 
-`replay.ts` records the controls consumed by each step and clones a checkpoint every three simulation seconds. It groups close impacts into clips. Seeking reconstructs a copy from a checkpoint. Playback has its own camera and audio and cannot award points or update the live race, garage, ghosts or records. Clips last for the current run only.
+`replay.ts` records the controls consumed by each step and clones a checkpoint every 400 ms of race time. It groups close impacts into clips. Seeking reconstructs a copy from a checkpoint. Playback has its own camera and audio and cannot award points or update the live race, garage, ghosts or records. Clips last for the current run only.
 
 ## The course
 
@@ -198,6 +220,8 @@ The springs and the lumps use methods from [Jolt Physics](https://github.com/jro
 
 The scene pass encodes view depth in the alpha channel. The GPU copies that surface, simulates up to 4,096 fragments on Light or 16,384 on Full in WGSL, compacts the visible particles and draws them indirectly. Glass, wood chips, sparks, gravel and tyre spray pass behind cars and scenery. Bright impacts light nearby surfaces. The compositor also resolves the image at the display size. If the adapter or device fails, the WebGL scene stays playable. Select **WebGL 2** to bypass the extra passes.
 
+At startup, the compositor draws a known colour into a tiny test surface. If the browser cannot display it, Joyride copies the WebGPU result to a visible canvas asynchronously, one frame at a time. Otherwise it presents directly. Photos and movies read the rendered texture before the browser releases it, including on devices where capturing the visible canvas would give a blank image.
+
 **Options → Graphics** chooses the scene quality. **Auto** picks for the device.
 
 | | Full | Light |
@@ -231,7 +255,7 @@ The lamps, signs and tunnel ribs in the paint are calculated from their position
 
 Sound, sparks, smoke, debris, slow motion, camera, rumble, the HUD and the ghost read the simulation and never write to it. `tests/joyride-kit.test.ts` runs a chase with and without them and compares the results, and `tests/joyride-director.test.ts` does the same for slow motion.
 
-- The Mustang's dents move body vertices. Instanced wrecks carry two local impact sites into the colour and shadow shaders.
+- The Mustang’s body follows the moving frame. The colour and shadow shaders on the other wrecks read the same chassis, hub and tyre displacements from a texture. Two local creases add detail to the bent panels.
 - The ghost is your fastest escape in this browser, stored as ten poses a second (about 11 kB). It is one draw call.
 - Lightning strikes at seven fixed points of the last act. **Flashing lights** off keeps the distant bolt and leaves the light on the road steady.
 
