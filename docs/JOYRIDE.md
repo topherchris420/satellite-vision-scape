@@ -33,6 +33,8 @@ Open **Rush** below the driving controls, then choose **Race the film**. You can
 
 The setup is Arcade, stock performance, rain and Air One. Your paint and controls stay yours. A negative **Film** gap means you reached this stretch of road sooner. Drive through the ghost freely. At the finish, compare the time, takedowns and longest chain. **Options → Film ghost** hides the car and its live gap. **All events** returns to your previous setup. You earn cash and set personal records on the usual Dome Rush board. The scripted run never counts as your best.
 
+The [film player](https://geotwn.vercel.app/joyride?watch=rush) has three shortcuts. **Crash** starts just before the side impact. **Shifts** takes you into the cockpit for the changes from third through sixth. **Jump** shows the approach, flight and landing. In this run the Mustang leaves the ramp at 237.6 km/h, rises 2.15 m above the lip and spends 1.806 seconds in the air before the first tyre touches down.
+
 `tests/joyride-film-race.test.ts` drives the simulation using ordinary controls and checks its recorded poses and results against `src/game/joyride/domeRush.json`. The ghost uses ten samples per race second. While tumbling, it also interpolates the centre and orientation of the wreck. Older personal ghosts without this information still play.
 
 ## The daily run

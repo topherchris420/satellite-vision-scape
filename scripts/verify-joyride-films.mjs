@@ -52,8 +52,17 @@ try {
       // poster before React has attached the play handler.
       const button = page.locator(".jr-picture button:enabled");
       await button.waitFor();
+      const highlights = page.locator(".jr-highlights button");
+      assert.equal(await highlights.count(), watch === "rush" ? 3 : 0);
       played.add(source);
-      if (width < 900) await button.tap();
+      if (watch === "rush" && width === 390) {
+        // The first tap must work before the browser has downloaded metadata.
+        await highlights.nth(1).tap();
+        await page.waitForFunction(() => {
+          const v = document.querySelector("video");
+          return !v.paused && !v.seeking && v.currentTime >= 6 && v.currentTime < 7;
+        });
+      } else if (width < 900) await button.tap();
       else await button.press("Enter");
       await page.waitForFunction(() => document.querySelector("video").currentTime > 0.1);
       const duration = await player.evaluate((v) => v.duration);
@@ -66,6 +75,17 @@ try {
         watch === "cinematic" ? [1920, 1080] : [1280, 720],
       );
       assert.deepEqual(requested, played);
+      if (watch === "rush") {
+        for (const [i, at] of [[2, 13], [0, 3], [1, 6]]) {
+          await player.evaluate((v) => v.pause());
+          if (width < 900) await highlights.nth(i).tap();
+          else await highlights.nth(i).press("Enter");
+          await page.waitForFunction((t) => {
+            const v = document.querySelector("video");
+            return !v.paused && !v.seeking && v.currentTime >= t && v.currentTime < t + 1;
+          }, at);
+        }
+      }
       // Pausing first means a server that ignores Range can't pass simply by
       // letting a short film play all the way to the final two seconds.
       await player.evaluate((v) => { v.pause(); v.currentTime = v.duration - 2; });

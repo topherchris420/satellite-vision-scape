@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { ArrowLeft, ArrowUpRight, Play, ScanLine } from "lucide-react";
 import rush from "../../../docs/media/pine-gap-joyride-dome-rush.mp4?url";
 import rushPoster from "../../../docs/media/pine-gap-joyride-dome-rush.jpg?url";
@@ -69,10 +69,31 @@ export function JoyrideFilmLinks() {
 
 type Film = (typeof films)[number];
 
+// Film time, including the director's slow motion. Leave a short run-in
+// before the contact, the first upshift in the cockpit and the ramp lip.
+const highlights = [
+  [3, "Crash"],
+  [6, "Shifts"],
+  [13, "Jump"],
+] as const;
+
 function Screening({ film }: { film: Film }) {
   const [player, setPlayer] = useState<HTMLVideoElement | null>(null);
   const [started, setStarted] = useState(false);
   const [failed, setFailed] = useState(false);
+  const pending = useRef(0);
+  function play(seconds = 0) {
+    if (!player) return;
+    // A highlight can be the first interaction. Keep preload="none" and
+    // call play in the gesture even if the movie is not yet seekable.
+    pending.current = player.readyState === 0 ? seconds : 0;
+    if (seconds) {
+      if (player.readyState) player.currentTime = seconds;
+      player.scrollIntoView({ block: "nearest" });
+    } else player.focus();
+    // Leave native controls available if the browser declines playback.
+    void player.play().catch(() => setStarted(true));
+  }
   return (
     <section className="jr-screen" aria-label={film.title}>
       <div className="jr-picture">
@@ -84,6 +105,10 @@ function Screening({ film }: { film: Film }) {
           controls
           playsInline
           preload="none"
+          onLoadedMetadata={(event) => {
+            if (pending.current) event.currentTarget.currentTime = pending.current;
+            pending.current = 0;
+          }}
           onPlay={() => setStarted(true)}
           onError={() => setFailed(true)}
         />
@@ -92,12 +117,7 @@ function Screening({ film }: { film: Film }) {
             type="button"
             disabled={!player}
             aria-label={`Play ${film.title}`}
-            onClick={() => {
-              if (!player) return;
-              player.focus();
-              // Leave native controls available if the browser declines scripted playback.
-              void player.play().catch(() => setStarted(true));
-            }}
+            onClick={() => play()}
           >
             <Play fill="currentColor" size={28} aria-hidden />
           </button>
@@ -105,6 +125,15 @@ function Screening({ film }: { film: Film }) {
       </div>
       <div className="jr-caption">
         <h2>{film.title}</h2>
+        {film.id === "rush" && !failed && (
+          <div className="jr-highlights" role="group" aria-label="Play a highlight">
+            {highlights.map(([seconds, label]) => (
+              <button key={label} type="button" disabled={!player} onClick={() => play(seconds)}>
+                <span>0:{String(seconds).padStart(2, "0")}</span> {label}
+              </button>
+            ))}
+          </div>
+        )}
         <a href={film.src}>Open MP4 <ArrowUpRight size={15} aria-hidden /></a>
       </div>
       {failed && <p role="alert">Playback failed. Try opening the MP4 directly.</p>}
