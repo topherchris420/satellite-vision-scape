@@ -286,8 +286,10 @@ function walls(state: JoyrideState, previousS: number, previousX: number) {
     }
     // A long scrape abrades the sill even when the closing speed is small.
     // Charge by distance once loaded against the rail, including during recovery.
-    const wear = game ? 0.05 + rub * c.speed * 0.012 : 0.05;
-    state.damage = Math.min(1, state.damage + STEP * wear * (game?.tune.armour ?? 1));
+    const armour = game?.tune.armour ?? 1;
+    const wear = game ? STEP * (0.15 + 0.85 * rub) * c.speed * 0.0175 * armour : 0;
+    if (game) game.abrasion = Math.min(1, game.abrasion + wear);
+    state.damage = Math.min(1, state.damage + STEP * 0.05 * armour + wear);
   }
 }
 

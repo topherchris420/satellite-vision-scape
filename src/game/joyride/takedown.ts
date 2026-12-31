@@ -38,6 +38,7 @@ export function newTakedown(build: Build, dry = false): Takedown {
     rush: false,
     duel: null,
     railTime: 0,
+    abrasion: 0,
     build: { ...build },
     tune: tune(build),
     units: Array.from({ length: 4 }, () => freshUnit()),

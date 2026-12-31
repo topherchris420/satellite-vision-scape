@@ -105,3 +105,16 @@ test("a downshift blips the throttle, and unloaded wheels cannot command a new g
   expect(box.direction).toBe(-1);
   expect(box.changes).toBe(1);
 });
+
+test("recovery straightens panels but cannot restore metal lost on a rail", () => {
+  const run = newRush("arcade", false);
+  const game = run.takedown!;
+  game.abrasion = run.damage = 0.3;
+  run.elapsed = 5;
+  crashOut(run, "traffic", { along: 0 }, 1, 1);
+  const damaged = run.damage;
+  const idle = { throttle: false, brake: false, steer: 0, boost: false, handbrake: false };
+  for (let i = 0; i < 360 && game.crash; i++) step(run, idle);
+  expect(game.crash).toBeNull();
+  expect(run.damage).toBeCloseTo(0.3 + (damaged - 0.3) / 2);
+});

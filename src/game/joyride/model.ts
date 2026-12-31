@@ -252,6 +252,8 @@ export interface Takedown {
   duel: Duel | null;
   /** Seconds spent pushing continuously against a rail. */
   railTime: number;
+  /** Permanent material lost scraping the rails, as a fraction of durability. */
+  abrasion: number;
   build: Build;
   tune: Tune;
   units: Unit[];

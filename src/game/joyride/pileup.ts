@@ -157,7 +157,8 @@ function recover(state: JoyrideState) {
     return;
   }
   // It comes back beaten straight, so it can take a few more. The price of a crash is the time.
-  state.damage *= 0.5;
+  // Straightening the frame cannot replace metal ground off against the rail.
+  state.damage = game.abrasion + Math.max(0, state.damage - game.abrasion) * 0.5;
   const { s, x } = clearSpot(state, car.s);
   state.transmission = transmission(RESTART);
   Object.assign(car, { s, x, y: 0, yaw: 0, pitch: 0, roll: 0, steer: 0, speed: RESTART });
