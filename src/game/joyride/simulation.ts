@@ -29,7 +29,7 @@ import { ramSpeed, tapRam } from "./ram";
 import { RULES, type Mode } from "./rules";
 import { restingRide, suspend } from "./ride";
 import { burst, newTakedown } from "./takedown";
-import { wakeTraffic } from "./traffic";
+import { TRAFFIC, wakeTraffic } from "./traffic";
 
 export const STEP = 1 / 120;
 export const LIMIT = RULES.arcade.limit;
@@ -61,6 +61,7 @@ export function newRun(
   helicopter = false,
   build?: Build,
   dry = false,
+  seed = TRAFFIC,
 ): JoyrideState {
   const police = [-6, -13, -25, -33].map((s, i) => ({
     ...pursuer(rider(s, (i % 2 ? 1 : -1) * 3.2, 14)),
@@ -81,7 +82,7 @@ export function newRun(
   ];
   return {
     mode,
-    takedown: build ? newTakedown(build, dry) : null,
+    takedown: build ? newTakedown(build, dry, seed) : null,
     heli: helicopter ? newHelicopter() : null,
     missiles: [],
     blasts: [],
@@ -169,8 +170,9 @@ export function newDuel(
   helicopter = false,
   build: Build = STOCK,
   dry = false,
+  seed = TRAFFIC,
 ) {
-  const run = newRun(mode, helicopter, build, dry);
+  const run = newRun(mode, helicopter, build, dry, seed);
   const game = run.takedown!;
   game.duel = {
     wreck: null,
@@ -198,8 +200,9 @@ export function newRush(
   helicopter = false,
   build: Build = STOCK,
   dry = false,
+  seed = TRAFFIC,
 ) {
-  const run = newRun(mode, helicopter, build, dry);
+  const run = newRun(mode, helicopter, build, dry, seed);
   const game = run.takedown!;
   game.rush = true;
   run.limit = RULES[mode].rush;

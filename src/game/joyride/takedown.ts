@@ -2,7 +2,7 @@ import { mulberry32 } from "@/lib/freeroam/rng";
 import { tune, type Build } from "./garage";
 import type { Civilian, How, JoyrideState, Takedown, Unit, Wreck } from "./model";
 import { RULES } from "./rules";
-import { layOut } from "./traffic";
+import { layOut, TRAFFIC } from "./traffic";
 import { launch, type Throw } from "./wreck";
 
 /** Seconds a chain waits for the next one. */
@@ -32,9 +32,10 @@ export const freshUnit = (heavy = false): Unit => ({
   rest: 0,
 });
 
-export function newTakedown(build: Build, dry = false): Takedown {
+export function newTakedown(build: Build, dry = false, seed = TRAFFIC): Takedown {
   return {
     dry,
+    seed,
     rush: false,
     duel: null,
     railTime: 0,
@@ -42,7 +43,7 @@ export function newTakedown(build: Build, dry = false): Takedown {
     build: { ...build },
     tune: tune(build),
     units: Array.from({ length: 4 }, () => freshUnit()),
-    road: layOut(mulberry32(0x7a4e)),
+    road: layOut(mulberry32(seed)),
     met: 0,
     civilians: [],
     wrecks: [],

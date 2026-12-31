@@ -1,8 +1,9 @@
 import { CHALLENGES, earned, FIGHTS, type ChallengeId } from "./challenges";
-import { tuned } from "./garage";
+import { sameBuild, tuned, type Build } from "./garage";
 import type { JoyrideState } from "./model";
 import type { Settings } from "./settings";
 import type { Mode } from "./rules";
+import { TRAFFIC } from "./traffic";
 
 /**
  * Runs that cannot be compared do not share a board: with and without the
@@ -40,6 +41,14 @@ export function boardOf(run: JoyrideState): Board {
     !!game && tuned(game.build),
     game?.dry,
   );
+}
+/**
+ * Whether a run belongs on your boards: the usual traffic, in a stock car or your
+ * own. A daily run and a friend's upgrades are races you cannot set up in the menu.
+ */
+export function counts({ takedown: game }: JoyrideState, own: Build): boolean {
+  if (!game) return true;
+  return game.seed === TRAFFIC && (!tuned(game.build) || sameBuild(game.build, own));
 }
 const SURFACES: Surface[] = [...PREFIXES];
 for (const prefix of PREFIXES) if (prefix) SURFACES.push(`dry.${prefix}`);

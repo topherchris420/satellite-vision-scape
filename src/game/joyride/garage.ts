@@ -87,6 +87,8 @@ export function tune(build: Build): Tune {
 
 /** A car that does not drive like the stock one races on its own board. */
 export const tuned = (build: Build) => Object.values(build).some((level) => level !== 0);
+export const sameBuild = (a: Build, b: Build) =>
+  (Object.keys(STOCK) as (keyof Build)[]).every((key) => a[key] === b[key]);
 
 export interface Garage {
   cash: number;

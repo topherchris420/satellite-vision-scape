@@ -6,6 +6,8 @@ import type { Civilian, CivilianKind, JoyrideState } from "./model";
  * every run of the course meets the same traffic. They keep to their lanes,
  * brake for what is in front of them, and never drive onto a ramp.
  */
+/** The road every saved time was set on. Another seed is another road, for a race of its own. */
+export const TRAFFIC = 0x7a4e;
 /** Metres ahead at which a car starts to move. Beyond the rain. */
 const WAKE = 260;
 const EDGE = HALF_WIDTH - 1;
