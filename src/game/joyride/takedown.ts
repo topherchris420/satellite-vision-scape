@@ -1,3 +1,4 @@
+import * as fixed from "./deterministic";
 import { mulberry32 } from "@/lib/freeroam/rng";
 import { tune, type Build } from "./garage";
 import type { Civilian, How, JoyrideState, Takedown, Unit, Wreck } from "./model";
@@ -46,7 +47,10 @@ export function newTakedown(build: Build, dry = false, seed = TRAFFIC): Takedown
     road: layOut(mulberry32(seed)),
     met: 0,
     civilians: [],
+    rig: null,
     wrecks: [],
+    loose: [],
+    patches: [],
     made: 0,
     bangs: [],
     collisions: 0,
@@ -103,7 +107,7 @@ export function fell(
   unit.tell = unit.lunge = 0;
   const w = launch(state, unit.rival ? "coupe" : "cruiser", unit, t, { credit: how ? credit : 0 });
   // The hard ones burn. Which are hard is decided by the blow, so a replay burns the same cars.
-  w.burning = how !== null && Math.hypot(t.along - unit.speed, t.across, t.up) > 7;
+  w.burning = how !== null && fixed.hypot(t.along - unit.speed, t.across, t.up) > 7;
   Object.assign(game.units[i], freshUnit(), { back: state.elapsed + 2.4 });
   if (unit.rival && game.duel) {
     game.duel.wreck = w.id;

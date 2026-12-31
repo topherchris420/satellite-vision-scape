@@ -2,14 +2,16 @@ import { describe, expect, test } from "bun:test";
 import { Quaternion, Vector3 } from "three";
 import { HALF_WIDTH, path, heading } from "../src/game/joyride/course";
 import { DEBRIS_STEP, tumble, type Lump } from "../src/game/joyride/debris";
-import { crushable, detached, wheelHubs } from "../src/game/joyride/fleetArt";
+import { crushable, wheelHubs } from "../src/game/joyride/fleetArt";
 import { RESPONSE_UNIT, variantFor } from "../src/game/freeroam/fleet";
 import { VehicleMaterialLibrary } from "../src/game/vehicles/VehicleMaterials";
 import { VehicleVisual } from "../src/game/vehicles/VehicleVisual";
 import { FLEET } from "../src/game/joyride/fleetShapes";
 import { LandingSounds } from "../src/game/joyride/sound/landings";
 import type { Soundstage } from "../src/game/joyride/sound/mixer";
-import { CARS } from "../src/game/joyride/wreck";
+import { CARS, crease, launch, roll } from "../src/game/joyride/wreck";
+import { newRun, STEP } from "../src/game/joyride/simulation";
+import { STOCK } from "../src/game/joyride/garage";
 import { RUBBER, type Landing } from "../src/game/joyride/wreckArt";
 
 function wheel(y: number, x = 0): Lump {
@@ -55,19 +57,35 @@ describe("detached parts", () => {
     library.dispose();
   });
 
-  test("a broad blow can release two tyres, and each truck corner can be struck directly", () => {
+  test("a loaded upright tears free only at the struck truck corner", () => {
     const g = FLEET.truck(true);
     const hubs = wheelHubs(g, CARS.truck.lift);
-    for (const [
-      i,
-      {
-        centre: { x, y, z },
-      },
-    ] of hubs.entries()) {
-      const initialHit = { x, y, z, force: 0.54 };
-      expect(detached({ id: 3, initialHit }, hubs)).toBe(1 << i);
-      const pair = detached({ id: 0, initialHit: { ...initialHit, x: 0, force: 1 } }, hubs);
-      expect(pair).toBe((1 << i) | (1 << (i ^ 1)));
+    for (const [i, { centre }] of hubs.entries()) {
+      const run = newRun("arcade", false, STOCK);
+      run.elapsed = 5;
+      run.car.s = 500;
+      const w = launch(run, "truck", run.car, {
+        along: 0,
+        across: 0,
+        up: 0,
+        pitch: 0,
+        yaw: 0,
+        roll: 0,
+      });
+      const side = Math.sign(centre.x);
+      crease(w, { ...centre, x: side * CARS.truck.half.x }, 1, 300000);
+      expect(w.frame.lost).toBe(0);
+      for (let k = 0; k < 60; k++) {
+        run.elapsed += STEP;
+        roll(run, STEP);
+      }
+      expect(w.frame.lost).toBe(1 << i);
+      expect(w.frame.wheels[i].detached).toBe(true);
+      expect(run.takedown!.loose).toHaveLength(1);
+      const part = run.takedown!.loose[0];
+      expect(part.wheel).toBe(w.frame.wheels[i]);
+      expect(part.body.v.length()).toBeLessThan(120);
+      expect(w.frame.mass + part.wheel.unsprung).toBe(CARS.truck.mass);
     }
     g.dispose();
   });

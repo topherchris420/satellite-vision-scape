@@ -1,3 +1,4 @@
+import * as fixed from "./deterministic";
 import { Vector3 } from "three";
 import { crash, hit } from "./contacts";
 import { GATES, heading, LENGTH, locate, path, sectorAt } from "./course";
@@ -6,6 +7,9 @@ import type { Helicopter, JoyrideState, Missile, Vec } from "./model";
 import { RULES } from "./rules";
 
 export { locate };
+
+// Pursuit keeps its historical coordinates for its existing leaderboards.
+const basis = (r: JoyrideState) => (r.takedown ? fixed : Math);
 
 /**
  * Air One: a police helicopter and what it fires. It flies the same road the
@@ -78,7 +82,7 @@ function mayLock(state: JoyrideState, h: Helicopter) {
 function launch(state: JoyrideState, h: Helicopter) {
   const { car } = state;
   const side = h.fired % 2 ? 1 : -1;
-  const p = path(h.s, h.x + side * 1.25, h.y - 0.55, new Vector3());
+  const p = path(h.s, h.x + side * 1.25, h.y - 0.55, new Vector3(), basis(state));
   const bracket = clamp(state.lateral * 0.3, -2.5, 2.5);
   const missile: Missile = {
     id: h.fired++,
@@ -90,14 +94,14 @@ function launch(state: JoyrideState, h: Helicopter) {
     ttg: 1.2,
     committed: false,
   };
-  path(missile.aim.s, missile.aim.x, 0, want).sub(p).normalize();
+  path(missile.aim.s, missile.aim.x, 0, want, basis(state)).sub(p).normalize();
   const a = heading(h.s);
   missile.axis = { x: want.x, y: want.y, z: want.z };
   // It leaves the rail with whatever speed the helicopter had.
   missile.v = {
-    x: want.x * EJECT + Math.sin(a) * h.speed + Math.cos(a) * h.lateral,
+    x: want.x * EJECT + basis(state).sin(a) * h.speed + basis(state).cos(a) * h.lateral,
     y: want.y * EJECT + h.climb,
-    z: want.z * EJECT - Math.cos(a) * h.speed + Math.sin(a) * h.lateral,
+    z: want.z * EJECT - basis(state).cos(a) * h.speed + basis(state).sin(a) * h.lateral,
   };
   state.missiles.push(missile);
   h.shotAt = state.elapsed;
@@ -110,7 +114,7 @@ function sight(state: JoyrideState, m: Missile, dt: number) {
   const { car } = state;
   const rules = RULES[state.mode];
   for (let i = 0; i < (dt ? 1 : 8); i++) {
-    path(m.aim.s, m.aim.x, 0.2, want).sub(at.set(m.p.x, m.p.y, m.p.z));
+    path(m.aim.s, m.aim.x, 0.2, want, basis(state)).sub(at.set(m.p.x, m.p.y, m.p.z));
     const d = want.length();
     const v = Math.max(1, (m.v.x * want.x + m.v.y * want.y + m.v.z * want.z) / Math.max(d, 0.01));
     const a = state.elapsed - m.born < BURN ? Math.max(0, THRUST * 0.86 - DRAG * v * v) : 0;
@@ -131,12 +135,14 @@ function fly(state: JoyrideState, m: Missile, dt: number): boolean {
   flow.set(m.v.x, m.v.y, m.v.z);
   const speed = Math.max(0.1, flow.length());
   // Aim high by the drop still to come, then lead by the drift still to be taken out.
-  path(m.aim.s, m.aim.x, 0.2 + 0.5 * G * m.ttg * m.ttg, want)
+  path(m.aim.s, m.aim.x, 0.2 + 0.5 * G * m.ttg * m.ttg, want, basis(state))
     .sub(at.set(m.p.x, m.p.y, m.p.z))
     .normalize();
   want.addScaledVector(at.copy(flow).divideScalar(-speed).add(want), 1.6).normalize();
   nose.set(m.axis.x, m.axis.y, m.axis.z);
-  const angle = nose.angleTo(want);
+  const angle = !state.takedown
+    ? nose.angleTo(want)
+    : fixed.atan2(at.crossVectors(nose, want).length(), nose.dot(want));
   if (angle > 1e-5) nose.lerp(want, Math.min(1, (TURN * dt) / angle)).normalize();
   m.axis.x = nose.x;
   m.axis.y = nose.y;
@@ -155,7 +161,7 @@ function fly(state: JoyrideState, m: Missile, dt: number): boolean {
   m.p.z += m.v.z * dt;
   if (age > LIFE) return true;
   if (m.p.y > 2.6) return false;
-  const { s, x } = locate(m.p, m.aim.s);
+  const { s, x } = locate(m.p, m.aim.s, basis(state));
   if (m.p.y <= Math.max(-0.3, roadHeight(state, s, x)) + 0.04) return true;
   const touches = (r: { s: number; x: number; y: number }) =>
     Math.abs(r.s - s) < 2.4 && Math.abs(r.x - x) < 1.02 && m.p.y < r.y + 1.35;
@@ -166,9 +172,9 @@ function fly(state: JoyrideState, m: Missile, dt: number): boolean {
 export function detonate(state: JoyrideState, p: Vec, speed: number, id: number, tracked: boolean) {
   const { car } = state;
   const rules = RULES[state.mode];
-  const { s, x } = locate(p, car.s);
+  const { s, x } = locate(p, car.s, basis(state));
   const gapTo = (r: { s: number; x: number; y: number }) =>
-    Math.hypot(
+    basis(state).hypot(
       Math.max(0, Math.abs(r.s - s) - 2.3),
       Math.max(0, Math.abs(r.x - x) - 0.95),
       Math.max(0, Math.abs(r.y + 0.6 - p.y) - 0.6),
@@ -283,7 +289,7 @@ function pilot(state: JoyrideState, h: Helicopter, dt: number) {
   h.speed = approach(h.speed, clamp(speed, -6, 90), dt * 34);
   h.s += h.speed * dt;
   const overhead = Math.abs(gap) < 34;
-  const lane = attacking ? clamp(h.x, -6, 6) : 6.5 * Math.sin(elapsed * 0.55 - 1.4);
+  const lane = attacking ? clamp(h.x, -6, 6) : 6.5 * basis(state).sin(elapsed * 0.55 - 1.4);
   h.lateral = approach(h.lateral, clamp((lane - h.x) * 1.4, -9, 9), dt * 14);
   h.x += h.lateral * dt;
   const height = ahead ? (overhead ? 13.5 : attacking ? 15 : 17) : 19;
@@ -299,7 +305,8 @@ export function airstrike(state: JoyrideState, dt: number) {
   if (!flying.length) return;
   state.missiles = [];
   for (const m of flying) {
-    if (fly(state, m, dt)) detonate(state, m.p, Math.hypot(m.v.x, m.v.y, m.v.z), m.id, true);
+    if (fly(state, m, dt))
+      detonate(state, m.p, basis(state).hypot(m.v.x, m.v.y, m.v.z), m.id, true);
     else state.missiles.push(m);
   }
 }

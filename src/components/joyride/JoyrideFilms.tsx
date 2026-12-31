@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ArrowLeft, ArrowUpRight, Play } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, Play, ScanLine } from "lucide-react";
 import rush from "../../../docs/media/pine-gap-joyride-dome-rush.mp4?url";
 import rushPoster from "../../../docs/media/pine-gap-joyride-dome-rush.jpg?url";
 import cinematic from "../../../docs/media/pine-gap-joyride.mp4?url";
@@ -15,10 +15,10 @@ const films = [
     id: "rush",
     title: "Dome Rush",
     label: "Rush",
-    duration: "0:21",
+    duration: "0:23",
     src: rush,
     poster: rushPoster,
-    note: "Ten takedowns, one crash and an eight-hit chain. This scripted sprint was captured frame by frame with WebGPU and the in-game cameras. Wear headphones for the binaural game audio. Contains flashing lights.",
+    note: "Ten takedowns, two crashes and a seven-hit chain. This scripted run uses WebGPU and the in-game cameras. Listen through headphones for the gear changes, torn suspension and tyres hitting the road. Contains flashing lights.",
   },
   {
     id: "cinematic",
@@ -109,6 +109,11 @@ function Screening({ film }: { film: Film }) {
       </div>
       {failed && <p role="alert">Playback failed. Try opening the MP4 directly.</p>}
       <p>{film.note}</p>
+      {film.id === "rush" && (
+        <a className="jr-inspect" href="/joyride?inspect=rush">
+          <ScanLine size={18} aria-hidden /> Inspect the Mustang crash in 3D
+        </a>
+      )}
     </section>
   );
 }

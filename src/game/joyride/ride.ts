@@ -1,4 +1,5 @@
 import { roadHeight, roadSlope, rubble, SKIRT } from "./craters";
+import { rideStep, ARM, DROOP } from "./roadContact";
 import type { JoyrideState } from "./model";
 
 /**
@@ -19,6 +20,7 @@ import type { JoyrideState } from "./model";
  */
 const G = 9.81;
 const AXLE = 1.36;
+
 const TRACK = 0.79;
 /** Squared radii of gyration. */
 const PITCH = 1.75;
@@ -88,19 +90,38 @@ export function underWheel(state: JoyrideState, s: number, x: number): number {
   return h;
 }
 
+/** The first axle to touch loads the struts. The other follows in free
+ * flight. Feed the incoming vertical and angular momentum to the normal
+ * corner solver, keeping compression, rebound and road load continuous. */
+export function touchDown(state: JoyrideState) {
+  const { ride, car } = state;
+  ride.pitch = car.pitch;
+  ride.vp = state.pitchRate ?? 0;
+  ride.y = car.y;
+  ride.vy = state.vertical;
+  for (let i = 0; i < WHEELS.length; i++) {
+    const a = i < 2 ? ARM : -ARM;
+    ride.hub[i] = Math.max(0, ride.y + ride.pitch * a - DROOP);
+    ride.drop[i] = ride.vy + ride.vp * a;
+  }
+}
+
 /** One 120 Hz step of the body. Only runs on the level road; ramps and jumps have their own rules. */
 export function suspend(state: JoyrideState, dt: number, blow: Blow) {
   const { car, ride } = state;
   if (state.airtime > 0 || state.ramp >= 0) {
     state.ride = restingRide();
-    state.load = 1;
+    state.load = state.takedown && state.airtime > 0 ? 0 : 1;
     state.roughRoad = 0;
     return;
   }
+  if (state.takedown && state.lastLanding === state.elapsed)
+    dt = Math.max(1e-5, state.groundTime ?? dt);
   const moving =
     Math.abs(ride.y) + Math.abs(ride.pitch) + Math.abs(ride.roll) > 1e-4 ||
     Math.abs(ride.vy) + Math.abs(ride.vp) + Math.abs(ride.vr) > 1e-3;
-  if (!moving && !near(state)) {
+  const rough = near(state);
+  if (!moving && !rough && !state.takedown?.rig?.uneven) {
     if (ride.y !== 0 || ride.vy !== 0) state.ride = restingRide();
     state.load = 1;
     state.roughRoad = 0;
@@ -110,7 +131,12 @@ export function suspend(state: JoyrideState, dt: number, blow: Blow) {
   // At speed one step covers half a metre, more than the lip of a hole. Take it in quarters.
   const h = dt / SUBSTEPS;
   const sum = { lift: 0, back: 0, aside: 0, worst: 0, hits: 0, front: 0, right: 0 };
-  for (let k = SUBSTEPS - 1; k >= 0; k--) settle(state, car.s - car.speed * h * k, h, sum);
+  for (let k = SUBSTEPS - 1; k >= 0; k--) {
+    const at = car.s - car.speed * h * k;
+    if (state.takedown) rideStep(state, at, h, sum, k / SUBSTEPS, underWheel);
+    else settle(state, at, h, sum);
+  }
+  for (const w of state.takedown?.rig?.wheels ?? []) w.previousLoss = w.loss;
   car.y = ride.y;
   car.speed = Math.max(0, car.speed - sum.back);
   state.lateral -= sum.aside;
@@ -121,7 +147,9 @@ export function suspend(state: JoyrideState, dt: number, blow: Blow) {
     rubble(state, car.s + AXLE, car.x),
     rubble(state, car.s - AXLE, car.x),
   );
-  if (sum.worst <= BLOW) return;
+  // A flat running on its rim excites the strut on level asphalt.
+  // This oscillation is not another strike on the lip of a crater.
+  if ((state.takedown && !rough) || sum.worst <= BLOW) return;
   const force = clamp(0.06 + (sum.worst - BLOW) / 17, 0, 1);
   // One hole is one blow, unless the far wall turns out worse than the near lip.
   const last = state.impacts.at(-1);
@@ -130,7 +158,7 @@ export function suspend(state: JoyrideState, dt: number, blow: Blow) {
     blow(state, force, clamp(sum.right / sum.hits, -1, 1), clamp(sum.front / sum.hits, -1, 1));
 }
 
-interface Tally {
+export interface Tally {
   lift: number;
   back: number;
   aside: number;
@@ -141,6 +169,7 @@ interface Tally {
   right: number;
 }
 
+/** Preserve the original Pursuit solver for existing ghosts and records. */
 function settle(state: JoyrideState, at: number, dt: number, sum: Tally) {
   const { car, ride } = state;
   // Gravity first, then find the impulses that keep the wheels out of the road.

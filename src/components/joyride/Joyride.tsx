@@ -153,7 +153,16 @@ const actions: Record<string, Action> = {
  * `film` races the run in the film and `code` the run in a friend's link. Without
  * either it is the menu, where the daily run is one of the events.
  */
-export function Joyride({ film = false, code = null }: { film?: boolean; code?: string | null }) {
+export function Joyride({
+  film = false,
+  code = null,
+  inspect = false,
+}: {
+  film?: boolean;
+  code?: string | null;
+  inspect?: boolean;
+}) {
+  const openFilm = useRef(inspect);
   const canvas = useRef<HTMLCanvasElement>(null),
     output = useRef<HTMLCanvasElement>(null),
     hud = useRef<HTMLCanvasElement>(null);
@@ -583,6 +592,7 @@ export function Joyride({ film = false, code = null }: { film?: boolean; code?: 
       setInGarage(false);
       show("error");
     }
+    const obsolete = () => !alive || current.current === "error";
     surface.addEventListener("webglcontextlost", fail);
     void import("@/game/joyride/runtime")
       .then(async ({ createRuntime }) => {
@@ -607,7 +617,7 @@ export function Joyride({ film = false, code = null }: { film?: boolean; code?: 
           chosen.current,
           composite,
         );
-        if (!alive || current.current === "error") {
+        if (obsolete()) {
           game.dispose();
           return;
         }
@@ -615,6 +625,22 @@ export function Joyride({ film = false, code = null }: { film?: boolean; code?: 
         game.configure(chosen.current);
         const build = lane.current ? lane.current.build : buildFor(chosen.current, owned.current);
         game.dress(owned.current.look, build ?? STOCK);
+        if (openFilm.current && typeof structuredClone === "function") {
+          setLoading("Replaying film");
+          const { filmCrash, focusCrash } = await import("@/game/joyride/filmImpact");
+          const tape = await filmCrash(async () => {
+            await new Promise<void>((done) => requestAnimationFrame(() => done()));
+            if (!alive) throw new DOMException("Course replaced", "AbortError");
+          });
+          if (obsolete()) return;
+          openFilm.current = false;
+          const player = game.replay(tape);
+          if (player) {
+            focusCrash(player);
+            replay.current = player;
+            setWatching(player);
+          }
+        }
         show("ready");
       })
       .catch(fail);
@@ -757,7 +783,7 @@ export function Joyride({ film = false, code = null }: { film?: boolean; code?: 
       <canvas ref={hud} className="joy-surface joy-hud" aria-hidden="true" />
       <output ref={stats} className="sr-only" aria-live="off" />
       {watching ? (
-        <Replay player={watching} close={closeReplay} />
+        <Replay player={watching} close={closeReplay} film={inspect && screen === "ready"} />
       ) : playing ? (
         <div
           className="joy-controls"

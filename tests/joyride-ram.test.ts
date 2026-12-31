@@ -45,25 +45,25 @@ describe("Takedown rails", () => {
     }
   });
 
-  test("holding the accelerator alone cannot win the stock Arcade event", () => {
-    for (const helicopter of [false, true]) {
+  for (const helicopter of [false, true]) {
+    test(`holding the accelerator alone cannot win stock Arcade ${helicopter ? "with" : "without"} air support`, () => {
       const r = newRun("arcade", helicopter, STOCK);
       while (r.status === "running") step(r, gas);
       expect(r.status).not.toBe("escaped");
       expect(fight("arcade", BRAWLER, { helicopter }).run.status).toBe("escaped");
-    }
-  });
+    }, 30000);
+  }
 
-  test("unsteered rail riding cannot win a full stock run, even under continuous nitrous", () => {
-    for (const mode of ["arcade", "expert"] as const)
-      for (const dry of [false, true])
+  for (const mode of ["arcade", "expert"] as const)
+    for (const dry of [false, true])
+      test(`unsteered rail riding cannot win stock ${mode} in ${dry ? "dry" : "rain"}, even under continuous nitrous`, () => {
         for (const boost of [false, true]) {
           const race = newRun(mode, false, STOCK, dry);
           const input = { ...gas, boost };
           while (race.status === "running") step(race, input);
           expect(race.status).not.toBe("escaped");
         }
-  }, 30000);
+      }, 30000);
 
   test("grinding a rail dissipates energy and armour reduces the wear after a grace period", () => {
     expect(grindWear(28, 28)).toBe(0);

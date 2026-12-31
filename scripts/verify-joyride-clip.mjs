@@ -49,6 +49,20 @@ try {
   await button("Camera Follow").waitFor();
   if (!(await button("Playback speed 1 times").count()))
     await button("Playback speed 0.5 times").click();
+  await page.keyboard.press("c");
+  await button("Camera High angle").waitFor();
+  await page.keyboard.press("c");
+  await button("Camera Wheel height").waitFor();
+  const xray = button("Frame X-ray");
+  await page.keyboard.press("x");
+  assert.equal(await xray.getAttribute("aria-pressed"), "true");
+  // Scrub past contact, including a clip that was paused on its first hit.
+  await slider.press("End");
+  await page.getByRole("table", { name: "Wheel damage" }).waitFor();
+  const photo = page.waitForEvent("download");
+  await button("Save photo").click();
+  const still = await photo;
+  assert.ok((await readFile(await still.path())).length > 10000, "empty replay still");
   const time = await slider.inputValue();
   const duration = Number(await slider.getAttribute("max"));
   const save = button("Save clip");
@@ -85,7 +99,7 @@ try {
         throw new Error(message);
       }),
   ]);
-  assert.match(clip.suggestedFilename(), /Follow-1x\.webm$/);
+  assert.match(clip.suggestedFilename(), /Wheel-height-1x\.webm$/);
   await save.waitFor();
   assert.equal(await slider.inputValue(), time);
   const bytes = await readFile(await clip.path());

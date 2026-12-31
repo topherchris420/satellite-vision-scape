@@ -1,14 +1,16 @@
+import * as fixed from "./deterministic";
 import { Matrix4, Quaternion, Vector3 } from "three";
 import { groundHeight, groundSlope, heading, HALF_WIDTH, locate, rightEdge } from "./course";
 import { roadHeight, roadSlope } from "./craters";
 import type { JoyrideState } from "./model";
+import type { Wheel } from "./structure";
 
 /**
  * Lumps of road as rigid boxes. The contact solver is the one Jolt Physics
  * uses (github.com/jrouwe/JoltPhysics, MIT), cut down to loose boxes on one
  * height field: a non-penetration impulse at each corner that touches, friction
  * limited by it, no bounce below a set speed, a little overlap allowed, and
- * sleep once a body has stopped moving. A wrecked car is one more such box.
+ * sleep once a body has stopped moving. Loose wheels use their own tread profile.
  */
 const G = 9.81;
 
@@ -118,6 +120,7 @@ export function tumble(
   dt: number,
   stuff = STONE,
   contact?: GroundContact,
+  wheel?: Wheel,
 ) {
   if (contact) contact.push = 0;
   if (l.rest) return;
@@ -133,8 +136,8 @@ export function tumble(
     const { s, x } = locate(l.p, l.s);
     l.s = s;
     const a = heading(s),
-      sin = Math.sin(a),
-      cos = Math.cos(a);
+      sin = fixed.sin(a),
+      cos = fixed.cos(a);
     const contacts: Contact[] = [];
     const touch = (r: Vector3, n: Vector3, deep: number) => {
       const closing = along(l, r, n);
@@ -163,11 +166,11 @@ export function tumble(
       const down = tmp
         .set(slope.dx * cos + rise * sin, -1, slope.dx * sin - rise * cos)
         .normalize();
-      roadAngle = Math.atan2(down.dot(ez), down.dot(ey));
+      roadAngle = fixed.atan2(down.dot(ez), down.dot(ey));
       count = groundPoints = Math.abs(ex.dot(down)) > 0.94 ? 8 : 2;
       if (stuff.solid && (x + size > rightEdge(s) || x - size < -HALF_WIDTH)) {
         const outward = tmp.set(cos, 0, sin).multiplyScalar(Math.sign(x));
-        wallAngle = Math.atan2(outward.dot(ez), outward.dot(ey));
+        wallAngle = fixed.atan2(outward.dot(ez), outward.dot(ey));
         count += Math.abs(ex.dot(outward)) > 0.94 ? 8 : 2;
       }
     }
@@ -178,9 +181,24 @@ export function tumble(
         const angle =
           (railOnly ? wallAngle : roadAngle) +
           ((railOnly ? i - groundPoints : i) >> 1) * (Math.PI / 2);
+        let radius = l.half.y;
+        if (wheel) {
+          const n = wheel.radial.length,
+            k = ((1 + angle / (2 * Math.PI)) * n) % n;
+          const a = Math.floor(k),
+            b = (a + 1) % n,
+            t = k - a;
+          radius -=
+            (0.68 * wheel.radial[a] + wheel.rubber[a]) * (1 - t) +
+            (0.68 * wheel.radial[b] + wheel.rubber[b]) * t;
+          arm.addScaledVector(
+            ex,
+            (wheel.lateral[a] + wheel.shear[a]) * (1 - t) + (wheel.lateral[b] + wheel.shear[b]) * t,
+          );
+        }
         arm
-          .addScaledVector(ey, l.half.y * Math.cos(angle))
-          .addScaledVector(ez, l.half.z * Math.sin(angle));
+          .addScaledVector(ey, radius * fixed.cos(angle))
+          .addScaledVector(ez, radius * fixed.sin(angle));
       } else {
         arm
           .addScaledVector(ey, i & 2 ? l.half.y : -l.half.y)
@@ -216,7 +234,7 @@ export function tumble(
         let was = c.drag1;
         c.drag1 = was - along(l, c.r, c.t1) * massAt(l, c.r, c.t1);
         let next = c.drag2 - along(l, c.r, c.t2) * massAt(l, c.r, c.t2);
-        const pull = Math.hypot(c.drag1, next);
+        const pull = fixed.hypot(c.drag1, next);
         const k2 = pull > most ? most / pull : 1;
         c.drag1 *= k2;
         next *= k2;
@@ -251,7 +269,7 @@ export function tumble(
   const rate = l.spin.length();
   if (rate > 1e-4) {
     tmp.copy(l.spin).divideScalar(rate);
-    l.turn.premultiply(step.setFromAxisAngle(tmp, rate * dt)).normalize();
+    l.turn.premultiply(fixed.axisAngle(step, tmp, rate * dt)).normalize();
   }
   if (out && deepest > SLOP) l.p.addScaledVector(out, BAUMGARTE * (deepest - SLOP));
 

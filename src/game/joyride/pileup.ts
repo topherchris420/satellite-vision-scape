@@ -1,3 +1,4 @@
+import * as fixed from "./deterministic";
 import { transmission } from "./drivetrain";
 import { corridor, LENGTH, RAMPS, REACH } from "./course";
 import { hit } from "./contacts";
@@ -21,7 +22,7 @@ const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(v, hi
 export function crashOut(
   state: JoyrideState,
   kind: "wall" | "traffic" | "blockade" | "container" | "missile",
-  t: Partial<Throw>,
+  t: Partial<Throw> | "contact",
   side: number,
   front: number,
 ) {
@@ -33,24 +34,35 @@ export function crashOut(
     state,
     "mustang",
     car,
-    {
-      along: speed * 0.78,
-      across: state.lateral,
-      up: Math.min(1.8, Math.abs(state.lateral) * 0.1 + speed * 0.012),
-      pitch: -0.35 - speed * 0.012,
-      yaw: side * -2.4,
-      roll: side * 1.8,
-      ...t,
-      ...(state.airtime ? { up: state.vertical } : {}),
-    },
-    { credit: Infinity },
+    // At a wall, container or hard vehicle contact, release the actual
+    // incident motion. The reaction belongs to the structural solver.
+    t === "contact"
+      ? {
+          along: speed,
+          across: state.lateral,
+          up: state.airtime ? state.vertical : state.ride.vy,
+          pitch: state.airtime ? (state.pitchRate ?? 0) : state.ride.vp,
+          roll: state.ride.vr,
+          yaw: 0,
+        }
+      : {
+          along: speed * 0.78,
+          across: state.lateral,
+          up: Math.min(1.8, Math.abs(state.lateral) * 0.1 + speed * 0.012),
+          pitch: -0.35 - speed * 0.012,
+          yaw: side * -2.4,
+          roll: side * 1.8,
+          ...t,
+          ...(state.airtime ? { up: state.vertical } : {}),
+        },
+    { credit: Infinity, contact: t === "contact" },
   );
-  if (!w.initialHit) {
+  if (!w.initialHit && t !== "contact") {
     const { half } = w.body;
     crease(
       w,
       { x: -side * half.x, y: 0, z: front * half.z },
-      clamp(Math.hypot(speed, state.lateral) / 42, 0.25, 1),
+      clamp(fixed.hypot(speed, state.lateral) / 42, 0.25, 1),
     );
     if (w.dents[0]) w.initialHit = { ...w.dents[0] };
   }
@@ -70,6 +82,7 @@ export function crashOut(
   state.combo = state.driftMeters = state.turnLoad = state.driftAngle = 0;
   state.airtime = state.vertical = state.lateral = state.acceleration = 0;
   state.ramp = -1;
+  state.pitchRate = 0;
   state.cleared = false;
   state.nitro *= 0.6;
   state.heat += 0.2;
@@ -106,7 +119,7 @@ export function follow(state: JoyrideState, knock: number) {
   car.speed = Math.max(0, wreck.along);
   if (knock > 3) hit(state, "tumble", clamp(knock / 14, 0.15, 1), Math.sign(wreck.across), 1);
   const age = state.elapsed - since;
-  const still = Math.hypot(wreck.along, wreck.across) < 5 && wreck.body.p.y < 1.8;
+  const still = fixed.hypot(wreck.along, wreck.across) < 5 && wreck.body.p.y < 1.8;
   if (age > LONGEST[state.mode] || (age > SHORTEST && still)) recover(state);
 }
 
@@ -170,6 +183,7 @@ function recover(state: JoyrideState) {
   game.shield = state.elapsed + SHIELD + merge;
   if (state.yard === "in") state.yard = "none";
   Object.assign(state.ride, { y: 0, vy: 0, pitch: 0, vp: 0, roll: 0, vr: 0 });
+  state.load = 1;
   state.ride.hub.fill(0);
   state.ride.drop.fill(0);
   state.capture = 0;

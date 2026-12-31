@@ -1,6 +1,6 @@
 // Play the daily run, send a challenge and take it up in a second browser.
 // Run against the preview server. Set SOFTWARE=1 for headless Linux.
-// A second argument runs one part: challenge, daily or thumb.
+// A second argument runs one part: challenge, daily, thumb or inspection.
 //
 // Two runs get away with auto gas and nobody at the wheel. The simulation has no
 // clock and no chance in it, so they end the same way every time.
@@ -59,7 +59,7 @@ const words = async (page, part) =>
   (await page.locator(part).innerText()).replace(/\s+/g, " ").toLowerCase();
 
 async function challenge() {
-  const build = { engine: 3, nitro: 3, armour: 3, ram: 3, gearing: 0, balance: 0, shot: 0 };
+  const build = { engine: 3, nitro: 3, armour: 3, ram: 3, gearing: -2, balance: 0, shot: 0 };
   const sender = await open("/joyride", {
     saved: {
       "settings.v1": { ...settings, event: "rush" },
@@ -69,7 +69,7 @@ async function challenge() {
   await sender.page.getByRole("button", { name: "Start Dome Rush" }).click();
   await results(sender.page);
   const [time] = /\d+\.\d\d/.exec(await words(sender.page, ".joy-summary > div"));
-  assert.ok(Math.abs(time - 28.97) < 0.1, "the hands-off run took " + time);
+  assert.ok(Math.abs(time - 27.56) < 0.1, "the hands-off run took " + time);
   await sender.shot("sent");
   await sender.page.getByRole("button", { name: "Challenge a friend" }).click();
   await sender.page.getByRole("button", { name: "Link copied" }).waitFor();
@@ -110,18 +110,18 @@ async function challenge() {
 }
 
 async function daily() {
-  const day = await open("/joyride", { date: "2029-08-29T22:00:00Z" });
+  const day = await open("/joyride", { date: "2029-04-14T22:00:00Z" });
   const { page } = day;
   await page.getByText("Daily", { exact: true }).click();
-  assert.match(await words(page, ".joy-terms"), /29 august · arcade · stock/);
+  assert.match(await words(page, ".joy-terms"), /14 april · arcade · stock/);
   await page.getByRole("button", { name: "Start daily run" }).click();
   // It ends the next day, and still counts for the day it started.
-  await page.evaluate(() => sessionStorage.setItem("today", "2029-08-30T00:01:00Z"));
+  await page.evaluate(() => sessionStorage.setItem("today", "2029-04-15T00:01:00Z"));
   await results(page);
-  assert.match(await words(page, ".joy-summary >> nth=0"), /26\.\d\d s.*first escape here/);
+  assert.match(await words(page, ".joy-summary >> nth=0"), /29\.\d\d s.*first escape here/);
   const { day: date, time, ghost } = await day.kept("daily.v1");
-  assert.equal(date, "2029-08-29");
-  assert.ok(Math.abs(time - 26.39) < 0.1 && ghost.data.length > 1200);
+  assert.equal(date, "2029-04-14");
+  assert.ok(Math.abs(time - 29.575) < 0.1 && ghost.data.length > 1200);
   assert.ok((await day.kept("garage.v1")).cash > 0);
   const boards = await page.evaluate(() =>
     Object.keys(localStorage).filter((k) => /record/.test(k)),
@@ -130,7 +130,7 @@ async function daily() {
   await day.shot("daily-result");
   await page.reload();
   await page.getByText("Daily", { exact: true }).click();
-  assert.match(await words(page, ".joy-terms"), /30 august/);
+  assert.match(await words(page, ".joy-terms"), /15 april/);
   assert.equal(await page.getByText("Best today").count(), 0);
   await day.close();
   console.log("daily:", time.toFixed(2), "s, kept for the day it started, gone the next");
@@ -213,8 +213,56 @@ async function thumb() {
   console.log("thumb: gentle", gentle + "%, full 100%, straight after a cancel and a pause");
 }
 
+async function inspection() {
+  const home = { ...quick, event: "duel", dry: true };
+  const phone = await open("/joyride?inspect=rush", {
+    context: { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true },
+    saved: { "settings.v1": home },
+  });
+  const { page } = phone;
+  const button = (name) => page.getByRole("button", { name, exact: true });
+  const report = page.getByRole("table", { name: "Wheel damage" });
+  await report.waitFor();
+  await button("Play replay").waitFor();
+  assert.match(await words(page, ".joy-frame"), /mustang.*14 broken links/);
+  const first = await report.innerText();
+  assert.equal(first.match(/Detached/g)?.length, 2);
+  const slider = page.getByRole("slider", { name: "Replay position" });
+  const time = Number(await slider.inputValue());
+  const unchanged = () => page.evaluate(() => JSON.stringify(localStorage));
+  const before = await unchanged();
+  for (const [width, height] of [
+    [390, 844],
+    [740, 360],
+    [320, 568],
+  ]) {
+    await page.setViewportSize({ width, height });
+    await page.waitForFunction(
+      ({ width, height }) => {
+        const surface = document.querySelector(".joy-surface");
+        return Math.abs(surface.width / surface.height - width / height) < 0.01;
+      },
+      { width, height },
+    );
+    assert.equal(Number(await slider.inputValue()), time);
+    await phone.shot("film-" + width);
+  }
+  await button("Frame X-ray").tap();
+  await report.waitFor({ state: "hidden" });
+  await button("Frame X-ray").tap();
+  assert.equal(await report.innerText(), first);
+  await button("Exit replay").tap();
+  await button("Race the film").waitFor();
+  assert.equal(await unchanged(), before);
+  assert.deepEqual(await phone.kept("settings.v1"), home);
+  assert.equal(await phone.kept("contracts.v1"), null);
+  assert.equal(await phone.kept("garage.v1"), null);
+  await phone.close();
+  console.log("film inspection: 14 broken links, two lost wheels, no payouts or settings changes");
+}
+
 try {
-  const parts = { challenge, daily, thumb };
+  const parts = { challenge, daily, thumb, inspection };
   const only = process.argv[3];
   await Promise.all(Object.keys(parts).flatMap((k) => (only && k !== only ? [] : parts[k]())));
 } finally {

@@ -1,4 +1,5 @@
 import { Vector3, type Object3D } from "three";
+import { DROOP } from "./roadContact";
 import { WHEEL } from "../vehicles/mustang/body";
 import type { JoyrideState } from "./model";
 
@@ -39,6 +40,7 @@ export function chassis() {
       last = state.elapsed;
       for (; seen < state.impacts.length; seen++) {
         const i = state.impacts[seen];
+        if (state.takedown && i.kind === "landing") continue;
         if (i.kind === "landing" || i.kind === "crater") {
           heave.rate -= 1.5 * i.force;
           pitch.rate -= 0.35 * i.force;
@@ -59,7 +61,7 @@ export function chassis() {
         const h = Math.min(TICK, time - t);
         settle(pitch, airborne ? 0 : -state.transfer * 0.026, 170, 15, h);
         settle(roll, airborne ? 0 : -sway * 0.0011, 150, 13, h);
-        settle(heave, airborne ? 0.07 : state.water * -0.015, 190, 15, h);
+        settle(heave, airborne && !state.takedown ? 0.07 : state.water * -0.015, 190, 15, h);
       }
       // A car set on the floor has short, hard springs.
       const amount = (reduced ? 0.35 : 1) * (1 - 7 * drop);
@@ -77,7 +79,7 @@ const WHEELS = [WHEEL.frontX, WHEEL.rearX].flatMap((z) => [
   [-WHEEL.track, z],
 ]);
 /** How far a wheel can hang below its place in the body, and how far it can be pushed up. */
-const DROOP = 0.09;
+
 const SQUASH = 0.1;
 
 /**

@@ -1,3 +1,4 @@
+import * as fixed from "./deterministic";
 import type { JoyrideState } from "./model";
 
 /** All visual timing follows the race clock. Weather cannot change a replay. */
@@ -8,7 +9,7 @@ export const nextView = (index: number) => (index + 1) % VIEWS.length;
 export const RAIN = { x: 2.8, z: 1.6, low: 14, span: 7 } as const;
 
 export function weatherAt(t: number) {
-  const shower = 0.5 - 0.5 * Math.cos((t * Math.PI) / 10);
+  const shower = 0.5 - 0.5 * fixed.cos((t * Math.PI) / 10);
   const dusk = Math.min(1, t / 62);
   const rain = 0.18 + 0.82 * shower;
   return { rain, dusk, mist: 0.0029 + 0.0053 * rain, night: 0.26 * rain + 0.74 * dusk };

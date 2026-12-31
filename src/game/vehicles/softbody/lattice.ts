@@ -61,7 +61,10 @@ export class Lattice {
     this.length0 = Float64Array.from(beams, (b) => {
       const o = b.a * 3;
       const p = b.b * 3;
-      return Math.hypot(rest[p] - rest[o], rest[p + 1] - rest[o + 1], rest[p + 2] - rest[o + 2]);
+      const x = rest[p] - rest[o],
+        y = rest[p + 1] - rest[o + 1],
+        z = rest[p + 2] - rest[o + 2];
+      return Math.sqrt(x * x + y * y + z * z);
     });
     this.length = this.length0.slice();
     this.broken = new Uint8Array(beams.length);
@@ -113,16 +116,20 @@ export class Lattice {
     f.fill(0);
   }
 
-  solveBeams(h: number): void {
+  solveBeams(h: number, alternating = true): void {
     const { x, w, beams, broken, length, length0, damage } = this;
     const n = beams.length;
     const inv = 1 / (h * h);
-    this.flip = !this.flip;
+    // Switching order shares the impact load fairly. A nearly
+    // stationary folded structure may have incompatible rest lengths.
+    // Keep the same order there to converge to one loaded equilibrium.
+    if (alternating) this.flip = !this.flip;
     for (let k = 0; k < n; k++) {
       // Alternate the sweep so no end of the car is systematically solved first.
       const i = this.flip ? k : n - 1 - k;
       if (broken[i]) continue;
       const b = beams[i];
+      if (w[b.a] + w[b.b] === 0) continue;
       const p = b.a * 3;
       const q = b.b * 3;
       const dx = x[q] - x[p];
@@ -192,8 +199,7 @@ export class Lattice {
   fit(iterations = 6): void {
     const { x, rest, mass, restCentre: rc, centre: c, rot } = this;
     c.fill(0);
-    for (let i = 0; i < this.count; i++)
-      for (let k = 0; k < 3; k++) c[k] += x[i * 3 + k] * mass[i];
+    for (let i = 0; i < this.count; i++) for (let k = 0; k < 3; k++) c[k] += x[i * 3 + k] * mass[i];
     for (let k = 0; k < 3; k++) c[k] /= this.totalMass;
     const A = this.moment.fill(0); // columns are the images of the rest axes
     for (let i = 0; i < this.count; i++) {
@@ -282,7 +288,12 @@ export interface Anchors {
   offset: Float32Array;
 }
 
-export function anchor(points: ArrayLike<number>, lattice: Lattice, usable: number[], per = 5): Anchors {
+export function anchor(
+  points: ArrayLike<number>,
+  lattice: Lattice,
+  usable: number[],
+  per = 5,
+): Anchors {
   const count = points.length / 3;
   const node = new Uint16Array(count * per);
   const weight = new Float32Array(count * per);
@@ -325,7 +336,13 @@ export function anchor(points: ArrayLike<number>, lattice: Lattice, usable: numb
   return { count, per, node, weight, offset };
 }
 
-export function anchorPosition(a: Anchors, l: Lattice, i: number, out: Float64Array | Float32Array, o: number): void {
+export function anchorPosition(
+  a: Anchors,
+  l: Lattice,
+  i: number,
+  out: Float64Array | Float32Array,
+  o: number,
+): void {
   const { x, rot: r } = l;
   let px = 0;
   let py = 0;

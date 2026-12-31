@@ -130,8 +130,8 @@ describe("Dome Rush", () => {
     expect(replay.takedown!.log).toEqual(run.takedown!.log);
   });
 
-  test("holding gas with or without nitrous cannot ride pile-up bonuses to the finish", () => {
-    for (const dry of [false, true])
+  for (const dry of [false, true])
+    test(`holding gas with or without nitrous cannot ride pile-up bonuses to the finish in ${dry ? "dry" : "rain"}`, () => {
       for (const helicopter of [false, true])
         for (const boost of [false, true]) {
           const run = newRush("arcade", helicopter, STOCK, dry);
@@ -139,5 +139,5 @@ describe("Dome Rush", () => {
             step(run, { throttle: true, boost, handbrake: false, brake: false, steer: 0 });
           expect(run.status).not.toBe("escaped");
         }
-  }, 30000);
+    }, 30000);
 });

@@ -57,10 +57,10 @@ describe("instant crash replay", () => {
           const frozen = JSON.stringify(at);
           const lens = replayCamera();
           const camera = new PerspectiveCamera(55, 1.6, 0.08, 1450);
-          for (let angle = 0; angle < 3; angle++) {
+          for (let angle = 0; angle < 4; angle++) {
             const focus = lens.frame(camera, at, play.clip.subject, 0, STEP);
             expect(focus).toBeGreaterThan(3.5);
-            expect(camera.position.y).toBeGreaterThan(1);
+            expect(camera.position.y).toBeGreaterThan(lens.name === "Wheel height" ? 0.45 : 1);
             expect(camera.projectionMatrix.elements.every(Number.isFinite)).toBe(true);
             lens.cycle();
           }

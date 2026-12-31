@@ -1,9 +1,10 @@
 import { describe, expect, test } from "bun:test";
+import { Vector3 } from "three";
 import { combat } from "../src/game/joyride/combat";
 import { STOCK } from "../src/game/joyride/garage";
 import type { CivilianKind } from "../src/game/joyride/model";
 import { newRun, STEP } from "../src/game/joyride/simulation";
-import { CARS, launch } from "../src/game/joyride/wreck";
+import { CARS, launch, roadVector } from "../src/game/joyride/wreck";
 
 function approach(kind: CivilianKind, speed: number, traffic: number, height = 0) {
   const run = newRun("arcade", false, STOCK);
@@ -34,11 +35,20 @@ function approach(kind: CivilianKind, speed: number, traffic: number, height = 0
     yaw: traffic < 0 ? Math.PI : 0,
   };
   game.civilians.push(car);
+  let pitch = 0,
+    clearance = 0;
   for (let i = 0; i < 20; i++) {
     run.elapsed += STEP;
     combat(run, run.car.s, run.heat, STEP);
+    const struck = game.wrecks[1];
+    if (struck) {
+      // Read the pitch impulse in the first 25 ms, before the springs
+      // unload. The sum of the vertical impulses can change sign later.
+      if (i === 3) pitch = struck.body.spin.dot(roadVector(struck.body.s, 0, 1, 0, new Vector3()));
+      clearance = Math.max(clearance, struck.body.p.y - struck.reach.y);
+    }
   }
-  return { run, game, car, wreck };
+  return { run, game, car, wreck, pitch, clearance };
 }
 
 describe("a tumbling vehicle meets moving traffic", () => {
@@ -73,11 +83,13 @@ describe("a tumbling vehicle meets moving traffic", () => {
   });
 
   test("bumper height changes pitch and greater payload reduces speed transfer", () => {
-    const light = approach("sedan", 50, 0).game.wrecks[1];
-    const heavy = approach("truck", 50, 0).game.wrecks[1];
-    expect(heavy.along).toBeLessThan(light.along * 0.5);
-    // The cruiser presses the lower sedan down, but can get under the truck.
-    expect(Math.abs(light.body.v.y)).toBeLessThan(0.1);
-    expect(heavy.body.v.y).toBeWithin(0, 1);
+    const light = approach("sedan", 50, 0);
+    const heavy = approach("truck", 50, 0);
+    expect(heavy.game.wrecks[1].along).toBeLessThan(light.game.wrecks[1].along * 0.5);
+    expect(light.pitch).toBeLessThan(-0.15);
+    expect(heavy.pitch).toBeGreaterThan(0.06);
+    // Neither bumper impact should launch the struck vehicle.
+    expect(light.clearance).toBeLessThan(0.1);
+    expect(heavy.clearance).toBeLessThan(0.1);
   });
 });

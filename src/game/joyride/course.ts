@@ -1,3 +1,4 @@
+import * as fixed from "./deterministic";
 import { Vector3 } from "three";
 
 // Road coordinates in metres. This fictional circuit is independent of the site survey.
@@ -96,7 +97,13 @@ export function curvature(s: number): number {
   return 0;
 }
 
-export function path(s: number, x = 0, y = 0, out = new Vector3()): Vector3 {
+export function path(
+  s: number,
+  x = 0,
+  y = 0,
+  out = new Vector3(),
+  math: Pick<Math, "sin" | "cos"> = fixed,
+): Vector3 {
   // Integrate constant-curvature arcs analytically to keep lane offsets normal
   // to the road, including at the joins between straights and bends.
   let px = 0,
@@ -105,34 +112,38 @@ export function path(s: number, x = 0, y = 0, out = new Vector3()): Vector3 {
     cursor = 0;
   for (const { start, end, angle } of CURVES) {
     if (s <= start) break;
-    px += (start - cursor) * Math.sin(a);
-    pz -= (start - cursor) * Math.cos(a);
+    px += (start - cursor) * math.sin(a);
+    pz -= (start - cursor) * math.cos(a);
     const radius = (end - start) / angle;
     cursor = Math.min(s, end);
     const next = a + (cursor - start) / radius;
-    px += (Math.cos(a) - Math.cos(next)) * radius;
-    pz += (Math.sin(a) - Math.sin(next)) * radius;
+    px += (math.cos(a) - math.cos(next)) * radius;
+    pz += (math.sin(a) - math.sin(next)) * radius;
     a = next;
   }
   return out.set(
-    px + (s - cursor) * Math.sin(a) + x * Math.cos(a),
+    px + (s - cursor) * math.sin(a) + x * math.cos(a),
     y,
-    pz - (s - cursor) * Math.cos(a) + x * Math.sin(a),
+    pz - (s - cursor) * math.cos(a) + x * math.sin(a),
   );
 }
 
 const middle = new Vector3();
 /** The road coordinate of a point in the world. `hint` is any place within a bend of it. */
-export function locate(p: { x: number; z: number }, hint: number): { s: number; x: number } {
+export function locate(
+  p: { x: number; z: number },
+  hint: number,
+  math: Pick<Math, "sin" | "cos"> = fixed,
+): { s: number; x: number } {
   let s = hint,
     x = 0;
   for (let i = 0; i < 12; i++) {
-    path(s, 0, 0, middle);
+    path(s, 0, 0, middle, math);
     const a = heading(s);
     const dx = p.x - middle.x,
       dz = p.z - middle.z;
-    const along = dx * Math.sin(a) - dz * Math.cos(a);
-    x = dx * Math.cos(a) + dz * Math.sin(a);
+    const along = dx * math.sin(a) - dz * math.cos(a);
+    x = dx * math.cos(a) + dz * math.sin(a);
     s += Math.max(-40, Math.min(along / Math.max(0.4, 1 - x * curvature(s)), 40));
     if (Math.abs(along) < 1e-7) break;
   }

@@ -5,7 +5,9 @@ import type { CivilianKind, JoyrideState, Rider, Wreck, WreckKind } from "./mode
 import type { Flares } from "./flares";
 import { TINTS } from "./traffic";
 import type { RaceArt } from "./vehicleLights";
-import { CARS } from "./wreck";
+import { CARS } from "./structure";
+import { bindFrame, frameTexture, FRAME_GLSL } from "./fleetSkin";
+const maps = new WeakMap<T.Material, T.DataTexture>();
 
 /**
  * Every car in Takedown but yours and the police that are still driving. One
@@ -16,7 +18,7 @@ const CRUMPLE_GLSL = /* glsl */ `
 attribute vec3 surface;
 // Radius, place along the car and number of the wheel this corner is part of.
 attribute vec3 hub;
-// How crushed it is, which car it is, its lamps, and how far its wheels have turned.
+// Surface damage, structure texture row + 1 (or below one for a driver), lamps, and how far its wheels have turned.
 attribute vec4 iState;
 // How burned, which wheels are gone, half its length, its height.
 attribute vec4 iFate;
@@ -25,12 +27,7 @@ attribute vec4 iDentA, iDentB;
 varying vec3 vSurface, vRestAt;
 varying vec4 vState;
 varying float vBurn;
-float fhash(vec3 p){p=fract(p*.3183099+.1);p*=17.;return fract(p.x*p.y*p.z*(p.x+p.y+p.z));}
-float fnoise(vec3 x){
-  vec3 i=floor(x),f=fract(x);f=f*f*(3.-2.*f);
-  return mix(mix(mix(fhash(i),fhash(i+vec3(1,0,0)),f.x),mix(fhash(i+vec3(0,1,0)),fhash(i+vec3(1,1,0)),f.x),f.y),
-    mix(mix(fhash(i+vec3(0,0,1)),fhash(i+vec3(1,0,1)),f.x),mix(fhash(i+vec3(0,1,1)),fhash(i+vec3(1,1,1)),f.x),f.y),f.z);
-}
+${FRAME_GLSL}
 // The face nearest the impact gives the direction. At an edge the two
 // panels bend together. A raised lip surrounds the depressed metal.
 vec3 pressPanel(vec3 p,vec4 hit){
@@ -46,20 +43,10 @@ vec3 pressPanel(vec3 p,vec4 hit){
   return n*(.07*crease*hit.w-.41*amount*amount);
 }
 vec3 crumpled(vec3 p){
-  float c=iState.x, seed=iState.y*61.;
-  vec3 q=p+pressPanel(p,iDentA);
-  q+=pressPanel(p,iDentB);
-  // Preserve the silhouette away from the strike.
-  c*=1.-.50*max(iDentA.w,iDentB.w);
-  // Each end folds up by its own amount, the roof comes down askew and the flanks cave in.
-  float end=smoothstep(.3,1.,abs(p.z)/iFate.z);
-  q.z-=sign(p.z)*end*end*c*(.2+.8*fnoise(vec3(sign(p.z)*3.+seed,seed,0.)))*iFate.z*.24;
-  float up=smoothstep(.5,1.,p.y/iFate.w);
-  q.y-=up*c*(.12+.5*fnoise(vec3(p.xz*.9,seed)))*iFate.w*.42;
-  q.x+=up*c*(fnoise(vec3(seed,p.z*.6,2.))-.5)*.55;
-  q.x*=1.-c*.34*fnoise(vec3(p.y*1.4,p.z*1.1,seed+4.));
-  vec3 fold=vec3(fnoise(p*2.7+seed),fnoise(p*2.7+seed+9.),fnoise(p*2.7+seed+17.))-.5;
-  return q+fold*c*.42;
+  vec4 load=surfaceLoad();
+  vState.x=min(1.,load.w*2.6+iState.x*.08);
+  // The sheet metal has a shallow crease over the moving frame.
+  return p+load.xyz+.16*(pressPanel(p,iDentA)+pressPanel(p,iDentB));
 }
 `;
 
@@ -67,15 +54,9 @@ const PLACE_GLSL = /* glsl */ `
 vec3 transformed=position;
 vSurface=surface; vRestAt=position; vState=iState; vBurn=iFate.x;
 if(hub.z>.5){
-  float gone=mod(floor(iFate.y/exp2(hub.z-1.)),2.);
-  vec2 d=position.yz-hub.xy;
-  float a=iState.w, co=cos(a), si=sin(a);
-  transformed.yz=hub.xy+vec2(d.x*co-d.y*si,d.x*si+d.y*co);
-  // A wheel on a bent axle leans, and one that has been torn off is not here.
-  transformed.x+=sign(position.x)*d.x*iState.x*.35*fhash(vec3(hub.z,iState.y,3.));
-  transformed*=1.-gone;
+  transformed=wheelPoint(position);
   vState.x*=.2;
-} else if(iState.x>.001) transformed=crumpled(position);
+} else if(iState.y>=1.) transformed=crumpled(position);
 `;
 
 export function fleetMaterial(lite: boolean): T.Material {
@@ -88,6 +69,7 @@ export function fleetMaterial(lite: boolean): T.Material {
       });
   if (lite) m.defines = { ...m.defines, PLAIN: 1 };
   m.onBeforeCompile = (shader) => {
+    (shader.uniforms ??= {}).frameMap = { value: maps.get(m) };
     shader.vertexShader = shader.vertexShader
       .replace("#include <common>", `#include <common>\n${CRUMPLE_GLSL}`)
       .replace(
@@ -101,7 +83,7 @@ export function fleetMaterial(lite: boolean): T.Material {
       .replace(
         "#include <beginnormal_vertex>",
         `#include <beginnormal_vertex>
-        if(hub.z>.5) objectNormal.yz=vec2(normal.y*cos(iState.w)-normal.z*sin(iState.w),normal.y*sin(iState.w)+normal.z*cos(iState.w));`,
+        if(hub.z>.5) objectNormal=wheelNormal(normal);`,
       )
       .replace("#include <begin_vertex>", PLACE_GLSL);
     shader.fragmentShader = shader.fragmentShader
@@ -153,6 +135,18 @@ export function fleetMaterial(lite: boolean): T.Material {
       .replace(
         "#include <emissivemap_fragment>",
         `#include <emissivemap_fragment>
+        #ifdef PLAIN
+          // A single reflected horizon supplies the missing specular
+          // lobe on lightweight hardware. Read the crushed surface
+          // normal, so a fold moves this reflection along the panel.
+          vec3 fEye=normalize(vViewPosition);
+          vec3 fReturn=transformDirectionByInverseViewMatrix(reflect(-fEye,normal),viewMatrix);
+          float grazing=pow(clamp(1.-dot(fEye,normal),0.,1.),4.);
+          vec3 sky=mix(vec3(.034,.022,.018),vec3(.22,.27,.39),smoothstep(-.32,.12,fReturn.y));
+          sky+=vec3(.38,.22,.095)*exp(-abs(fReturn.y-.045)*14.);
+          float gloss=fKind==4.?.32:fKind==1.?.21:0.;
+          totalEmissiveRadiance+=sky*(gloss+grazing*.57)*fCoat;
+        #endif
         float fLive=step(-.5,vState.z)*(1.-vBurn);
         if(fKind==2.) totalEmissiveRadiance=vColor.rgb*6.5*fLive;
         if(fKind==3.) totalEmissiveRadiance=vec3(1.,.02,.018)*(1.5+5.*max(0.,vState.z))*fLive;
@@ -175,6 +169,7 @@ export function fleetMaterial(lite: boolean): T.Material {
 function fleetDepth() {
   const depth = new T.MeshDepthMaterial({ depthPacking: T.RGBADepthPacking });
   depth.onBeforeCompile = (shader) => {
+    (shader.uniforms ??= {}).frameMap = { value: maps.get(depth) };
     shader.vertexShader = shader.vertexShader
       .replace("#include <common>", `#include <common>\n${CRUMPLE_GLSL}`)
       .replace("#include <begin_vertex>", PLACE_GLSL);
@@ -203,36 +198,6 @@ type Kind = Exclude<WreckKind, "mustang">;
 export interface Hub {
   centre: T.Vector3;
   radius: number;
-}
-
-/** One tyre at the struck corner. A hard, broad hit can tear away its
- * neighbour too. Blasts without a contact patch use a stable fallback. */
-export function detached(w: Pick<Wreck, "id" | "initialHit">, hubs: readonly Hub[]): number {
-  const n = hubs.length;
-  if (!n) return 0;
-  const hit = w.initialHit;
-  if (!hit) {
-    const k = w.id % n;
-    return (1 << k) | (w.id % 3 ? 0 : 1 << ((k + 1) % n));
-  }
-  let first = 0,
-    second = 0,
-    near = Infinity,
-    next = Infinity;
-  for (let i = 0; i < n; i++) {
-    const d = hubs[i].centre.distanceToSquared(hit);
-    if (d < near) {
-      second = first;
-      next = near;
-      first = i;
-      near = d;
-    } else if (d < next) {
-      second = i;
-      next = d;
-    }
-  }
-  const both = hit.force >= 0.82 && next - near < 1.5 ** 2;
-  return (1 << first) | (both ? 1 << second : 0);
 }
 
 /** Derive attachment points from the very vertices hidden by the damage
@@ -276,9 +241,14 @@ export function fleetArt(
   root.name = "Traffic";
   art.root.add(root);
   const depth = lite ? undefined : art.keep(fleetDepth());
+  const frames = frameTexture(capacity * 5);
+  maps.set(material, art.keep(frames.map));
+  if (depth) maps.set(depth, frames.map);
+  let rows = 0;
   const batches = new Map(
     (["sedan", "van", "truck", "cruiser", "coupe"] as Kind[]).map((kind) => {
       const g = art.keep(kind === "cruiser" ? cruiser : FLEET[kind](lite));
+      bindFrame(g, kind);
       const state = new T.InstancedBufferAttribute(new Float32Array(capacity * 4), 4);
       const fate = new T.InstancedBufferAttribute(new Float32Array(capacity * 4), 4);
       const dents = ["iDentA", "iDentB"].map((name) => {
@@ -323,6 +293,10 @@ export function fleetArt(
       i,
       kind === "cruiser" ? white : kind === "coupe" ? gold : tints[tint % tints.length],
     );
+    if (w) {
+      frames.write(rows, w.frame);
+      state[1] = ++rows;
+    }
     batch.state.set(state, i * 4);
     const { half } = CARS[kind];
     batch.fate.set([look.burn, look.lost, half.z, half.y * 2.1], i * 4);
@@ -366,6 +340,7 @@ export function fleetArt(
       return batches.get(kind)!.hubs[index];
     },
     update(state: JoyrideState, _dt: number) {
+      rows = 0;
       for (const { mesh } of batches.values()) mesh.count = 0;
       const game = state.takedown;
       // The list of wrecks is made anew as they are left behind. The road they are on is not.
@@ -403,25 +378,24 @@ export function fleetArt(
         for (const w of game.wrecks) {
           let look = looks.get(w.id);
           if (!look) {
-            const lost = w.kind === "mustang" ? 0 : detached(w, batches.get(w.kind)!.hubs);
+            const lost = w.frame.lost;
             look = { crush: FIRST_CRUSH[w.kind], burn: 0, lost };
             looks.set(w.id, look);
           }
           // Compute the permanent damage from the run even on the very first
           // frame after a seek, independently of the presentation frame rate.
-          look.crush = Math.min(
-            1,
-            FIRST_CRUSH[w.kind] + w.dents.reduce((sum, d) => sum + d.force * 0.29, 0),
-          );
+          look.lost = w.frame.lost;
+          look.crush = Math.min(1, FIRST_CRUSH[w.kind] + w.frame.severity * 0.7);
           look.burn = w.burning ? Math.min(1, Math.max(0, state.elapsed - w.born) * 0.13) : 0;
-          // Yours is the real car, thrown about by the same box.
+          // The player uses its own high-detail skin.
           if (w.kind === "mustang" || rank(w.body) > range) continue;
           pose(w, p, q);
           const alive = !w.burning && state.elapsed - w.born < 1.4;
           const flicker = alive && Math.sin(w.id * 3 + state.elapsed * 41) > -0.2 ? 0 : -1;
-          add(w.kind, w.tint, [look.crush, (w.id * 0.618) % 1, flicker, w.id], look, w);
+          add(w.kind, w.tint, [look.crush, 0, flicker, 0], look, w);
         }
       }
+      if (rows) frames.map.needsUpdate = true;
       for (const { mesh, state: a, fate, dents } of batches.values()) {
         mesh.visible = mesh.count > 0;
         if (!mesh.count) continue;
@@ -465,9 +439,10 @@ export function crushable(
     v = new T.Vector3(),
     c = new T.Color();
   /** Into the car's own space and onto the grid. Two corners with one name are one corner. */
+  let increment = coarse;
   const rounded = (p: T.Vector3) => {
     p.applyMatrix4(m);
-    if (coarse) p.divideScalar(coarse).round().multiplyScalar(coarse);
+    if (increment) p.divideScalar(increment).round().multiplyScalar(increment);
     return `${p.x} ${p.y} ${p.z}`;
   };
   root.traverseVisible((mesh) => {
@@ -481,7 +456,21 @@ export function crushable(
       if (material.opacity < 0.2 || material.blending === T.AdditiveBlending) return;
       c.setHex(0x0c1114);
     } else if (material.map) c.setHex(mapped);
-    const kind = material.transparent ? PATCH.glass : PATCH.plain;
+    const painted = material instanceof T.MeshPhysicalMaterial && material.clearcoat > 0;
+    // Preserve the lit clusters and the wet paint finish as the
+    // articulated cruiser hands over to the deforming instance.
+    const lamp = material.emissiveIntensity > 1 && material.emissive?.r > 0;
+    const kind = material.transparent
+      ? PATCH.glass
+      : lamp
+        ? material.emissive.g < 0.2
+          ? PATCH.tail
+          : PATCH.head
+        : painted
+          ? PATCH.paint
+          : PATCH.plain;
+    if (lamp) c.copy(material.emissive);
+    increment = lamp || (painted && c.g > 0.5) ? coarse * 0.2 : coarse;
     const rough = material.transparent ? 0.08 : (material.roughness ?? 0.6);
     let of = 0;
     for (let i = 0; i < wheels.length; i++)

@@ -21,7 +21,7 @@ try {
         if (!played.has(req.url())) errors.push("A film downloaded before play: " + req.url());
       }
     });
-    const films = [["cinematic", 24], ["rush", 21], ["gameplay", 40], ["full", 57]];
+    const films = [["cinematic", 24], ["rush", 23], ["gameplay", 40], ["full", 57]];
     await page.goto(origin + "/joyride?watch=cinematic");
     for (const [watch, seconds] of films) {
       if (watch !== "cinematic") {
@@ -40,6 +40,7 @@ try {
       assert.equal(await page.locator(".jr-caption a").getAttribute("href"), await player.getAttribute("src"));
       assert.equal(await page.locator('a[href="/joyride"]').count(), 1);
       assert.equal(await page.locator('a[href="/joyride?challenge=rush"]').count(), watch === "rush" ? 1 : 0);
+      assert.equal(await page.locator('a[href="/joyride?inspect=rush"]').count(), watch === "rush" ? 1 : 0);
       assert.deepEqual(requested, played);
       const source = await player.evaluate((v) => v.src);
       assert(!played.has(source), "Each film has its own MP4");

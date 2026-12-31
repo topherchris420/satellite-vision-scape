@@ -144,7 +144,7 @@ export class Emissions {
           impulse,
           b.surface === "wood" ? WOOD : STEEL,
           b.force,
-          38 + b.force * (b.pair ? 335 : 194),
+          b.surface ? 12 + b.force * 58 : 29 + b.force * (b.pair ? 235 : 155),
           t - b.t,
         );
       }

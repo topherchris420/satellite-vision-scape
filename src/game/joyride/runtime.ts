@@ -1,4 +1,5 @@
 import { PerspectiveCamera, Vector3, WebGLRenderer } from "three";
+import { rimPulse } from "./wheelBeat";
 import { cockpitEye, bonnetEye } from "./mounted";
 import { displayBudget, frameReport, nextView, VIEWS } from "./presentation";
 import { createActors } from "./actors";
@@ -103,6 +104,7 @@ export async function createRuntime(
     felt = 0,
     shifted = 0,
     buzz = 0,
+    touch = 0,
     disposed = false;
   const report = frameReport();
   const rig = cameraRig();
@@ -266,6 +268,8 @@ export async function createRuntime(
 
   /** The pad's motors follow the same contacts as the sparks. */
   function jolt() {
+    const span = state.elapsed - touch;
+    touch = state.elapsed;
     for (; felt < state.impacts.length; felt++) {
       const { kind, force } = state.impacts[felt];
       if (kind === "landing" || kind === "crater")
@@ -283,9 +287,16 @@ export async function createRuntime(
     }
     if (state.elapsed < buzz) return;
     const rough = state.scraping ? 0.35 : Math.max(state.lock * 0.3, state.water * 0.3);
-    if (rough < 0.1) return;
-    hooks.feel(0, rough, 120);
-    buzz = state.elapsed + 0.1;
+    const game = state.takedown;
+    let pulse = 0;
+    if (!state.airtime && game?.rig)
+      for (const w of game.rig.wheels) pulse = Math.max(pulse, rimPulse(w, span));
+    if (rough < 0.1 && pulse < 0.04) return;
+    // A flat pulses the small motor in time with that corner of the car.
+    // A long rail scrape or the clutch bite takes priority.
+    const ms = pulse > rough ? 38 : 120;
+    hooks.feel(pulse * 0.26, Math.max(rough, pulse), ms);
+    buzz = state.elapsed + ms * 0.00085;
   }
 
   function tick(now: number) {
@@ -366,12 +377,12 @@ export async function createRuntime(
     get hasReplay() {
       return !!tape?.clips.length;
     },
-    replay() {
-      if (!tape?.clips.length || disposed || running || review || stand) return null;
+    replay(source: ReplayTape | null = tape) {
+      if (!source?.clips.length || disposed || running || review || stand) return null;
       const track = audio.replay();
       const choice = comfort();
       review = playback(
-        tape,
+        source,
         {
           draw(frame, lens, id, offset, lapse, dt, seek, still, film) {
             if (seek) composite?.reset();
@@ -381,11 +392,31 @@ export async function createRuntime(
               camera.aspect = film.width / film.height;
             } else resize(still);
             camera.clearViewOffset();
-            const body = actors.update(frame, lapse, choice, false, false, null);
+            const body = actors.update(
+              frame,
+              lapse,
+              choice,
+              false,
+              false,
+              null,
+              false,
+              lens.inspect ? id : undefined,
+            );
             const focus = lens.frame(camera, frame, id, offset, seek ? 0 : dt);
+            if (lens.inspect && !film) {
+              // Leave room beside the damage table, or below it on a
+              // narrow phone. Off-axis projection keeps the listener
+              // and the perspective fixed when the overlay appears.
+              const width = canvas.clientWidth || 1;
+              const height = canvas.clientHeight || 1;
+              const across = width > height ? Math.min(86, width * 0.11) : 0;
+              const down =
+                width > height ? 0 : Math.min(height * 0.1, Math.max(0, 340 - height / 2));
+              camera.setViewOffset(width, height, -across, -down, width, height);
+            }
             const shot = { ...choice, focus, packDepth: composite?.enabled };
             world.render(camera, frame, shot, actors.submit, actors.movers);
-            composite?.draw(camera, frame, body, shot);
+            composite?.draw(camera, frame, body, shot, !!film);
             const effects = film ? film.mix : track;
             effects?.frame(frame, lapse, dt, camera, body, lens.name, seek);
             return output && !output.hidden ? output : canvas;
@@ -395,15 +426,17 @@ export async function createRuntime(
               width: (canvas.clientWidth || 1) * devicePixelRatio,
               height: (canvas.clientHeight || 1) * devicePixelRatio,
               mix: settings.sound ? (ctx) => audio.filmMix(ctx) : undefined,
+              pixels: (previous) => composite?.pixels(previous),
             };
           },
           sound: (on) => track?.play(on),
           // Capture before the compositor presents and discards the buffer.
           // No HUD, DOM or extra WebGL preserveDrawingBuffer cost while racing.
           photo() {
-            const image = output && !output.hidden ? output : canvas;
+            const photo = composite?.photo();
+            if (photo) return photo;
             return new Promise<Blob>((resolve, reject) =>
-              image.toBlob(
+              canvas.toBlob(
                 (file) => (file ? resolve(file) : reject(new Error("No frame"))),
                 "image/png",
               ),
@@ -512,7 +545,7 @@ export async function createRuntime(
         recorder.record(state);
         tape = state.takedown && typeof structuredClone === "function" ? replayTape(state) : null;
         ghostLine = best ? ghostPlayer(best) : null;
-        accumulator = boostFov = lift = felt = shifted = buzz = 0;
+        accumulator = boostFov = lift = felt = shifted = buzz = touch = 0;
       }
       audio.resume();
       running = true;

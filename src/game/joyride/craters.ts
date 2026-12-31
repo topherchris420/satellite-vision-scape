@@ -1,3 +1,4 @@
+import * as fixed from "./deterministic";
 import { HALF_WIDTH, LENGTH, RAMPS, YARD } from "./course";
 import type { Crater, JoyrideState } from "./model";
 
@@ -8,48 +9,54 @@ import type { Crater, JoyrideState } from "./model";
 
 /** Thrown-up material reaches this many radii from the centre. */
 export const SKIRT = 1.6;
+type Terrain = Pick<JoyrideState, "craters"> & Partial<Pick<JoyrideState, "takedown">>;
+type Geometry = Pick<Math, "sin" | "atan2" | "hypot">;
+const terrainMath = (state: Terrain) => (state.takedown === null ? Math : fixed);
 const RIM = 0.13;
 /** No stack of blasts digs further than the road's own foundations. */
 const FLOOR = -0.8;
 
 /** Broken asphalt is never round. The lobes are fixed by where the hole is. */
-export function ragged(c: Crater, angle: number): number {
+export function ragged(c: Crater, angle: number, math: Geometry = fixed): number {
   const phase = c.s * 1.7 + c.x * 2.3;
   return (
     1 +
-    0.09 * Math.sin(3 * angle + phase) +
-    0.05 * Math.sin(5 * angle - 1.9 * phase) +
-    0.03 * Math.sin(11 * angle + 0.7 * phase)
+    0.09 * math.sin(3 * angle + phase) +
+    0.05 * math.sin(5 * angle - 1.9 * phase) +
+    0.03 * math.sin(11 * angle + 0.7 * phase)
   );
 }
 
 /** 0 at the centre, 1 on the broken edge, SKIRT where the road is whole again. */
-export function craterReach(c: Crater, s: number, x: number): number {
+export function craterReach(c: Crater, s: number, x: number, math: Geometry = fixed): number {
   const ds = s - c.s,
     dx = x - c.x;
-  const d = Math.hypot(ds, dx);
+  const d = math.hypot(ds, dx);
   if (d >= c.radius * SKIRT * 1.18) return SKIRT;
-  return d / (c.radius * ragged(c, Math.atan2(ds, dx)));
+  return d / (c.radius * ragged(c, math.atan2(ds, dx), math));
 }
 
-export function craterHeight(c: Crater, s: number, x: number): number {
-  const u = craterReach(c, s, x);
+export function craterHeight(c: Crater, s: number, x: number, math: Geometry = fixed): number {
+  const u = craterReach(c, s, x, math);
   if (u >= SKIRT) return 0;
   const lip = c.depth * RIM;
   if (u >= 1) return lip * ((SKIRT - u) / (SKIRT - 1)) ** 2;
   const bowl = 1 - u * u;
-  return lip * u ** 6 - c.depth * bowl * (1 - 0.25 * bowl);
+  return (
+    (math === Math ? lip * u ** 6 : lip * (u * u) * (u * u) * (u * u)) -
+    c.depth * bowl * (1 - 0.25 * bowl)
+  );
 }
 
 /** The road under a point, with every blast that reached it. Zero where it is whole. */
-export function roadHeight(state: Pick<JoyrideState, "craters">, s: number, x: number): number {
+export function roadHeight(state: Terrain, s: number, x: number): number {
   let h = 0;
   for (const c of state.craters)
-    if (Math.abs(c.s - s) < c.radius * SKIRT * 1.18) h += craterHeight(c, s, x);
+    if (Math.abs(c.s - s) < c.radius * SKIRT * 1.18) h += craterHeight(c, s, x, terrainMath(state));
   return Math.max(FLOOR, h);
 }
 
-export function roadSlope(state: Pick<JoyrideState, "craters">, s: number, x: number) {
+export function roadSlope(state: Terrain, s: number, x: number) {
   // A tyre bridges anything shorter than its own contact patch.
   const e = 0.11;
   return {
@@ -59,11 +66,11 @@ export function roadSlope(state: Pick<JoyrideState, "craters">, s: number, x: nu
 }
 
 /** How broken the surface is: 1 inside a hole, fading over the rubble round it. */
-export function rubble(state: Pick<JoyrideState, "craters">, s: number, x: number): number {
+export function rubble(state: Terrain, s: number, x: number): number {
   let most = 0;
   for (const c of state.craters) {
     if (Math.abs(c.s - s) >= c.radius * SKIRT * 1.18) continue;
-    const u = craterReach(c, s, x);
+    const u = craterReach(c, s, x, terrainMath(state));
     most = Math.max(most, Math.min(1, (SKIRT - u) / (SKIRT - 1)));
   }
   return most;

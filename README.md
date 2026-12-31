@@ -14,7 +14,7 @@
 </p>
 
 <p align="center">
-  <strong>Joyride · Dome Rush</strong> · 21 seconds · Silent preview with flashing lights<br />
+  <strong>Joyride · Dome Rush</strong> · 23 seconds · Silent preview with flashing lights<br />
   <a href="https://geotwn.vercel.app/joyride?watch=rush">
     <picture>
       <source media="(prefers-reduced-motion: reduce)" srcset="docs/media/pine-gap-joyride-dome-rush.jpg" />
@@ -22,6 +22,7 @@
     </picture>
   </a><br />
   <a href="https://geotwn.vercel.app/joyride?watch=rush"><strong>▶ Watch with headphones</strong></a> ·
+  <a href="https://geotwn.vercel.app/joyride?inspect=rush"><strong>Inspect the crash in 3D</strong></a> ·
   <a href="https://geotwn.vercel.app/joyride?challenge=rush"><strong>Race the film</strong></a> ·
   <a href="https://geotwn.vercel.app/joyride"><strong>Play Joyride</strong></a>
 </p>
@@ -231,10 +232,10 @@ There are two ways into **99.9% SURE**. [Open Pine Gap in a browser](https://geo
 
 ### [Joyride](https://geotwn.vercel.app/joyride)
 
-[![Dome Rush in the rain. A cruiser tips onto its side beside the Mustang as sparks fly across the wet road.](docs/media/pine-gap-joyride-dome-rush.jpg)](https://geotwn.vercel.app/joyride?watch=rush)
-*▶ [Dome Rush, 21 seconds](https://geotwn.vercel.app/joyride?watch=rush) · A scripted WebGPU run captured frame by frame. Ten takedowns, one crash and an eight-hit chain. Wear headphones for the binaural mix. Contains flashing lights.*
+[![Dome Rush in the rain. A police cruiser takes a hit beside the Mustang on the wet road past the domes.](docs/media/pine-gap-joyride-dome-rush.jpg)](https://geotwn.vercel.app/joyride?watch=rush)
+*▶ [Dome Rush, 23 seconds](https://geotwn.vercel.app/joyride?watch=rush) · A scripted WebGPU run captured frame by frame. Ten takedowns, two crashes and a seven-hit chain. Wear headphones for the binaural mix. Contains flashing lights.*
 
-**[Race the film](https://geotwn.vercel.app/joyride?challenge=rush)** from the Dome Rush player. Chase the cyan Mustang on the same wet road with a stock car and Air One overhead. The [scripted run](docs/JOYRIDE.md#race-the-film) took 20.01 seconds on the race clock. The extra time in the video comes from slow motion.
+**[Race the film](https://geotwn.vercel.app/joyride?challenge=rush)** from the Dome Rush player. Chase the cyan Mustang on the same wet road with a stock car and Air One overhead. The [scripted run](docs/JOYRIDE.md#race-the-film) took 21.49 seconds on the race clock. The extra time in the video comes from slow motion.
 
 The gold coupé pulls up beside you. Hold **Z** or **X** to check the window, listen for its exhaust, then tap **Q** or **E** to hit back. Land a counter as its warning builds and you get a full tank of nitrous for the next jump.
 
@@ -247,13 +248,15 @@ The gold coupé pulls up beside you. Hold **Z** or **X** to check the window, li
 
 **Drive** with WASD or the arrows. Hold **Shift** for nitrous. Turn with **Space** to start a slide and countersteer to catch it. Drifting refills the tank. A standard controller uses the triggers, **A** or **RB** for nitrous and **B** for drift. Touch starts with auto gas, and you steer by sliding a thumb.
 
+**Feel the damage.** A bent link can pull the steering off-centre. A buckled rim thumps once per turn through the headphones and controller. If a wheel tears free, it leaves with the speed and spin it had at the hub.
+
 **Fight** in the first three events. Flick the right stick, tap a Ram button or press **Q** / **E**. Aim for a rear corner to spin a car out. Steer your wreck or spend nitrous on one last shove into a cruiser for double pay. If you hold nitrous for slow motion during the crash, release it and press again to boost after recovery.
 
 Spend your earnings on upgrades, tune the handling or change the look in the garage. Switch **Rain** to **Dry** for more grip and a clear view of the domes. Records account for weather and the optional police helicopter.
 
 **Come back** for the [daily run](docs/JOYRIDE.md#the-daily-run), the same new traffic and weather for everyone until 00:00 UTC. [Contracts](docs/JOYRIDE.md#contracts) pay for deliberate moves. After an escape, **Challenge a friend** copies a [link with your ghost in it](docs/JOYRIDE.md#challenge-a-friend), with no account and no server.
 
-**Watch** with **C** for chase, hood, cockpit and wide, or **V** to look back. Drag the view or hold the right-stick button and tilt to look sideways. Press **Esc** to pause or **R** to restart. After a close takedown or a crash, open **Crash replay** from pause or results. Drag to orbit, scrub to freeze and step with the arrow keys. Save a photo or, in browsers with compatible WebCodecs encoders, [save a clip](docs/JOYRIDE.md#crash-replay) with the spatial effects.
+**Watch** with **C** for chase, hood, cockpit and wide, or **V** to look back. Drag the view or hold the right-stick button and tilt to look sideways. Press **Esc** to pause or **R** to restart. After a close takedown or a crash, open **Crash replay** from pause or results. Choose **Wheel height** with **C** and press **X** for a live X-ray of the chassis, suspension links and rims. Drag to orbit, scrub to freeze and step with the arrow keys. Save a photo or, in browsers with compatible WebCodecs encoders, [save a clip](docs/JOYRIDE.md#crash-replay) with the spatial effects.
 
 **Listen** with stereo headphones. Try **Options → Spatial sound → Headphones** and **Test sound**. The [Web Audio renderer](docs/JOYRIDE_AUDIO.md) filters each source for each ear using measured head responses. Turn in the cockpit and the sound follows the view. Use the built-in KEMAR filters, [load personal measurements](docs/JOYRIDE_AUDIO.md#personal-ear-measurements) or switch to browser HRTF or speakers.
 

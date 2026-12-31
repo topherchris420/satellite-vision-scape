@@ -1,15 +1,13 @@
 import type { Dent, Vec, Wreck } from "./model";
 
-// A local soft body at each crushed panel. Depth and permanent set are metres
-// inward along the face normal. The frame carries the bulk motion.
+// Small sheet creases between structural nodes. This fine detail never
+// changes the collision shape, which is fitted to the physical chassis.
 export function loadPanel(d: Dent, severity: number) {
   d.speed = Math.min(10, (d.speed ?? 0) + 10 * severity);
 }
 
 export function flexPanels(w: Wreck, stock: Vec, dt: number) {
   if (!w.dents.length) return;
-  const { half } = w.body;
-  half.copy(stock);
   for (const d of w.dents) {
     const x = Math.abs(d.x / stock.x),
       y = Math.abs(d.y / stock.y),
@@ -31,7 +29,5 @@ export function flexPanels(w: Wreck, stock: Vec, dt: number) {
     d.set = set;
     d.speed = speed;
     d.depth = depth;
-    // Symmetric collision proxy loses half the crushed length per face.
-    half[axis] = Math.max(stock[axis] * 0.78, half[axis] - depth * 0.5);
   }
 }

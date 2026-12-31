@@ -26,12 +26,18 @@ function JoyridePage() {
   const hash = useLocation({ select: (location) => location.hash });
   const params = new URLSearchParams(search);
   const watch = params.get("watch");
-  const film = params.get("challenge") === "rush";
+  const inspect = params.get("inspect") === "rush";
+  const film = inspect || params.get("challenge") === "rush";
   const mark = MARK.slice(1);
   const code = hash.startsWith(mark) ? hash.slice(mark.length) : null;
   return watch ? (
     <JoyrideFilms watch={watch} />
   ) : (
-    <Joyride key={film ? "film" : (code ?? "menu")} film={film} code={film ? null : code} />
+    <Joyride
+      key={inspect ? "inspect" : film ? "film" : (code ?? "menu")}
+      inspect={inspect}
+      film={film}
+      code={film ? null : code}
+    />
   );
 }

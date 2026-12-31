@@ -108,6 +108,15 @@
   border-radius: 50%;
   box-shadow: 0 4px 20px #09081a80;
 }
+.jr-screen .jr-inspect {
+  margin-top: 10px;
+  padding: 0 13px;
+  color: #38edff;
+  border: 1px solid #38edff66;
+  border-radius: 8px;
+  background: #38edff0a;
+}
+.jr-screen .jr-inspect:hover { border-color: currentColor; }
 .jr-caption { margin-top: 14px; }
 .jr-caption h2 { font: 30px/1 JoyRace, sans-serif; text-transform: uppercase; }
 .jr-caption a { color: #38edff; white-space: nowrap; }

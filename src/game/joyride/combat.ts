@@ -1,3 +1,4 @@
+import * as fixed from "./deterministic";
 import { BLOCK_SHIFT, HALF_WIDTH, RAMPS, REACH } from "./course";
 import { hit } from "./contacts";
 import { brawl } from "./brawl";
@@ -6,17 +7,7 @@ import { crashOut, follow } from "./pileup";
 import type { Civilian, JoyrideState, Wreck } from "./model";
 import { burst, fell, scatter, YOURS } from "./takedown";
 import { nerve, SIZE, traffic } from "./traffic";
-import {
-  bang,
-  CARS,
-  pile,
-  roll,
-  shove,
-  touching,
-  strikeVehicle,
-  recordImpact,
-  type Throw,
-} from "./wreck";
+import { bang, CARS, pile, roll, shove, touching, strikeVehicle, recordImpact } from "./wreck";
 
 /** Everything in Takedown that is not your own steering, in the order it happens. */
 const CAPTURE_TIME = 2.6;
@@ -48,41 +39,10 @@ function meet(state: JoyrideState, c: Civilian) {
 
   if (Math.abs(ds) > long - Math.max(1.2, closing / 40) && ds > 0 && !glance && !shielded) {
     if (!through) {
-      const speed = car.speed;
-      // Common normal impulse with little restitution after the crumple zones yield.
-      const share = CARS[c.kind].mass / (CARS.mustang.mass + CARS[c.kind].mass);
-      const impulseSpeed = 1.09 * closing;
-      const otherSpeed = c.speed + impulseSpeed * (1 - share);
-      crashOut(
-        state,
-        "traffic",
-        {
-          along: speed - impulseSpeed * share,
-          across: -way * (3 + deep * 1.5) + state.lateral * 0.4,
-          up: clamp(closing * 0.04, 0, 2.6),
-          pitch: Math.min(2.2, closing * 0.032),
-        },
-        way,
-        1,
-      );
-      if (c.kind === "truck") {
-        c.cruise = 0;
-        c.speed = otherSpeed;
-        bang(game, state.elapsed, c.s - size.long * Math.sign(ds), c.x, 1.2, 1);
-      } else
-        scatter(
-          state,
-          c,
-          {
-            along: otherSpeed,
-            across: way * 5,
-            up: Math.min(2, closing * 0.035),
-            pitch: -1.4,
-            yaw: way * 3,
-            roll: way * 3,
-          },
-          false,
-        ).burning = against;
+      // Leave the other driver in traffic until the real hulls meet.
+      // carnage() then transfers both to the same contact patch and can
+      // keep a heavy truck upright after a smaller speed change.
+      crashOut(state, "traffic", "contact", way, 1);
       return;
     }
     // Sent on ahead, into whoever is there.
@@ -155,19 +115,7 @@ function plough(state: JoyrideState, w: Wreck) {
   const ahead = w.body.s > car.s;
   const soft = own || state.elapsed < game.shield;
   if (!soft && ahead && deep > 0.7 && closing > 33 * game.tune.ram && w.kind !== "sedan") {
-    crashOut(
-      state,
-      "traffic",
-      {
-        along: car.speed * 0.6,
-        across: -way * 4 + state.lateral * 0.4,
-        up: Math.min(2.4, closing * 0.04),
-        pitch: 1.5,
-      },
-      way,
-      1,
-    );
-    shove(w, closing * 0.35, way * 3, 0.7);
+    crashOut(state, "traffic", "contact", way, 1);
     return;
   }
   // Pushed aside rather than driven through.
@@ -209,7 +157,7 @@ function carnage(state: JoyrideState, w: Wreck) {
     // that simply hits the tumbling car still counts toward the pile-up.
     const aimed = mine && (game.crash!.kicked || game.crash!.lean >= 0.5);
     const how = aimed ? "revenge" : until > elapsed ? "pileup" : null;
-    const other = fell(state, i, how, launchOver(motion, hit.energy, CARS[kind].mass), until);
+    const other = fell(state, i, how, motion, until);
     if (other) recordImpact(state, w, other, hit);
     knock = Math.max(knock, hit.impulse);
   }
@@ -217,7 +165,6 @@ function carnage(state: JoyrideState, w: Wreck) {
     const tap = strikeVehicle(w, c, c.kind);
     if (!tap) continue;
     const { hit, change, motion } = tap;
-    const mass = CARS[c.kind].mass;
     if (hit.speed < 5 || change < (c.kind === "truck" ? 4.5 : 1.6) || hit.energy < 4000) {
       const way = c.yaw ? -1 : 1;
       c.speed = way * clamp(motion.along * way, 0, 80);
@@ -229,7 +176,8 @@ function carnage(state: JoyrideState, w: Wreck) {
       }
       continue;
     }
-    const other = scatter(state, c, launchOver(motion, hit.energy, mass), credit > elapsed, credit);
+    const other = scatter(state, c, motion, credit > elapsed, credit);
+    if (mine && c.speed < -4 && hit.energy > 6e5) other.burning = true;
     recordImpact(state, w, other, hit);
     knock = Math.max(knock, hit.impulse);
   }
@@ -240,18 +188,7 @@ function carnage(state: JoyrideState, w: Wreck) {
     burst(state, k, w.along * 0.8, credit > elapsed, credit);
     shove(w, -w.along * 0.45, 0, 1.5);
   }
-  return mine ? knock / CARS[w.kind].mass : 0;
-}
-
-/** A bumper rides up over the wreck. Redirect at most 12% of the kinetic
- * energy lost at the contact into lift. A heavy vehicle gets less air. */
-function launchOver(motion: Throw, energy: number, mass: number) {
-  const up = Math.max(0, motion.up);
-  // After the bumper folds there is nothing left to lift with. This also
-  // keeps an eight-tonne truck lower than a saloon at the same speed.
-  const lift = (0.024 * Math.min(energy, 560000)) / mass;
-  if (motion.up > -0.5) motion.up = Math.max(up, Math.min(3.2, Math.sqrt(up * up + lift)));
-  return motion;
+  return mine ? knock / w.frame.mass : 0;
 }
 
 /** A missile does not care whose car it is. If it was meant for you, the credit is yours. */
@@ -261,7 +198,7 @@ function friendlyFire(state: JoyrideState) {
     const b = state.blasts[game.seen];
     const existing = game.made;
     const reach = (s: number, x: number) =>
-      Math.hypot(Math.max(0, Math.abs(s - b.s) - 2.3), Math.max(0, Math.abs(x - b.x) - 0.95));
+      fixed.hypot(Math.max(0, Math.abs(s - b.s) - 2.3), Math.max(0, Math.abs(x - b.x) - 0.95));
     for (const [i, u] of state.police.entries()) {
       const gap = reach(u.s, u.x);
       if (!u.active || gap > 3.4) continue;
@@ -309,7 +246,7 @@ function arrest(state: JoyrideState, dt: number) {
   state.stars = state.heat <= 0 ? 0 : Math.max(1, Math.floor(state.heat));
   let nearest = Infinity;
   for (const u of state.police)
-    if (u.active && !u.rival) nearest = Math.min(nearest, Math.hypot(u.s - car.s, u.x - car.x));
+    if (u.active && !u.rival) nearest = Math.min(nearest, fixed.hypot(u.s - car.s, u.x - car.x));
   if (nearest > 62 && state.stars > 0) {
     state.gapTime += dt;
     if (state.gapTime > 3.4) state.heat = Math.max(1, state.heat - 0.2 * dt);

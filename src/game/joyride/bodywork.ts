@@ -1,4 +1,6 @@
 import * as T from "three";
+import { Dents } from "../vehicles/softbody/Dents";
+import { CARS, newFrame, SHELL } from "./structure";
 import type { Impact, JoyrideState } from "./model";
 
 /** No panel moves further than this from where it left the factory (metres). */
@@ -99,6 +101,7 @@ interface Panel {
   built: Float32Array;
   position: Float32Array;
   normal: Float32Array;
+  skin?: Dents;
 }
 
 /** `kit` holds whatever is bolted on. Those parts dent with the panels they sit on. */
@@ -113,7 +116,18 @@ export function bodywork(root: T.Group, kit?: T.Group) {
   const shell = meshes(root)
     .filter((mesh) => ["body", "door-left", "door-right"].includes(mesh.name))
     .map(panel);
+  const rest = newFrame("mustang").net;
   let panels = shell;
+  let lastShape: Float32Array | undefined;
+  let lastFrame = -1;
+  function bind() {
+    for (const p of panels) {
+      const { mesh, geometry } = p;
+      mesh.updateMatrix();
+      const local = new T.Matrix4().makeTranslation(0, -CARS.mustang.lift, 0).multiply(mesh.matrix);
+      p.skin = new Dents(geometry, local, rest, SHELL);
+    }
+  }
   let seen = 0,
     bent = false,
     last = -1,
@@ -125,8 +139,14 @@ export function bodywork(root: T.Group, kit?: T.Group) {
       p.array.set(position);
       n.array.set(normal);
       p.needsUpdate = n.needsUpdate = true;
+      const wear = geometry.getAttribute("wear");
+      if (wear) {
+        wear.array.fill(0);
+        wear.needsUpdate = true;
+      }
     }
     bent = false;
+    lastShape = undefined;
   }
   return {
     /** Call when parts change. `bare` takes the spoiler it was built with off the boot. */
@@ -139,6 +159,7 @@ export function bodywork(root: T.Group, kit?: T.Group) {
       }
       panels = [...shell, ...(kit ? meshes(kit).map(panel) : [])];
       straighten();
+      bind();
     },
     update(state: JoyrideState) {
       if (state.elapsed < last && bent) straighten(); // A fresh car for a fresh run.
@@ -147,6 +168,19 @@ export function bodywork(root: T.Group, kit?: T.Group) {
       if (back !== mended && back >= 0 && bent) straighten();
       mended = back;
       last = state.elapsed;
+      const f = state.takedown?.crash?.wreck.frame ?? state.takedown?.rig;
+      if (f) {
+        if (lastShape !== f.offset || lastFrame !== f.time) {
+          if (!panels[0]?.skin) bind();
+          for (const p of panels) p.skin!.apply(f.offset, f.net.damage);
+          lastShape = f.offset;
+          lastFrame = f.time;
+          bent = true;
+        }
+        seen = state.impacts.length;
+        return;
+      }
+      if (lastShape) straighten();
       for (; seen < state.impacts.length; seen++) {
         const impact = state.impacts[seen];
         if (
