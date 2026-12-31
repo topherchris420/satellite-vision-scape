@@ -19,6 +19,7 @@ import { airstrike, newHelicopter } from "./airstrike";
 import { combat } from "./combat";
 import { breakBoards, crash, GRIND_GRACE, GRIND_SPEED, grindWear, hit } from "./contacts";
 import { flight, land } from "./flight";
+import { engage, transmission } from "./drivetrain";
 import { STOCK, type Build } from "./garage";
 import type { JoyrideInput, JoyrideState, Rider } from "./model";
 import { crashOut, tumbleOn } from "./pileup";
@@ -111,6 +112,7 @@ export function newRun(
     driftMeters: 0,
     driftPoints: 0,
     turnLoad: 0,
+    transmission: transmission(10),
     acceleration: 0,
     longestDrift: 0,
     combo: 0,
@@ -183,6 +185,7 @@ export function newDuel(
   Object.assign(run.car, { speed: 24, x: -1.7 });
   Object.assign(run.police[0], { rival: true, s: 0, x: 1.7, speed: run.car.speed });
   game.units[0].rest = 0.36;
+  run.transmission = transmission(run.car.speed);
   wakeTraffic(run);
   return run;
 }
@@ -217,6 +220,7 @@ export function newRush(
   }
   // No teleporting cars on a bumper, no virtual time step of length zero.
   while (game.met < game.road.length && game.road[game.met].s < run.car.s + 55) game.met++;
+  run.transmission = transmission(run.car.speed);
   wakeTraffic(run);
   return run;
 }
@@ -243,7 +247,7 @@ function walls(state: JoyrideState, previousS: number, previousX: number) {
     return;
   }
   if (game && closing > STEEP && c.speed > 24 && state.elapsed > game.shield) {
-    crashOut(state, "wall", { across: -side * closing * 0.45, roll: side * 6 }, side, 0.7);
+    crashOut(state, "wall", { across: -side * closing * 0.45, roll: side * 3.6 }, side, 0.7);
     return;
   }
   if (closing > 2.6 && (state.lastCrash < 0 || state.elapsed - state.lastCrash > 0.48)) {
@@ -270,11 +274,22 @@ function walls(state: JoyrideState, previousS: number, previousX: number) {
     ) {
       state.damage = Math.min(1, state.damage + grindWear(initial, c.speed) * game.tune.armour);
       if (state.damage >= 1) {
-        crashOut(state, "wall", { across: -side * 6, roll: side * 6, yaw: -side * 3 }, side, 0.85);
+        crashOut(
+          state,
+          "wall",
+          { across: -side * 6, roll: side * 3.6, yaw: -side * 3 },
+          side,
+          0.85,
+        );
         return;
       }
     }
-    state.damage = Math.min(1, state.damage + STEP * 0.05 * (game?.tune.armour ?? 1));
+    // A long scrape abrades the sill even when the closing speed is small.
+    // Charge by distance once loaded against the rail, including during recovery.
+    const armour = game?.tune.armour ?? 1;
+    const wear = game ? STEP * (0.15 + 0.85 * rub) * c.speed * 0.0175 * armour : 0;
+    if (game) game.abrasion = Math.min(1, game.abrasion + wear);
+    state.damage = Math.min(1, state.damage + STEP * 0.05 * armour + wear);
   }
 }
 
@@ -339,10 +354,16 @@ function drive(state: JoyrideState, input: JoyrideInput) {
   state.boosting = nitro;
   state.braking = pedal > 0 || input.handbrake;
   c.steer = steering;
+  const box = state.transmission;
+  engage(box, dt, c.speed, state.braking ? 0 : nitro ? 1 : throttle * 0.8, airborne, Number(drift));
+  // Overlapping clutches transmit residual torque during the handoff.
+  // Pursuit retains its original acceleration curve for existing times.
+  const driveFraction = state.takedown ? 0.25 + 0.75 * box.clutch : 1;
   if (!airborne) {
     // Quadratic drag gives a sustainable top speed around 152 km/h without boost.
     const engine =
       (pedal ? 0 : nitro ? tune.nitro : throttle * tune.throttle) *
+      driveFraction *
       (1 - 0.06 * state.damage) *
       state.load;
     const brakes = pedal * (18 + 1.5 * (surface - 1)) * (1 - 0.42 * state.lock) * state.load;
@@ -440,7 +461,7 @@ function drive(state: JoyrideState, input: JoyrideInput) {
 function jump(state: JoyrideState, previousS: number) {
   const c = state.car;
   const grounded = !state.airtime;
-  const speed = flight(c, state, previousS, STEP);
+  const speed = flight(c, state, previousS, STEP, !!state.takedown);
   if (grounded && state.airtime) {
     state.jumpStart = c.s;
     state.cleared = false;
@@ -476,7 +497,7 @@ function breach(state: JoyrideState, unit: number) {
   burst(state, Math.floor(unit / 2), c.speed, true);
   state.cleared = false;
   if (!through) {
-    crashOut(state, "blockade", { along: c.speed * 0.62, up: 6.5, pitch: 3.6 }, side, 1);
+    crashOut(state, "blockade", { along: c.speed * 0.62, up: 2.4, pitch: 1.65 }, side, 1);
     return;
   }
   game.breaches++;
@@ -505,7 +526,7 @@ function obstacles(state: JoyrideState, previousS: number) {
     if (previousS <= face || state.lateral * side < -1) {
       if (state.takedown && previousS <= face && c.speed > 18) {
         c.s = Math.max(previousS, face);
-        crashOut(state, "container", { along: c.speed * 0.25, pitch: 3 }, -side, 1);
+        crashOut(state, "container", { along: c.speed * 0.25, pitch: 1.4 }, -side, 1);
         if (state.takedown.crash) return;
       }
       if (state.elapsed - Math.max(0, state.lastCrash) > 0.48)

@@ -162,6 +162,9 @@ export interface Civilian extends Rider {
 export type WreckKind = "cruiser" | "mustang" | "coupe" | CivilianKind;
 /** Contact in metres relative to the rigid body's centre, before it rolls away. */
 export interface Dent extends Vec {
+  depth?: number;
+  speed?: number;
+  set?: number;
   force: number;
 }
 /** A car that has stopped being one: a rigid box in world space until it lies still. */
@@ -249,6 +252,8 @@ export interface Takedown {
   duel: Duel | null;
   /** Seconds spent pushing continuously against a rail. */
   railTime: number;
+  /** Permanent material lost scraping the rails, as a fraction of durability. */
+  abrasion: number;
   build: Build;
   tune: Tune;
   units: Unit[];
@@ -339,6 +344,7 @@ export interface JoyrideState extends Flight {
   driftMeters: number;
   driftPoints: number;
   turnLoad: number;
+  transmission: import("./drivetrain").Transmission;
   acceleration: number;
   longestDrift: number;
   combo: number;

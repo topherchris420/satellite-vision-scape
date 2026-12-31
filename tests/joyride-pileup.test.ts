@@ -72,10 +72,12 @@ describe("a tumbling vehicle meets moving traffic", () => {
     expect(game.log).toHaveLength(0);
   });
 
-  test("greater payload reduces launch height and transfer of speed", () => {
+  test("bumper height changes pitch and greater payload reduces speed transfer", () => {
     const light = approach("sedan", 50, 0).game.wrecks[1];
     const heavy = approach("truck", 50, 0).game.wrecks[1];
     expect(heavy.along).toBeLessThan(light.along * 0.5);
-    expect(heavy.body.v.y).toBeLessThan(light.body.v.y * 0.6);
+    // The cruiser presses the lower sedan down, but can get under the truck.
+    expect(Math.abs(light.body.v.y)).toBeLessThan(0.1);
+    expect(heavy.body.v.y).toBeWithin(0, 1);
   });
 });

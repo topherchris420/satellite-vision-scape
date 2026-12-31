@@ -127,7 +127,7 @@ export function driveRival(state: JoyrideState, dt: number) {
   const forward = Math.sqrt(Math.max(0, r.speed ** 2 - r.lateral ** 2));
   r.s += (forward * dt) / Math.max(0.5, 1 - r.x * curvature(r.s));
   r.x += r.lateral * dt;
-  const speed = flight(r, race, previous, dt);
+  const speed = flight(r, race, previous, dt, true);
   const panel = breakBoards(state, r, previous);
   if (panel) bang(game, elapsed, panel.s, panel.x, 0.7, 0.3, "wood");
   if (speed) {

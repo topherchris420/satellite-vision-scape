@@ -74,6 +74,8 @@ describe("Dome Rush", () => {
     hit("counter");
     expect(prompt(r)[2]).toContain("+4 s");
     hit("pileup");
+    hit("pileup");
+    expect(game.log.at(-1)!.bonus).toBe(0);
     hit("slam");
     expect(r.limit).toBe(RULES.expert.rush + 8);
     for (let k = 0; k < 8; k++) hit("revenge");

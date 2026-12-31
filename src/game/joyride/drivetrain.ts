@@ -1,33 +1,57 @@
-/** What the engine sounds like it is doing. Nothing here moves the car. */
+// Road speed in m/s at the top of each ratio. All timing is in simulation seconds.
 const TOPS = [13, 22, 31, 41, 52, 66];
-const SHIFT = 0.16;
+const revs = (speed: number, gear: number) => 0.16 + 0.8 * Math.min(1.08, speed / TOPS[gear - 1]);
 
+export function transmission(speed = 0) {
+  let gear = 1;
+  while (gear < TOPS.length && speed > TOPS[gear - 1] * 0.97) gear++;
+  return { gear, rpm: revs(speed, gear), load: 0, clutch: 1, age: 1, direction: 0, changes: 0 };
+}
+export type Transmission = ReturnType<typeof transmission>;
+
+/** Disengage under load, synchronise shaft speeds, then take up drive.
+ * The HUD, engine voices and gamepad all read this same clock. */
+export function engage(
+  box: Transmission,
+  dt: number,
+  speed: number,
+  pedal: number,
+  air: boolean,
+  slip: number,
+) {
+  box.age = Math.min(1, box.age + dt);
+  const { gear } = box;
+  if (!air && box.age >= 0.24) {
+    if (gear < TOPS.length && speed > TOPS[gear - 1] * 0.97) box.gear++;
+    else if (gear > 1 && speed < TOPS[gear - 2] * 0.8) box.gear--;
+  }
+  const shifted = box.gear - gear;
+  if (shifted) {
+    box.direction = shifted;
+    box.changes++;
+    box.age = 0;
+  }
+  const down = box.direction < 0;
+  const t = Math.min(1, Math.max(0, (box.age - (down ? 0.105 : 0.065)) / 0.095));
+  box.clutch = t * t * (3 - 2 * t);
+  const blip = down && box.age < 0.14 ? Math.sin((Math.PI * box.age) / 0.14) : 0;
+  box.load = pedal * (0.08 + 0.92 * box.clutch) + 0.48 * blip * (1 - box.clutch);
+  const wheel = revs(speed, box.gear) + slip * 0.085;
+  const target = air ? (pedal > 0 ? 1.06 : 0.45) : Math.min(1.06, wheel + 0.115 * blip);
+  box.rpm += (target - box.rpm) * (1 - Math.exp(-dt * (air ? 5 : box.clutch < 1 ? 22 : 14)));
+  return shifted;
+}
+
+/** Local clock for non-player engines. */
 export function drivetrain() {
-  let gear = 0,
-    rpm = 0.1,
-    cut = 0;
+  let box = transmission();
   return {
     reset() {
-      gear = 0;
-      rpm = 0.1;
-      cut = 0;
+      box = transmission();
     },
-    /** `load` is the pedal: 0 coasting, 1 under nitrous. */
     update(dt: number, speed: number, load: number, airborne: boolean, slip: number) {
-      const before = gear;
-      cut = Math.max(0, cut - dt);
-      // Change down well below the change-up point, so a steady speed never hunts.
-      if (!airborne && cut === 0) {
-        if (gear < TOPS.length - 1 && speed > TOPS[gear] * 0.97) gear++;
-        else if (gear > 0 && speed < TOPS[gear - 1] * 0.8) gear--;
-      }
-      const shifted = Math.sign(gear - before);
-      if (shifted > 0) cut = SHIFT;
-      const wheel = 0.16 + 0.8 * Math.min(1.08, speed / TOPS[gear]) + slip * 0.12;
-      // Off the ground the driven wheels have nothing to push against and flare.
-      const target = airborne ? (load > 0 ? 1.06 : 0.5) : wheel;
-      rpm += (target - rpm) * (1 - Math.exp(-dt * (airborne ? 5 : 16)));
-      return { gear: gear + 1, rpm, load: cut > 0 ? load * 0.15 : load, shifted };
+      const shifted = engage(box, dt, speed, load, airborne, slip);
+      return { ...box, shifted };
     },
   };
 }

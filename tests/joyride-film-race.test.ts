@@ -13,7 +13,7 @@ import { newRush, step, STEP } from "../src/game/joyride/simulation";
 function scriptedRun() {
   const race = newRush("arcade", true);
   const game = race.takedown!;
-  const drive = brawler({ react: 0, fight: true });
+  const drive = brawler({ react: 6, fight: true });
   const shots = director();
   const recorder = ghostRecorder(race.mode);
   let owed = 0,
@@ -63,11 +63,11 @@ test("the Dome Rush film and its race ghost come from a playable stock run", () 
   const actual = scriptedRun();
   expect(actual).toMatchObject({
     status: "escaped",
-    frames: 28 * 30,
+    frames: 628,
     crashes: 1,
     jumps: 1,
     takedowns: 10,
-    chain: 7,
+    chain: 8,
   });
   // Round-trip like storage so -0 and 0 have the same representation.
   expect(JSON.parse(JSON.stringify(actual))).toEqual(FILM_RUN);

@@ -40,9 +40,9 @@ const finish = (u: Pursuer, up: number) => ({
   along: u.speed * 0.86,
   across: u.lateral * -0.35,
   up,
-  pitch: -1.2 - u.speed * 0.03,
+  pitch: -0.35 - u.speed * 0.014,
   yaw: Math.sign(u.lateral || 1) * 4,
-  roll: Math.sign(u.lateral || 1) * (4 + u.speed * 0.09),
+  roll: Math.sign(u.lateral || 1) * (1 + u.speed * 0.038),
 });
 
 function recruit(state: JoyrideState, i: number) {
@@ -220,7 +220,7 @@ function scenery(state: JoyrideState, i: number, previousS: number) {
       const bite = (force * (1 + 0.75 * unit.hurt)) / toughness(state, i);
       bang(state.takedown!, state.elapsed, u.s, u.x + side * 0.95, 0.7, force / 11);
       if (u.recovery > 0 && bite > RAIL) {
-        fell(state, i, yours ? "rail" : null, finish(u, 3.4 + force * 0.26));
+        fell(state, i, yours ? "rail" : null, finish(u, Math.min(2.2, force * 0.11)));
         return;
       }
       unit.hurt += force * 0.045;
@@ -231,7 +231,7 @@ function scenery(state: JoyrideState, i: number, previousS: number) {
     const foot = r.s - r.length;
     if (!u.rival && previousS < foot && u.s >= foot && Math.abs(u.x - r.x) < r.width / 2 + 0.4) {
       const slope = r.height / r.length;
-      const t = finish(u, u.speed * slope * 1.1 + 2);
+      const t = finish(u, Math.min(6.5, u.speed * slope));
       fell(state, i, yours ? "ramp" : null, { ...t, across: u.lateral, pitch: 1.4, roll: 2.6 });
       return;
     }
@@ -250,7 +250,7 @@ function scenery(state: JoyrideState, i: number, previousS: number) {
         u.speed *= 0.93;
         return;
       }
-      fell(state, i, yours ? "roadblock" : null, { ...finish(u, 5.2), along: speed * 0.55 });
+      fell(state, i, yours ? "roadblock" : null, { ...finish(u, 2.2), along: speed * 0.55 });
       burst(state, k, speed * 0.7, yours);
       return;
     }
@@ -285,8 +285,8 @@ function jostle(state: JoyrideState, i: number, j: number) {
     o.lateral = push * Math.min(12, closing + 2);
     l.lateral *= 0.25;
     bang(game, state.elapsed, (a.s + b.s) / 2, (a.x + b.x) / 2, 0.8, closing / 11);
-    if (game.units[loose].hurt >= 1 || closing > 8.5) fell(state, loose, "slam", finish(l, 4.4));
-    if (game.units[other].hurt >= 1) fell(state, other, "slam", finish(o, 4.8));
+    if (game.units[loose].hurt >= 1 || closing > 8.5) fell(state, loose, "slam", finish(l, 1.1));
+    if (game.units[other].hurt >= 1) fell(state, other, "slam", finish(o, 1.3));
     return;
   }
   if (Math.abs(ds) > 3.4) {
@@ -332,14 +332,14 @@ function intoTraffic(state: JoyrideState, i: number) {
       CARS[car.kind].mass / (CARS[car.kind].mass + (u.rival ? CARS.coupe : CARS.cruiser).mass);
     const v = (car.speed - u.speed) * share;
     const way = Math.sign(dx) || Math.sign(u.lateral) || 1;
-    const up = Math.min(11, 3 + 0.16 * closing);
+    const up = Math.min(2.8, 0.046 * closing);
     const along = u.speed + v;
     bang(game, state.elapsed, u.s + ds * 0.5, u.x + dx * 0.5, 0.9, closing / 14);
     fell(state, i, yours ? "traffic" : null, {
       ...finish(u, up),
       along: along - Math.sign(ds) * 0.12 * closing * share,
       across: -way * 3.5,
-      pitch: Math.sign(ds) * (1.2 + 0.1 * closing),
+      pitch: Math.sign(ds) * Math.min(2.3, 0.04 * closing),
     });
     if (car.kind === "truck" && closing < 40) {
       car.speed = along;
@@ -352,9 +352,9 @@ function intoTraffic(state: JoyrideState, i: number) {
           along: along + Math.sign(ds) * 0.12 * closing * (1 - share),
           across: way * 5,
           up: up * (1 - share * 0.62),
-          pitch: -Math.sign(ds) * 3,
+          pitch: -Math.sign(ds) * 1.4,
           yaw: way * 4,
-          roll: way * 5,
+          roll: way * 2.5,
         },
         yours,
       );
@@ -445,14 +445,14 @@ function clash(state: JoyrideState, i: number) {
       if (counter || spin) {
         const kick = Math.min(1, (mine + Math.max(0, theirs)) / 16);
         fell(state, i, counter ? "counter" : "spin", {
-          ...finish(u, 4.6 + kick * 4.7),
+          ...finish(u, 0.4 + kick * 1.6),
           across: way * (5 + kick * 6),
           yaw: way * (spin ? -8 : 3.8),
-          roll: way * (counter ? 8.4 : 4.2),
+          roll: way * (counter ? 4.4 : 1.9),
         });
       } else if (unit.hurt >= 1)
         fell(state, i, "slam", {
-          ...finish(u, 3.8 + mine * 0.2),
+          ...finish(u, Math.min(1.7, mine * 0.09)),
           // A side strike sends the wreck on towards the rail it has yet to meet.
           across: jab ? u.lateral * 0.8 : -u.lateral * 0.35,
         });
@@ -492,7 +492,7 @@ function clash(state: JoyrideState, i: number) {
     hit(state, "slam", force, clamp(dx / WIDE, -1, 1) * 0.5, 1);
     bang(game, state.elapsed, c.s + 2.2, c.x + dx * 0.5, 0.6, force);
     if (unit.hurt >= 1 || (closing * boost * ram) / tough > 24)
-      fell(state, i, "shunt", { ...finish(u, 5), along: c.speed + 5 });
+      fell(state, i, "shunt", { ...finish(u, 1.4), along: c.speed + 5 });
     return;
   }
   // Their nose, your tail.

@@ -16,7 +16,6 @@ import { groundZero, wayOut } from "@/game/joyride/airstrike";
 import { GRIND_GRACE, GRIND_SPEED } from "@/game/joyride/contacts";
 import { holeAhead } from "@/game/joyride/craters";
 import type { Cut } from "@/game/joyride/director";
-import { drivetrain } from "@/game/joyride/drivetrain";
 import { FACILITY } from "@/game/joyride/facility";
 import { RAM_COST, RAM_MIN, RAM_WAIT, ramReady } from "@/game/joyride/ram";
 import type { How, JoyrideState, TakedownEvent } from "@/game/joyride/model";
@@ -377,18 +376,6 @@ export interface Readout {
   settings: Pick<Settings, "hud" | "contrast" | "captions" | "motion">;
 }
 
-/** The revs belong to the engine you hear. This one only turns the needle. */
-const gears = drivetrain();
-let turned = -1;
-function revs(r: JoyrideState) {
-  if (r.elapsed < turned) gears.reset();
-  const dt = Math.max(0, Math.min(0.1, r.elapsed - turned));
-  turned = r.elapsed;
-  const pull = r.braking ? 0 : Math.max(0, Math.min(1, (r.acceleration + 9) / 14));
-  const air = r.airtime > 0;
-  return gears.update(dt, Math.abs(r.car.speed), r.boosting ? 1 : pull * 0.72, air, r.drifting ? 1 : 0);
-} // prettier-ignore
-
 /** Native pixel HUD independent of the adaptive 3D drawing buffer. */
 export function instruments(
   canvas: HTMLCanvasElement,
@@ -431,7 +418,7 @@ export function instruments(
     g.fillText(value, x, y);
   };
 
-  const engine = revs(r);
+  const engine = r.transmission;
   if (cut === "takedown") {
     // The hit has the screen to itself: black above and below, and its name.
     const bar = Math.round(h * 0.085);

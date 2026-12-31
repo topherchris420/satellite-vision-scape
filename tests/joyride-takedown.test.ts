@@ -200,19 +200,20 @@ describe("the patrol fights back", () => {
 });
 
 describe("your own crash", () => {
-  test("head-on with traffic throws you, then puts you back rolling and shielded", () => {
+  test("head-on with traffic crumples the nose, then puts you back rolling and shielded", () => {
     const { state, game } = scene({ speed: 50 });
     car(state, { s: 560, x: 0.2, speed: -18 });
     run(state, 2, gas, () => game.crash !== null);
     expect(game.crash).not.toBeNull();
     const { damage } = state;
+    expect(game.crash!.wreck.initialHit).toBeDefined();
     expect(damage).toBeCloseTo(0.1);
     let high = 0;
     run(state, 5, gas, () => {
       high = Math.max(high, state.car.y);
       return game.crash === null;
     });
-    expect(high).toBeGreaterThan(0.8);
+    expect(high).toBeLessThan(0.8);
     expect(state.car.speed).toBeGreaterThan(20);
     expect(state.elapsed).toBeLessThan(game.shield);
     expect(game.wrecks.some((w) => w.kind === "mustang")).toBe(false);

@@ -1,7 +1,8 @@
+import { transmission } from "./drivetrain";
 import { corridor, LENGTH, RAMPS, REACH } from "./course";
 import { hit } from "./contacts";
 import type { JoyrideInput, JoyrideState, Rider } from "./model";
-import { launch, shove, type Throw } from "./wreck";
+import { crease, launch, shove, type Throw } from "./wreck";
 
 /**
  * Your own crash. The Mustang becomes a wreck like any other, except that you
@@ -11,8 +12,8 @@ import { launch, shove, type Throw } from "./wreck";
 const SHORTEST = 1.35;
 const LONGEST = { arcade: 2.5, expert: 2.9 };
 /** Sideways and forward pull on the wreck, m/s². */
-const LEAN = 21;
-const REACH_ON = 9;
+const LEAN = 6;
+const REACH_ON = 3;
 export const SHIELD = 2.2;
 const RESTART = 27;
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(v, hi));
@@ -35,14 +36,24 @@ export function crashOut(
     {
       along: speed * 0.78,
       across: state.lateral,
-      up: 4 + speed * 0.045,
-      pitch: -1.4 - speed * 0.035,
+      up: Math.min(1.8, Math.abs(state.lateral) * 0.1 + speed * 0.012),
+      pitch: -0.35 - speed * 0.012,
       yaw: side * -2.4,
-      roll: side * 3.2,
+      roll: side * 1.8,
       ...t,
+      ...(state.airtime ? { up: state.vertical } : {}),
     },
     { credit: Infinity },
   );
+  if (!w.initialHit) {
+    const { half } = w.body;
+    crease(
+      w,
+      { x: -side * half.x, y: 0, z: front * half.z },
+      clamp(Math.hypot(speed, state.lateral) / 42, 0.25, 1),
+    );
+    if (w.dents[0]) w.initialHit = { ...w.dents[0] };
+  }
   w.burning = kind === "missile";
   game.crash = { since: state.elapsed, wreck: w, kicked: false, lean: 0 };
   game.ram.side = 0;
@@ -72,7 +83,7 @@ export function tumbleOn(state: JoyrideState, input: JoyrideInput, dt: number) {
   const { body } = wreck;
   const steer = clamp(input.steer, -1, 1);
   const ahead = clamp(Number(input.throttle), 0, 1) * 0.6 - clamp(Number(input.brake), 0, 1);
-  if (!body.rest) {
+  if (!body.rest && body.p.y - wreck.reach.y < 0.08) {
     const across = Math.abs(wreck.across) > 15 && steer * wreck.across > 0 ? 0 : steer * LEAN * dt;
     crash.lean += Math.abs(across);
     shove(wreck, wreck.along > 34 && ahead > 0 ? 0 : ahead * REACH_ON * dt, across);
@@ -146,13 +157,17 @@ function recover(state: JoyrideState) {
     return;
   }
   // It comes back beaten straight, so it can take a few more. The price of a crash is the time.
-  state.damage *= 0.5;
+  // Straightening the frame cannot replace metal ground off against the rail.
+  state.damage = game.abrasion + Math.max(0, state.damage - game.abrasion) * 0.5;
   const { s, x } = clearSpot(state, car.s);
+  state.transmission = transmission(RESTART);
   Object.assign(car, { s, x, y: 0, yaw: 0, pitch: 0, roll: 0, steer: 0, speed: RESTART });
   game.wrecks = game.wrecks.filter((w) => w !== wreck);
   game.crash = null;
   game.lastRecovery = state.elapsed;
-  game.shield = state.elapsed + SHIELD;
+  // After repeated wrecks, give Arcade drivers time to merge back into traffic.
+  const merge = state.mode === "arcade" ? clamp((game.crashes - 2) * 0.4, 0, 1.6) : 0;
+  game.shield = state.elapsed + SHIELD + merge;
   if (state.yard === "in") state.yard = "none";
   Object.assign(state.ride, { y: 0, vy: 0, pitch: 0, vp: 0, roll: 0, vr: 0 });
   state.ride.hub.fill(0);

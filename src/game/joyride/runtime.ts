@@ -101,6 +101,7 @@ export async function createRuntime(
     boostFov = 0,
     lift = 0,
     felt = 0,
+    shifted = 0,
     buzz = 0,
     disposed = false;
   const report = frameReport();
@@ -271,6 +272,14 @@ export async function createRuntime(
         hooks.feel(0.25 + 0.5 * force, 0.2, 90 + 90 * force);
       else hooks.feel(0.3 + 0.7 * force, 0.3 + 0.4 * force, 110 + 190 * force);
       buzz = state.elapsed + 0.25;
+    }
+    const box = state.transmission;
+    if (box.changes !== shifted && box.age >= 0.1) {
+      shifted = box.changes;
+      if (box.age < 0.24 && !state.takedown?.crash && state.elapsed >= buzz) {
+        hooks.feel(0.12 + 0.15 * box.load, 0.18, 55);
+        buzz = state.elapsed + 0.08;
+      }
     }
     if (state.elapsed < buzz) return;
     const rough = state.scraping ? 0.35 : Math.max(state.lock * 0.3, state.water * 0.3);
@@ -502,7 +511,7 @@ export async function createRuntime(
         recorder.record(state);
         tape = state.takedown && typeof structuredClone === "function" ? replayTape(state) : null;
         ghostLine = best ? ghostPlayer(best) : null;
-        accumulator = boostFov = lift = felt = buzz = 0;
+        accumulator = boostFov = lift = felt = shifted = buzz = 0;
       }
       audio.resume();
       running = true;
