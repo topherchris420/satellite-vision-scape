@@ -164,7 +164,9 @@ function recover(state: JoyrideState) {
   game.wrecks = game.wrecks.filter((w) => w !== wreck);
   game.crash = null;
   game.lastRecovery = state.elapsed;
-  game.shield = state.elapsed + SHIELD;
+  // After repeated wrecks, give Arcade drivers time to merge back into traffic.
+  const merge = state.mode === "arcade" ? clamp((game.crashes - 2) * 0.4, 0, 1.6) : 0;
+  game.shield = state.elapsed + SHIELD + merge;
   if (state.yard === "in") state.yard = "none";
   Object.assign(state.ride, { y: 0, vy: 0, pitch: 0, vp: 0, roll: 0, vr: 0 });
   state.ride.hub.fill(0);

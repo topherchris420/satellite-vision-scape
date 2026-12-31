@@ -284,7 +284,10 @@ function walls(state: JoyrideState, previousS: number, previousX: number) {
         return;
       }
     }
-    state.damage = Math.min(1, state.damage + STEP * 0.05 * (game?.tune.armour ?? 1));
+    // A long scrape abrades the sill even when the closing speed is small.
+    // Charge by distance once loaded against the rail, including during recovery.
+    const wear = game ? 0.05 + rub * c.speed * 0.012 : 0.05;
+    state.damage = Math.min(1, state.damage + STEP * wear * (game?.tune.armour ?? 1));
   }
 }
 

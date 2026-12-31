@@ -75,7 +75,7 @@ Road handling, take-offs, impacts and recovery share the 120 Hz step. The initia
 - In combat events a ramp can give the suspension up to 6.5 m/s of upward speed. The car then falls at 9.81 m/s². A sideways kick adds no lift, and aftertouch requires ground contact.
 - `panels.ts` models the two strongest contact patches as damped springs on a rigid chassis. Beyond 55 mm of elastic travel the metal keeps a permanent set. Compression drives the visible dents and shortens the collision box along the struck axis. The same impact positions drive sound and debris. The energy readout in a replay is an estimate from the collision impulses, not a vehicle safety measurement.
 
-During a crash, steer the wreck for up to 2.5 seconds in Arcade or 2.9 in Expert. After the first tenth of a second you can spend 16% nitrous for one last directional kick. If you have bodywork left, recover on clear road with half the damage repaired and 2.2 seconds of protection. The clock keeps running.
+During a crash, steer the wreck for up to 2.5 seconds in Arcade or 2.9 in Expert. After the first tenth of a second you can spend 16% nitrous for one last directional kick. If you have bodywork left, recover on clear road with half the damage repaired and 2.2 seconds of protection. In Arcade, repeated crashes extend protection up to 3.8 seconds. Grinding the rail still wears away bodywork. The clock keeps running.
 
 Steer the wreck or kick it into a patrol car for a revenge bonus. If a cruiser runs into the wreck on its own, you earn a pile-up instead. If you held nitrous for slow motion, release it after recovery and press again to fire the next shot.
 
