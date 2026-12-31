@@ -19,7 +19,7 @@ The entire race, including the works yard, traffic, jumps, lamps, signs, helicop
 | Duel | 2.49 km | 72 / 64 s | Start alongside a gold coupé at 86.4 km/h. Cross first before lockdown. |
 | Pursuit | 2.49 km | 72 / 64 s | Dodge the patrol without traffic, side rams or performance upgrades. |
 
-In **Dome Rush** a takedown adds three seconds, a counter or revenge hit adds four and a secondary pile-up adds one. The whole run can earn 20 extra seconds. The HUD reports what was actually added.
+In **Dome Rush** a takedown adds three seconds, a counter or revenge hit adds four and the first hit in a sequence of secondary pile-ups adds one. The whole run can earn 20 extra seconds. The HUD reports what was actually added.
 
 In **Duel** the rival picks gaps in traffic, avoids wrecks, aims for ramps and spends its own nitrous. It can attack you as you draw level. Its acceleration never scales with your lead. Both cars can land on one another. A wrecked opponent keeps moving and can cross the finish while tumbling. It recovers after 2.4 seconds close to its wreck, with 1.4 seconds of protection. If both cars finish on the same simulation step, their crossing times are interpolated.
 
@@ -29,7 +29,7 @@ Each event separates Arcade from Expert and helicopter on from off. Combat event
 
 ## Race the film
 
-Open **Rush** below the driving controls, then choose **Race the film**. You can also open `/joyride?challenge=rush` directly. The cyan Mustang follows the scripted run in the 28-second [Dome Rush film](media/pine-gap-joyride-dome-rush.mp4). Its race time is 21.82 seconds, with ten takedowns and a longest chain of seven. Camera cuts and slow motion stretch the film without changing the race clock.
+Open **Rush** below the driving controls, then choose **Race the film**. You can also open `/joyride?challenge=rush` directly. The cyan Mustang follows the scripted run in the 21-second [Dome Rush film](media/pine-gap-joyride-dome-rush.mp4). Its race time is 20.01 seconds, with ten takedowns and a longest chain of eight. Camera cuts and slow motion stretch the film without changing the race clock.
 
 The setup is Arcade, stock performance, rain and Air One. Your paint and controls stay yours. A negative **Film** gap means you reached this stretch of road sooner. Drive through the ghost freely. At the finish, compare the time, takedowns and longest chain. **Options → Film ghost** hides the car and its live gap. **All events** returns to your previous setup. You earn cash and set personal records on the usual Dome Rush board. The scripted run never counts as your best.
 
@@ -47,7 +47,7 @@ The setup is Arcade, stock performance, rain and Air One. Your paint and control
 | Look back | Hold V | Hold LB | Rear view button |
 | Pause | Esc or P | Menu | Pause button |
 
-**Side ram.** Spend 16% nitrous at 58 km/h or faster with the tyres planted. A tap drives the car sideways for up to 0.23 seconds. The next tap can fire 0.92 seconds after the first. Release and tap again to spend more. Miss near the barrier and the car can roll. Riding the rail slows you down.
+**Side ram.** Spend 16% nitrous at 58 km/h or faster with the tyres planted. A tap drives the car sideways for up to 0.21 seconds. The next tap can fire 0.92 seconds after the first. Release and tap again to spend more. Miss near the barrier and the car can roll. Riding the rail slows you down.
 
 **Spin and counter.** Get your nose level with the other car's rear quarter and strike sideways at speed to spin it out. Hit a car in the last 42% of its warning or during its lunge to counter. A warning wedge shows the threatening side. Aim with the car. The ram has no target lock.
 
@@ -61,6 +61,10 @@ The setup is Arcade, stock performance, rain and Air One. Your paint and control
 
 **Barriers.** In a combat event, steer off the rail as soon as the warning appears. After 0.45 seconds of continuous contact above 68 km/h the energy lost to friction wears through the bodywork. A high-speed grind can wreck the car. Armour slows the damage. The recovery shield protects you from this extra wear.
 
+## Gear changes
+
+The six-speed automatic runs at 120 Hz. Wheel speed, slip and throttle set engine speed and load. The tachometer, shift sounds, seat movement and gamepad pulse follow the same shift. In combat events the change briefly reduces drive torque. A downshift blips the throttle. The gearbox is a separate sound source in the transmission tunnel, with the intake ahead and exhaust outlets behind. Use headphones and try the cockpit camera.
+
 ## Crash physics
 
 Road handling, take-offs, impacts and recovery share the 120 Hz step. The initial ram or launch is tuned for arcade play. Once thrown, each car has its own oriented box, mass, inertia, angular velocity and contact points. The Mustang weighs 1,650 kg, the coupé 1,560 kg, a standard cruiser 2,100 kg and a truck 8,200 kg in the simulation.
@@ -68,7 +72,8 @@ Road handling, take-offs, impacts and recovery share the 120 Hz step. The initia
 - `collision.ts` checks the 15 separating axes of two oriented boxes. It clips overlapping faces into contact patches and finds the closest points on crossing edges. Off-centre impulses account for the angular velocity at the contact, restitution and sliding friction.
 - `wreck.ts`, `debris.ts` and `pileup.ts` handle the ground, rails, traffic and secondary impacts. A high flip can clear a sedan and hit a taller truck. A resting wreck remains an obstacle. Credit for a chain reaction expires.
 - Wheels tear off at the struck corner, inherit the spin and velocity of their hubs and roll on the tread or skid on the sidewall. Loose wheels, panels, bumpers and glass make their own sounds when they land. These parts cannot steer a car or change a score.
-- The strongest contacts leave local dents. Their position also drives the impact sound and ejects debris. The energy readout in a replay is an estimate from the collision impulses, not a vehicle safety measurement.
+- In combat events a ramp can give the suspension up to 6.5 m/s of upward speed. The car then falls at 9.81 m/s². A sideways kick adds no lift, and aftertouch requires ground contact.
+- `panels.ts` models the two strongest contact patches as damped springs on a rigid chassis. Beyond 55 mm of elastic travel the metal keeps a permanent set. Compression drives the visible dents and shortens the collision box along the struck axis. The same impact positions drive sound and debris. The energy readout in a replay is an estimate from the collision impulses, not a vehicle safety measurement.
 
 During a crash, steer the wreck for up to 2.5 seconds in Arcade or 2.9 in Expert. After the first tenth of a second you can spend 16% nitrous for one last directional kick. If you have bodywork left, recover on clear road with half the damage repaired and 2.2 seconds of protection. The clock keeps running.
 
@@ -99,7 +104,7 @@ In **Cockpit**, the rear-view mirror shows the road behind you. Check the wing m
 
 In rain, the two wipers sweep across the curved windscreen in **Cockpit**. The glass clears along each stroke and the droplets build up again. Both blades stay parked in the dry and with **Camera motion** set to **Reduced**.
 
-A big takedown leaves the car for about a second and shows the hit in slow motion. Your own crash slows down too, and holding nitrous slows it further. Both change only how fast you see the simulation, never what happens in it. **Takedown camera** off keeps you in your seat. **Camera motion: Reduced** removes slow motion and cuts altogether.
+A big takedown cuts away for 0.62 seconds. Automatic slow motion lasts 0.12 seconds before easing back to full speed. Hold nitrous to extend slow motion during your own crash. Both change only how fast you see the simulation, never what happens in it. **Takedown camera** off keeps you in your seat. **Camera motion: Reduced** removes slow motion and cuts altogether.
 
 ### Crash replay
 
@@ -204,7 +209,7 @@ The lamps, signs and tunnel ribs in the paint are calculated from their position
 
 ## What only listens
 
-Sound, sparks, smoke, debris, dents, slow motion, camera, rumble, the HUD and the ghost read the simulation and never write to it. `tests/joyride-kit.test.ts` runs a chase with and without them and compares the results, and `tests/joyride-director.test.ts` does the same for slow motion.
+Sound, sparks, smoke, debris, slow motion, camera, rumble, the HUD and the ghost read the simulation and never write to it. `tests/joyride-kit.test.ts` runs a chase with and without them and compares the results, and `tests/joyride-director.test.ts` does the same for slow motion.
 
 - The Mustang's dents move body vertices. Instanced wrecks carry two local impact sites into the colour and shadow shaders.
 - The ghost is your fastest escape in this browser, stored as ten poses a second (about 11 kB). It is one draw call.

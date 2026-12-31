@@ -15,6 +15,7 @@ import {
   aircraftSound,
   burst,
   crush,
+  gearMesh,
   horn,
   jet,
   passing,
@@ -48,7 +49,7 @@ const outside = { radius: 15, level: 1, bounce: true };
 /** Everything tied to a point in the world. Only the radio, music, lock and
  * score cues bypass this stage. Positions come from the interpolated frame. */
 export class Uproar {
-  private readonly gears = drivetrain();
+  private changes = 0;
   private readonly transmission = drivetrain();
   private readonly tips = { ...outside, axis: new Vector3() };
   private readonly turbo;
@@ -97,7 +98,7 @@ export class Uproar {
     this.bangs = this.hit = this.blasts = this.made = 0;
     this.lastStrike = -1;
     this.ram = -9;
-    this.gears.reset();
+    this.changes = 0;
     this.transmission.reset();
     this.hornUntil.clear();
     this.landingSounds.reset();
@@ -113,11 +114,11 @@ export class Uproar {
     this.made = game?.made ?? 0;
     this.lastStrike = this.strike(state).index;
     this.ram = game?.ram.fired ?? -9;
+    this.changes = state.transmission.changes;
   }
 
   private own(
     r: JoyrideState,
-    dt: number,
     pace: number,
     body: Object3D,
     clips: { motor?: AudioBuffer; boost?: AudioBuffer },
@@ -126,16 +127,11 @@ export class Uproar {
     const { stage, noise } = this;
     const speed = Math.abs(car.speed);
     const air = r.airtime > 0;
-    const pedal = boosting
-      ? 1
-      : air
-        ? 0.4
-        : braking
-          ? 0
-          : 0.72 * Math.max(0, Math.min(1, (r.acceleration + 9) / 14));
-    const { rpm, load, shifted } = this.gears.update(dt, speed, pedal, air, Number(drifting));
+    const { rpm, load, changes, direction, age, gear } = r.transmission;
+    const shifted = changes > this.changes && age < 0.24 ? direction : 0;
+    this.changes = changes;
     const thrown = r.takedown?.crash;
-    const hz = 12.5 + 96 * rpm,
+    const hz = thrown ? 15 : Math.max(13, 117 * rpm - 5.5),
       gain = (thrown ? 0.22 : 1) * (0.095 + 0.195 * load);
     stage.loop("intake", contact(body, 0, 0.78, 1.31), motor, intake, {
       hz,
@@ -162,11 +158,33 @@ export class Uproar {
         });
       }
     }
-    if (shifted && !thrown)
-      stage.once(contact(body, 0, 0.35, 0.26), ground, 0.3, (v) => {
-        ping(v, shifted > 0 ? 113 : 168, 51, 0.16, 0.23);
-        burst(v, noise, 1340, 270, 0.23, 0.002, 0.12);
+    // The helical mesh follows input shaft speed. The gear selector and
+    // driveline take-up are separate from exhaust pressure at the rear.
+    stage.loop("transaxle", contact(body, 0, 0.32, 0.08), ground, gearMesh, {
+      hz: hz * (12 + gear),
+      gain:
+        thrown || air
+          ? 0
+          : Math.min(1, speed / 14) * (0.009 + 0.017 * load) * r.transmission.clutch,
+      cutoff: 1600 + 1800 * load,
+      pace,
+    });
+    if (shifted && !thrown) {
+      const up = shifted > 0;
+      const bite = (up ? 0.115 : 0.155) / pace;
+      stage.once(contact(body, 0.06, 0.42, 0.14), ground, 0.5, (v) => {
+        burst(v, noise, 3900, 940, 0.34, 0.001, 0.046, 0, "bandpass");
+        ping(v, up ? 348 : 418, 175, 0.11, 0.054);
+        burst(v, noise, 2050, 460, 0.46, 0.002, 0.083, 0.038 / pace);
+        ping(v, up ? 135 : 164, 49, 0.31, 0.21, bite);
+        burst(v, noise, 810, 145, 0.47, 0.003, 0.13, bite);
       });
+      if (up && (boosting || r.acceleration > 0))
+        stage.once(contact(body, -0.49, 0.29, -2.15), motor, 0.32, (v) => {
+          burst(v, noise, 1430, 220, 0.39, 0.002, 0.125, 0.026);
+          ping(v, 114, 41, 0.21, 0.14, 0.03);
+        });
+    }
     const ram = r.takedown?.ram;
     if (ram && ram.fired > this.ram) {
       this.ram = ram.fired;
@@ -413,7 +431,7 @@ export class Uproar {
   ) {
     const pace = dt > 0 ? 0.48 + (0.52 * lapse) / dt : 1;
     this.stage.begin(r, camera, dt, view, dt > 0 ? lapse / dt : 0, body);
-    const rain = this.own(r, lapse, pace, body, clips);
+    const rain = this.own(r, pace, body, clips);
     this.fleet(r, pace, lapse);
     this.airborne(r, pace);
     this.debris(r, body, pace, camera);

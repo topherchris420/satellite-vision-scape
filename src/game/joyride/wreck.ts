@@ -1,3 +1,4 @@
+import { flexPanels, loadPanel } from "./panels";
 import { Euler, Matrix4, Quaternion, Vector3 } from "three";
 import { CONTAINERS, heading, HALF_WIDTH, locate, path, YARD } from "./course";
 import { collide } from "./collision";
@@ -18,7 +19,7 @@ export const CARS: Record<WreckKind, { half: Vector3; lift: number; mass: number
   truck: { half: new Vector3(1.2, 1.5, 3.9), lift: 1.68, mass: 8200 },
 };
 /** Sheet steel on wet asphalt. */
-const STEEL: Stuff = { bounce: 0.24, friction: 0.62, air: 0.1, settle: 0.45, solid: true };
+const STEEL: Stuff = { bounce: 0.11, friction: 0.62, air: 0.1, settle: 0.45, solid: true };
 /** Radians a second. A car never spins faster than this, however it was hit. */
 const SPIN = 13;
 /** Metres behind you at which a wreck is dropped. */
@@ -47,9 +48,8 @@ const point = new Vector3(),
   inverse = new Quaternion();
 
 /** Keep pressure on a bent panel local to it. A pile-up can repeatedly hit
- * the same end, or fold the other end as the car spins. No cosmetic change
- * goes back into the inertia tensor, collision shape or score. */
-function crease(w: Wreck, local: Vec, force: number) {
+ * the same end, or fold the other end as the car spins. */
+export function crease(w: Wreck, local: Vec, force: number) {
   if (force < 0.18) return;
   const { dents } = w;
   const { half } = w.body;
@@ -59,10 +59,12 @@ function crease(w: Wreck, local: Vec, force: number) {
   p.clamp(ax.copy(half).negate(), half);
   const near = dents.find((dent) => p.distanceToSquared(dent) < 0.85 ** 2);
   if (near) {
+    loadPanel(near, force);
     near.force = Math.min(1, Math.hypot(near.force, force));
     return;
   }
   const next = { x: p.x, y: p.y, z: p.z, force };
+  loadPanel(next, force);
   if (dents.length < 2) dents.push(next);
   else {
     const light = dents[0].force < dents[1].force ? 0 : 1;
@@ -228,7 +230,9 @@ export function roll(state: JoyrideState, dt: number): number {
     );
   for (const w of game.wrecks) {
     const { body } = w;
+    flexPanels(w, CARS[w.kind].half, dt);
     if (body.rest) {
+      measure(w);
       w.along = w.across = 0;
       continue;
     }

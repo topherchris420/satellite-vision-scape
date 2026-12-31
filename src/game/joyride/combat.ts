@@ -49,33 +49,35 @@ function meet(state: JoyrideState, c: Civilian) {
   if (Math.abs(ds) > long - Math.max(1.2, closing / 40) && ds > 0 && !glance && !shielded) {
     if (!through) {
       const speed = car.speed;
-      const hard = c.kind === "truck" ? 0.32 : 0.6;
+      // Common normal impulse with little restitution after the crumple zones yield.
+      const share = CARS[c.kind].mass / (CARS.mustang.mass + CARS[c.kind].mass);
+      const impulseSpeed = 1.09 * closing;
+      const otherSpeed = c.speed + impulseSpeed * (1 - share);
       crashOut(
         state,
         "traffic",
         {
-          along: speed * hard + c.speed * 0.2,
+          along: speed - impulseSpeed * share,
           across: -way * (3 + deep * 1.5) + state.lateral * 0.4,
-          up: 5 + closing * 0.055,
-          pitch: 2 + closing * 0.045,
+          up: clamp(closing * 0.04, 0, 2.6),
+          pitch: Math.min(2.2, closing * 0.032),
         },
         way,
         1,
       );
       if (c.kind === "truck") {
-        // The truck barely notices. It stops, and someone will have to explain.
         c.cruise = 0;
-        c.speed *= 0.6;
+        c.speed = otherSpeed;
         bang(game, state.elapsed, c.s - size.long * Math.sign(ds), c.x, 1.2, 1);
       } else
         scatter(
           state,
           c,
           {
-            along: c.speed * 0.3 + speed * 0.4,
+            along: otherSpeed,
             across: way * 5,
-            up: 5,
-            pitch: -3,
+            up: Math.min(2, closing * 0.035),
+            pitch: -1.4,
             yaw: way * 3,
             roll: way * 3,
           },
@@ -91,8 +93,8 @@ function meet(state: JoyrideState, c: Civilian) {
       {
         along: car.speed + 5 + closing * 0.3 * ram,
         across: lane,
-        up: 3.2 + closing * 0.07,
-        pitch: -2.2 - closing * 0.05,
+        up: Math.max(0, closing * 0.035),
+        pitch: -0.55 - closing * 0.02,
         yaw: way * 2.2,
         roll: lane * 0.5,
       },
@@ -112,7 +114,7 @@ function meet(state: JoyrideState, c: Civilian) {
   const force = clamp(Math.abs(closing) / 60 + Math.abs(state.lateral) / 14, 0.15, 0.8);
   if (c.kind === "truck" && room) {
     car.x = beside;
-    state.lateral = -way * (2 + 3 * force);
+    state.lateral = -way * (1 + 2 * force);
     if (!shielded) car.speed *= 0.93;
   } else {
     scatter(
@@ -121,10 +123,10 @@ function meet(state: JoyrideState, c: Civilian) {
       {
         along: c.speed * 0.8 + (against ? 4 : 2),
         across: way * (3.5 + Math.abs(state.lateral) * 0.7 * ram),
-        up: 1.6 + 2.5 * force,
+        up: 1.3 * force,
         pitch: -0.6,
         yaw: way * (against ? -5 : 4),
-        roll: way * (2 + 3 * force),
+        roll: way * (1 + 2 * force),
       },
       // Only a door you meant to use counts.
       state.lateral * way > 2.5,
@@ -159,20 +161,20 @@ function plough(state: JoyrideState, w: Wreck) {
       {
         along: car.speed * 0.6,
         across: -way * 4 + state.lateral * 0.4,
-        up: 6 + closing * 0.05,
-        pitch: 3.4,
+        up: Math.min(2.4, closing * 0.04),
+        pitch: 1.5,
       },
       way,
       1,
     );
-    shove(w, closing * 0.35, way * 3, 2.5);
+    shove(w, closing * 0.35, way * 3, 0.7);
     return;
   }
   // Pushed aside rather than driven through.
   const push = Math.max(0, closing);
   if (push > 1 || state.lateral * way > 1) {
     const share = CARS[w.kind].mass / (CARS[w.kind].mass + 1650);
-    shove(w, push * 0.55, way * (2.5 + push * 0.12), Math.min(2.4, push * 0.07));
+    shove(w, push * 0.55, way * (2.5 + push * 0.12), Math.min(0.6, push * 0.018));
     if (push > 4 && state.elapsed - state.lastTag > 0.3) {
       state.lastTag = state.elapsed;
       if (!soft) car.speed -= push * share * 0.42;
@@ -247,8 +249,8 @@ function launchOver(motion: Throw, energy: number, mass: number) {
   const up = Math.max(0, motion.up);
   // After the bumper folds there is nothing left to lift with. This also
   // keeps an eight-tonne truck lower than a saloon at the same speed.
-  const lift = (0.24 * Math.min(energy, 560000)) / mass;
-  motion.up = Math.max(up, Math.min(8, Math.sqrt(up * up + lift)));
+  const lift = (0.024 * Math.min(energy, 560000)) / mass;
+  if (motion.up > -0.5) motion.up = Math.max(up, Math.min(3.2, Math.sqrt(up * up + lift)));
   return motion;
 }
 
@@ -257,6 +259,7 @@ function friendlyFire(state: JoyrideState) {
   const game = state.takedown!;
   for (; game.seen < state.blasts.length; game.seen++) {
     const b = state.blasts[game.seen];
+    const existing = game.made;
     const reach = (s: number, x: number) =>
       Math.hypot(Math.max(0, Math.abs(s - b.s) - 2.3), Math.max(0, Math.abs(x - b.x) - 0.95));
     for (const [i, u] of state.police.entries()) {
@@ -267,7 +270,7 @@ function friendlyFire(state: JoyrideState) {
       fell(state, i, "missile", {
         along: u.speed * 0.6 + Math.sign(u.s - b.s) * 5 * force,
         across: way * 7 * force,
-        up: 9 * force + 2,
+        up: 4.5 * force,
         pitch: 3 * Math.sign(b.s - u.s || 1),
         yaw: 2,
         roll: way * 5,
@@ -282,7 +285,7 @@ function friendlyFire(state: JoyrideState) {
         {
           along: c.speed * 0.5,
           across: Math.sign(c.x - b.x) * 6,
-          up: 7,
+          up: 3.5,
           pitch: 2,
           yaw: 3,
           roll: 3,
@@ -291,8 +294,9 @@ function friendlyFire(state: JoyrideState) {
       ).burning = true;
     }
     for (const w of game.wrecks) {
+      if (w.id >= existing) continue; // already received this blast on conversion
       const gap = reach(w.body.s, w.x);
-      if (gap < 6) shove(w, 0, (Math.sign(w.x - b.x) || 1) * (6 - gap), 1.4 * (6 - gap));
+      if (gap < 6) shove(w, 0, (Math.sign(w.x - b.x) || 1) * (6 - gap), 0.6 * (6 - gap));
     }
   }
 }
@@ -325,7 +329,7 @@ export function combat(state: JoyrideState, previousS: number, heat: number, dt:
   // The missile that found you does more than slow you down here.
   if (state.lastStruck === state.elapsed && !game.crash) {
     const last = state.impacts.at(-1);
-    crashOut(state, "missile", { up: 8.5, pitch: 3.6 }, last?.x || 1, last?.z ?? 1);
+    crashOut(state, "missile", { up: 4, pitch: 2 }, last?.x || 1, last?.z ?? 1);
   }
   traffic(state, dt);
   nerve(state, previousS, dt);
@@ -341,7 +345,7 @@ export function combat(state: JoyrideState, previousS: number, heat: number, dt:
   // No bodywork left. It lets go of the road one last time.
   if (state.damage >= 1 && !game.crash) {
     game.shield = 0;
-    crashOut(state, "wall", { up: 6, pitch: 3 }, Math.sign(state.lateral) || 1, 1);
+    crashOut(state, "wall", { up: 0, pitch: 1 }, Math.sign(state.lateral) || 1, 1);
   }
   if (state.status === "running") arrest(state, dt);
 }

@@ -4,7 +4,7 @@ import { CONTAINERS, HALF_WIDTH, locate, rightEdge } from "../src/game/joyride/c
 import { STOCK } from "../src/game/joyride/garage";
 import type { JoyrideState, Rider, WreckKind } from "../src/game/joyride/model";
 import { newRun, STEP } from "../src/game/joyride/simulation";
-import { launch, roll, type Throw } from "../src/game/joyride/wreck";
+import { CARS, launch, roll, type Throw } from "../src/game/joyride/wreck";
 
 const FLIP: Throw = { along: 45, across: 6, up: 6, pitch: -3, yaw: 3, roll: 7 };
 const at = (s: number, x: number): Rider => ({
@@ -70,7 +70,7 @@ describe("wrecks", () => {
     for (const d of w.dents) {
       expect(d.force).toBeLessThanOrEqual(1);
       for (const k of ["x", "y", "z"] as const)
-        expect(Math.abs(d[k])).toBeLessThanOrEqual(w.body.half[k]);
+        expect(Math.abs(d[k])).toBeLessThanOrEqual(CARS[w.kind].half[k]);
     }
   });
 
@@ -93,7 +93,7 @@ describe("wrecks", () => {
     let lowest = 1,
       high = 0;
     const state = newRun("arcade", false, STOCK);
-    const w = launch(state, "cruiser", at(540, 0), FLIP);
+    const w = launch(state, "cruiser", at(540, 0), { ...FLIP, pitch: -1, yaw: 1 });
     for (let i = 0; i < 360; i++) {
       state.elapsed += STEP;
       roll(state, STEP);

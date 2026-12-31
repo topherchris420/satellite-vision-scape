@@ -35,12 +35,12 @@ export function tapRam(state: JoyrideState, input = 0) {
     ram.side = side;
     if (crash) {
       // One last shot from the wreck. It may be upside down. The impulse at
-      // the rear rotates it as it lifts, even when it has just come to rest.
+      // the rear spins it sideways, even when it has just come to rest.
       const w = crash.wreck;
       crash.kicked = true;
       ram.kicks++;
-      shove(w, Math.max(0, Math.min(10, 38 - w.along)), side * 10, 4.8);
-      w.body.spin.add(roadVector(w.body.s, side * 3, 1.8, -side * 1.6, offset));
+      shove(w, Math.max(0, Math.min(4, 32 - w.along)), side * 9);
+      w.body.spin.add(roadVector(w.body.s, side * 0.35, 0, -side * 1.6, offset));
       bang(game, state.elapsed, w.body.s, w.x, w.body.p.y, 0.75);
     }
   }

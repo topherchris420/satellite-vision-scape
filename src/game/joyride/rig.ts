@@ -74,7 +74,13 @@ export function cameraRig() {
         kick += kickRate * h;
       }
       const follow = 1 - Math.exp(-time * 4);
-      pose.back += (clamp(state.acceleration * 0.06, -0.85, 1.15) - pose.back) * follow;
+      // Short fore-aft motion as the driver loads the belt, then the seat.
+      const box = state.transmission;
+      const belt =
+        box.age < 0.24 && !state.takedown?.crash
+          ? -0.095 * Math.sin((Math.PI * 2 * box.age) / 0.24) * Math.exp(-box.age * 3)
+          : 0;
+      pose.back += (clamp(state.acceleration * 0.06 + belt, -0.85, 1.15) - pose.back) * follow;
       lag += (clamp(-state.lateral * 0.075, -0.75, 0.75) - lag) * follow;
       pose.side = clamp(pose.side, -0.5, 0.5);
       pose.up = clamp(pose.up, -0.5, 0.25);

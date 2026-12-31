@@ -220,7 +220,7 @@ export function Briefing({
           <>
             Start at 144 km/h. {action}. Earn {rushPrize("slam")} s per takedown,{" "}
             {rushPrize("counter")} s for counters or revenge and {rushPrize("pileup")} s for
-            pile-ups. Bank up to {RUSH_BANK} s.
+            the first hit in a pile-up. Bank up to {RUSH_BANK} s.
           </>
         ) : event === "duel" ? (
           <>

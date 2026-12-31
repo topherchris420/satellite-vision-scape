@@ -2,7 +2,7 @@ import recording from "./domeRush.json";
 import type { Ghost } from "./ghost";
 import type { Settings } from "./settings";
 
-/** The race clock and poses behind the 28-second film, before cinematic slow motion. */
+/** The race clock and poses behind the 21-second film, before cinematic slow motion. */
 export const FILM_RUN = recording;
 export const FILM_GHOST: Ghost = { ...recording.ghost, mode: "arcade" };
 

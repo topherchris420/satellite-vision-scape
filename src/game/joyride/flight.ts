@@ -6,7 +6,7 @@ const GRAVITY = 9.81;
 /** Follow the actual ramp surface and launch with the vertical component of
  * the distance covered this step. A car that drives off the side just drops.
  * Returns the downward speed on touchdown, otherwise zero. */
-export function flight(car: Rider, f: Flight, previous: number, dt: number) {
+export function flight(car: Rider, f: Flight, previous: number, dt: number, combat = false) {
   if (f.airtime > 0) {
     f.airtime += dt;
     car.y += f.vertical * dt - 0.5 * GRAVITY * dt * dt;
@@ -27,6 +27,9 @@ export function flight(car: Rider, f: Flight, previous: number, dt: number) {
   const offEdge = Math.abs(car.x - r.x) > r.width / 2;
   if (car.s >= r.s || offEdge) {
     f.vertical = offEdge ? 0 : (slope * (car.s - previous)) / dt;
+    // In combat events the suspension takes up the excess kick at the lip.
+    // Limit takeoff, never the ballistic arc or the speed of the fall.
+    if (combat) f.vertical = Math.min(f.vertical, 6.5);
     f.airtime = dt;
   }
   return 0;

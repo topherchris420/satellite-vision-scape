@@ -165,6 +165,20 @@ export const tailpipe = (side: -1 | 1, buffer: AudioBuffer, clock: () => number)
   };
 };
 
+export function gearMesh(v: Voice) {
+  const volume = level(v);
+  const band = filter(v, "lowpass", 1400, 0.7, volume);
+  const primary = oscillator(v, "sine", 550, band);
+  const harmonic = oscillator(v, "triangle", 1100, band);
+  return ({ hz, gain, cutoff, pace }: Units) => {
+    const now = v.ctx.currentTime;
+    follow(primary.frequency, hz * pace, now, 0.018);
+    follow(harmonic.frequency, 2 * hz * pace, now, 0.018);
+    follow(band.frequency, cutoff, now);
+    follow(volume.gain, gain, now, 0.014);
+  };
+}
+
 export const tyre = (buffer: AudioBuffer) => (v: Voice) => {
   const tread = level(v),
     squeal = level(v);

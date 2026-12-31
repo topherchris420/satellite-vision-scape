@@ -117,9 +117,12 @@ export function fell(
   game.chain = links;
   game.bestChain = Math.max(game.bestChain, links);
   game.cash += pay(how, links);
-  const bonus = game.rush
-    ? Math.min(rushPrize(how), Math.max(0, RULES[state.mode].rush + RUSH_BANK - state.limit))
-    : 0;
+  // A cascade pays once on the clock. Each individual wreck still scores.
+  const repeat = how === "pileup" && game.log.at(-1)?.how === "pileup";
+  const bonus =
+    game.rush && !repeat
+      ? Math.min(rushPrize(how), Math.max(0, RULES[state.mode].rush + RUSH_BANK - state.limit))
+      : 0;
   game.log.push({
     t: state.elapsed,
     how,
@@ -174,7 +177,7 @@ export function burst(
       {
         along: along * 0.62,
         across: way * (4 + along * 0.06),
-        up: 3.6 + along * 0.035,
+        up: 1 + along * 0.02,
         pitch: -1.6,
         yaw: way * 3.4,
         roll: way * 4.2,

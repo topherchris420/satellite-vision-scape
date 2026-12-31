@@ -7,11 +7,11 @@ import type { JoyrideState, Wreck } from "./model";
  * run and never writes to it: the clock that the records are kept by is the
  * race's own, so slow motion costs nothing and gains nothing.
  */
-const SLOW = 0.24;
+const SLOW = 0.28;
 /** Seconds of your own time that a takedown is shown for, and until the next may be. */
-const SHOWN = 1.15;
+const SHOWN = 0.62;
 const REST = 4;
-const EASE = 0.4;
+const PUNCH = 0.12;
 
 export type Cut = "takedown" | "crash";
 export interface Choice {
@@ -112,19 +112,17 @@ export function director() {
         const ready = choice.cuts && crashed < 0 && clock - rested > REST && !cut;
         const next = ready && w && fresh.how !== "pileup" ? stage(state, w) : null;
         if (next) cut = next;
-        else dip = clock;
+        else if (choice.cuts && !cut && crashed < 0 && clock - dip > 1) dip = clock;
       }
       if (cut && (clock - cut.since > SHOWN || !find(state, cut.wreck))) {
         cut = null;
         rested = clock;
       }
       let goal = 1;
-      if (crashed >= 0) goal = clock - crashed < 1 ? 0.3 : choice.hold ? 0.42 : 0.86;
-      else if (cut) goal = SLOW;
-      // Time comes back over a moment, so you have the road again before the speed.
-      else if (clock - rested < EASE) goal = 0.45;
-      if (clock - dip < 0.24) goal = Math.min(goal, 0.32);
-      pace += (goal - pace) * (1 - Math.exp(-dt * (goal < pace ? 26 : 7)));
+      // Let the camera follow the impact, but restore real time during the shot.
+      if (crashed >= 0) goal = clock - crashed < PUNCH ? SLOW : choice.hold ? 0.42 : 1;
+      else if (clock - (cut?.since ?? dip) < PUNCH) goal = SLOW;
+      pace += (goal - pace) * (1 - Math.exp(-dt * (goal < pace ? 32 : 18)));
       return pace;
     },
     /**

@@ -328,7 +328,14 @@ export function fleetArt(
     batch.fate.set([look.burn, look.lost, half.z, half.y * 2.1], i * 4);
     for (let j = 0; j < batch.dents.length; j++) {
       const d = w?.dents[j];
-      if (d) batch.dents[j].setXYZW(i, d.x, d.y + CARS[kind].lift, d.z, d.force);
+      if (d)
+        batch.dents[j].setXYZW(
+          i,
+          d.x,
+          d.y + CARS[kind].lift,
+          d.z,
+          d.depth === undefined ? d.force : Math.sqrt(d.depth / 0.41),
+        );
       else batch.dents[j].setXYZW(i, 0, 0, 0, 0);
     }
   }

@@ -1,3 +1,4 @@
+import { transmission } from "../src/game/joyride/drivetrain";
 import { describe, expect, test } from "bun:test";
 import { prompt } from "../src/components/joyride/instruments";
 import { GRIND_GRACE, grindWear } from "../src/game/joyride/contacts";
@@ -14,6 +15,7 @@ const gas = { ...idle, throttle: true };
 function openRoad() {
   const r = newRun("arcade", false, STOCK);
   r.car.speed = 42;
+  r.transmission = transmission(r.car.speed);
   r.car.s = 520;
   const game = r.takedown!;
   game.met = game.road.length;

@@ -15,10 +15,10 @@ const films = [
     id: "rush",
     title: "Dome Rush",
     label: "Rush",
-    duration: "0:28",
+    duration: "0:21",
     src: rush,
     poster: rushPoster,
-    note: "Ten takedowns, one crash and a seven-hit chain. This scripted sprint was captured frame by frame with WebGPU and the in-game cameras. Wear headphones for the binaural game audio. Contains flashing lights.",
+    note: "Ten takedowns, one crash and an eight-hit chain. This scripted sprint was captured frame by frame with WebGPU and the in-game cameras. Wear headphones for the binaural game audio. Contains flashing lights.",
   },
   {
     id: "cinematic",
