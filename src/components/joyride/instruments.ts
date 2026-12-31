@@ -17,7 +17,7 @@ import { GRIND_GRACE, GRIND_SPEED } from "@/game/joyride/contacts";
 import { holeAhead } from "@/game/joyride/craters";
 import type { Cut } from "@/game/joyride/director";
 import { FACILITY } from "@/game/joyride/facility";
-import { RAM_COST, RAM_MIN, RAM_WAIT, ramReady } from "@/game/joyride/ram";
+import { COUNTER_TELL, RAM_COST, RAM_MIN, RAM_WAIT, ramReady } from "@/game/joyride/ram";
 import type { How, JoyrideState, TakedownEvent } from "@/game/joyride/model";
 import { strikeClock } from "@/game/joyride/presentation";
 import type { Settings } from "@/game/joyride/settings";
@@ -266,7 +266,13 @@ export function prompt(r: JoyrideState, slow = false): Message {
     return ["STEER " + leaving, game.railTime > GRIND_GRACE ? pink : amber, "Rail damage"];
   }
   const won = game?.log.at(-1);
-  if (won && recent(won.t, game!.crash ? 0.6 : 1.25))
+  // When the camera hands back control of the view, don't let the reward
+  // banner cover the next counter or the way off a missile marker.
+  if (
+    won &&
+    recent(won.t, game!.crash ? 0.6 : 1.25) &&
+    (game!.crash || (!threat(r) && !strike(r)))
+  )
     return [won.rival ? "RIVAL DOWN" : chained(won.chain), won.rival ? amber : acid, earned(won)];
   if (game?.crash)
     return ["CRASHED", pink, "Steer into a cruiser" + (slow ? ". Hold nitro to slow time" : "")];
@@ -374,6 +380,8 @@ export interface Readout {
   rival?: string;
   /** The camera has left the car. */
   cut?: Cut | null;
+  /** The lesson takes the place of the race clock, rewards and instructions. */
+  practice?: boolean;
   settings: Pick<Settings, "hud" | "contrast" | "captions" | "motion">;
 }
 
@@ -381,7 +389,7 @@ export interface Readout {
 export function instruments(
   canvas: HTMLCanvasElement,
   r: JoyrideState,
-  { touch, pad, view, fps, gap, rival, cut, settings }: Readout,
+  { touch, pad, view, fps, gap, rival, cut, practice, settings }: Readout,
 ) {
   const g = canvas.getContext("2d");
   if (!g) return;
@@ -460,148 +468,150 @@ export function instruments(
   shade.addColorStop(1, "#07041dcc");
   g.fillStyle = shade;
   g.fillRect(0, 0, w, h);
-  g.save();
-  g.translate(margin, top);
-  g.scale(size, size);
-  if (settings.contrast) {
-    g.fillStyle = solid;
-    g.fillRect(-10, -10, 184, gap !== undefined || fps !== undefined ? 132 : 110);
-  }
-  const start = r.takedown?.rush ? YARD.start : 0;
-  const progress = Math.max(0, (r.car.s - start) / (LENGTH - start));
-  const t = Math.ceil(Math.max(0, r.limit - r.elapsed) * 10);
-  const clock =
-    Math.floor(t / 600) + ":" + String(Math.floor(t / 10) % 60).padStart(2, "0") + "." + (t % 10);
-  const prize = r.takedown?.log.at(-1);
-  const added = prize?.bonus && r.elapsed - prize.t < 0.85;
-  text(clock, 0, 30, 39, added ? acid : t <= (r.takedown?.rush ? 65 : 120) ? pink : white, "left");
-  const duel = r.takedown?.duel;
-  const place = r.car.s >= r.police[0].s ? "1 / 2" : "2 / 2";
-  text(duel ? place : Math.round(progress * 100) + "%", 164, 28, 24, acid, "right");
-  g.fillStyle = "#fff5";
-  g.fillRect(0, 38, 164, 5);
-  g.fillStyle = acid;
-  g.fillRect(0, 38, 164 * progress, 5);
-  if (duel) {
-    const x = Math.max(0, Math.min(1, r.police[0].s / LENGTH)) * 164;
-    g.fillStyle = ink;
-    g.fillRect(x - 3.5, 33, 7, 14);
-    g.fillStyle = amber;
-    g.fillRect(x - 2, 34, 4, 12);
-  }
-  const downs = r.takedown?.log.length;
-  text(
-    duel
-      ? duelGap(r).toUpperCase()
-      : downs === undefined
-        ? "JUMPS   " + r.jumps + " / 3"
-        : "TAKEDOWNS   " + downs,
-    0,
-    65,
-    18,
-    duel ? amber : white,
-    "left",
-  );
-  text(view.toUpperCase(), 164, 65, 18, cyan, "right");
-  // Bodywork empties as the car takes hits. Notches keep it readable without the colour.
-  const body = 1 - r.damage;
-  for (let i = 0; i < 10; i++) {
-    g.fillStyle = i < body * 10 - 0.05 ? (body < 0.45 ? pink : white) : "#ffffff3d";
-    g.fillRect(62 + i * 10.3, 77, 8, 7);
-  }
-  text("BODY", 0, 86, 18, white, "left");
-  if (gap !== undefined)
-    text(
-      (rival ? rival.toUpperCase() : "BEST RUN") +
-        "  " +
-        (gap < 0 ? "−" : "+") +
-        Math.abs(gap).toFixed(2) +
-        " s",
-      0,
-      108,
-      18,
-      cyan,
-      "left",
-    );
-  if (fps !== undefined)
-    text(
-      (fps ? fps.toFixed(1) : "···") + " FPS",
-      gap === undefined ? 0 : 164,
-      gap === undefined ? 108 : 128,
-      17,
-      cyan,
-      gap === undefined ? "left" : "right",
-    );
-  g.restore();
-  g.save();
-  g.translate(w - margin, top);
-  g.scale(size, size);
-  if (settings.contrast) {
-    g.fillStyle = solid;
-    g.fillRect(-166, -10, 176, r.takedown ? 130 : 96);
-  }
-  for (let j = 0; j < 5; j++) {
-    g.beginPath();
-    for (let i = 0; i < 10; i++) {
-      const a = (i * tau) / 10,
-        rad = i % 2 ? 6 : 14;
-      g.lineTo(-142 + j * 32 + Math.sin(a) * rad, 14 - Math.cos(a) * rad);
-    }
-    g.closePath();
-    g.fillStyle = j < r.stars ? pink : "#0e0b2277";
-    g.fill();
-    g.strokeStyle = j < r.stars ? "#ff9dc3" : "#ffffff90";
-    g.lineWidth = 1.2;
-    g.stroke();
-  }
-  text(Math.floor(r.score).toLocaleString("en-US") + " PTS", 0, 53, 27, white, "right");
-  text(
-    r.takedown
-      ? "$" + r.takedown.cash.toLocaleString("en-US")
-      : "DRIFT  " + Math.floor(r.driftPoints).toLocaleString("en-US"),
-    0,
-    r.takedown ? 79 : 75,
-    r.takedown ? 24 : 18,
-    acid,
-    "right",
-  );
   const game = r.takedown;
   const ramKey = (side: number) =>
     touch ? "RAM " + word(side) : pad ? "RS " + word(side) : side < 0 ? "Q" : "E";
   const buttons = touch ? "READY" : pad ? "RS" : "Q / E";
   const ready = ramReady(r);
-  if (game) {
-    const links = chain(r);
-    const last = game.log.at(-1);
-    if (last && links) {
-      const remaining = 1 - (r.elapsed - last.t) / CHAIN_WINDOW;
-      text("CHAIN  ×" + links, -158, 78, 18, remaining < 0.2 ? amber : white, "left");
-      g.fillStyle = "#ffffff36";
-      g.fillRect(-158, 85, 158, 3);
-      g.fillStyle = remaining < 0.2 ? amber : acid;
-      g.fillRect(-158, 85, 158 * remaining, 3);
+  if (!practice) {
+    g.save();
+    g.translate(margin, top);
+    g.scale(size, size);
+    if (settings.contrast) {
+      g.fillStyle = solid;
+      g.fillRect(-10, -10, 184, gap !== undefined || fps !== undefined ? 132 : 110);
     }
-    const status = ready
-      ? (game.crash ? "WRECK KICK" : "SIDE RAM") + "   " + buttons
-      : game.crash?.kicked
-        ? "KICK SPENT"
-        : r.nitro < RAM_COST
-          ? "RAM   LOW NITRO"
-          : r.car.speed < RAM_MIN
-            ? "RAM   58 KM/H"
-            : r.airtime || r.ramp >= 0
-              ? "RAM   IN AIR"
-              : "RAM   CHARGING";
-    text(status, 0, 108, 17, ready ? cyan : "#dee3ea", "right");
-    g.fillStyle = ready ? cyan : "#ffffff78";
-    g.fillRect(
-      -110,
-      113,
-      ready ? 110 : 110 * Math.min(1, r.nitro / RAM_COST, (r.elapsed - game.ram.fired) / RAM_WAIT),
-      2,
+    const start = r.takedown?.rush ? YARD.start : 0;
+    const progress = Math.max(0, (r.car.s - start) / (LENGTH - start));
+    const t = Math.ceil(Math.max(0, r.limit - r.elapsed) * 10);
+    const clock =
+      Math.floor(t / 600) + ":" + String(Math.floor(t / 10) % 60).padStart(2, "0") + "." + (t % 10);
+    const prize = r.takedown?.log.at(-1);
+    const added = prize?.bonus && r.elapsed - prize.t < 0.85;
+    text(clock, 0, 30, 39, added ? acid : t <= (r.takedown?.rush ? 65 : 120) ? pink : white, "left");
+    const duel = r.takedown?.duel;
+    const place = r.car.s >= r.police[0].s ? "1 / 2" : "2 / 2";
+    text(duel ? place : Math.round(progress * 100) + "%", 164, 28, 24, acid, "right");
+    g.fillStyle = "#fff5";
+    g.fillRect(0, 38, 164, 5);
+    g.fillStyle = acid;
+    g.fillRect(0, 38, 164 * progress, 5);
+    if (duel) {
+      const x = Math.max(0, Math.min(1, r.police[0].s / LENGTH)) * 164;
+      g.fillStyle = ink;
+      g.fillRect(x - 3.5, 33, 7, 14);
+      g.fillStyle = amber;
+      g.fillRect(x - 2, 34, 4, 12);
+    }
+    const downs = r.takedown?.log.length;
+    text(
+      duel
+        ? duelGap(r).toUpperCase()
+        : downs === undefined
+          ? "JUMPS   " + r.jumps + " / 3"
+          : "TAKEDOWNS   " + downs,
+      0,
+      65,
+      18,
+      duel ? amber : white,
+      "left",
     );
+    text(view.toUpperCase(), 164, 65, 18, cyan, "right");
+    // Bodywork empties as the car takes hits. Notches keep it readable without the colour.
+    const body = 1 - r.damage;
+    for (let i = 0; i < 10; i++) {
+      g.fillStyle = i < body * 10 - 0.05 ? (body < 0.45 ? pink : white) : "#ffffff3d";
+      g.fillRect(62 + i * 10.3, 77, 8, 7);
+    }
+    text("BODY", 0, 86, 18, white, "left");
+    if (gap !== undefined)
+      text(
+        (rival ? rival.toUpperCase() : "BEST RUN") +
+          "  " +
+          (gap < 0 ? "−" : "+") +
+          Math.abs(gap).toFixed(2) +
+          " s",
+        0,
+        108,
+        18,
+        cyan,
+        "left",
+      );
+    if (fps !== undefined)
+      text(
+        (fps ? fps.toFixed(1) : "···") + " FPS",
+        gap === undefined ? 0 : 164,
+        gap === undefined ? 108 : 128,
+        17,
+        cyan,
+        gap === undefined ? "left" : "right",
+      );
+    g.restore();
+    g.save();
+    g.translate(w - margin, top);
+    g.scale(size, size);
+    if (settings.contrast) {
+      g.fillStyle = solid;
+      g.fillRect(-166, -10, 176, r.takedown ? 130 : 96);
+    }
+    for (let j = 0; j < 5; j++) {
+      g.beginPath();
+      for (let i = 0; i < 10; i++) {
+        const a = (i * tau) / 10,
+          rad = i % 2 ? 6 : 14;
+        g.lineTo(-142 + j * 32 + Math.sin(a) * rad, 14 - Math.cos(a) * rad);
+      }
+      g.closePath();
+      g.fillStyle = j < r.stars ? pink : "#0e0b2277";
+      g.fill();
+      g.strokeStyle = j < r.stars ? "#ff9dc3" : "#ffffff90";
+      g.lineWidth = 1.2;
+      g.stroke();
+    }
+    text(Math.floor(r.score).toLocaleString("en-US") + " PTS", 0, 53, 27, white, "right");
+    text(
+      r.takedown
+        ? "$" + r.takedown.cash.toLocaleString("en-US")
+        : "DRIFT  " + Math.floor(r.driftPoints).toLocaleString("en-US"),
+      0,
+      r.takedown ? 79 : 75,
+      r.takedown ? 24 : 18,
+      acid,
+      "right",
+    );
+    if (game) {
+      const links = chain(r);
+      const last = game.log.at(-1);
+      if (last && links) {
+        const remaining = 1 - (r.elapsed - last.t) / CHAIN_WINDOW;
+        text("CHAIN  ×" + links, -158, 78, 18, remaining < 0.2 ? amber : white, "left");
+        g.fillStyle = "#ffffff36";
+        g.fillRect(-158, 85, 158, 3);
+        g.fillStyle = remaining < 0.2 ? amber : acid;
+        g.fillRect(-158, 85, 158 * remaining, 3);
+      }
+      const status = ready
+        ? (game.crash ? "WRECK KICK" : "SIDE RAM") + "   " + buttons
+        : game.crash?.kicked
+          ? "KICK SPENT"
+          : r.nitro < RAM_COST
+            ? "RAM   LOW NITRO"
+            : r.car.speed < RAM_MIN
+              ? "RAM   58 KM/H"
+              : r.airtime || r.ramp >= 0
+                ? "RAM   IN AIR"
+                : "RAM   CHARGING";
+      text(status, 0, 108, 17, ready ? cyan : "#dee3ea", "right");
+      g.fillStyle = ready ? cyan : "#ffffff78";
+      g.fillRect(
+        -110,
+        113,
+        ready ? 110 : 110 * Math.min(1, r.nitro / RAM_COST, (r.elapsed - game.ram.fired) / RAM_WAIT),
+        2,
+      );
+    }
+    g.restore();
   }
-  g.restore();
 
   const patrol = threat(r);
   const air = strike(r);
@@ -625,11 +635,11 @@ export function instruments(
         g.lineTo(at - way * 8, 24);
         if (filled) g.closePath();
         g.lineJoin = "round";
-        g.lineWidth = filled ? 3 : 7;
+        g.lineWidth = filled ? 3 : settings.contrast ? 7 : 5;
         g.strokeStyle = filled ? ink : on ? color : color + "55";
-        if (!filled && settings.contrast) {
+        if (!filled) {
           g.save();
-          g.lineWidth = 12;
+          g.lineWidth = settings.contrast ? 12 : 8;
           g.strokeStyle = ink;
           g.stroke();
           g.restore();
@@ -644,7 +654,7 @@ export function instruments(
     };
     if (danger.play === "ram" || danger.play === "cut")
       wedge(danger.from, -danger.from, r.police[r.playUnit]?.rival ? amber : pink, true);
-    wedge(danger.open, danger.open, acid, false);
+    if (!practice) wedge(danger.open, danger.open, acid, false);
   }
 
   let [msg, col, detail] = prompt(r, settings.motion === "full");
@@ -652,7 +662,7 @@ export function instruments(
     detail = "Kick the wreck   " + buttons + "   ·   Steer for revenge";
   } else if (game && ready && patrol?.play === "ram" && msg.startsWith("RAM FROM")) {
     detail = "Counter   " + ramKey(patrol.from) + "    or dodge " + word(patrol.open);
-    if (patrol.tell >= 0.58) {
+    if (patrol.tell >= COUNTER_TELL) {
       msg = "COUNTER NOW   " + ramKey(patrol.from);
       detail = "Or dodge " + word(patrol.open);
       col = acid;
@@ -660,7 +670,7 @@ export function instruments(
   } else if (game && msg === "WRECK THE PATROL") {
     detail = buttons + "   ·   Ram left or right";
   }
-  if (msg) {
+  if (!practice && msg) {
     g.save();
     g.translate(
       w / 2,

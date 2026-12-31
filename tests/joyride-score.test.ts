@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { HOWS, prompt } from "../src/components/joyride/instruments";
+import { newHelicopter } from "../src/game/joyride/airstrike";
 import { CHALLENGES, earned, FIGHTS, medalsFor } from "../src/game/joyride/challenges";
 import { ESCAPE_PAY, payout, STOCK } from "../src/game/joyride/garage";
 import type { How, JoyrideState } from "../src/game/joyride/model";
@@ -116,6 +117,21 @@ describe("what the HUD says about a fight", () => {
     expect(prompt(live("rail", 2))[0]).toBe("DOUBLE TAKEDOWN");
     expect(prompt(live("rail", 3))[0]).toBe("TRIPLE TAKEDOWN");
     expect(prompt(live("rail", 7))[0]).toBe("TAKEDOWN   ×7");
+  });
+
+  test("the next threat takes priority over a recent reward when the driving HUD returns", () => {
+    const run = live("counter", 1);
+    run.play = "ram";
+    run.playUnit = 0;
+    run.police[0].tell = 0.7;
+    expect(prompt(run)[0]).toBe("RAM FROM LEFT");
+    expect(prompt(run)[2]).toContain("RIGHT");
+    run.heli = { ...newHelicopter(), rounds: 1, tell: 0.5 };
+    expect(prompt(run)[0]).toBe("MISSILE LOCK");
+    run.play = "none";
+    run.heli = null;
+    expect(prompt(run)[0]).toBe("TAKEDOWN");
+    expect(run.takedown!.log).toHaveLength(1);
   });
 
   test("says what to do in a crash, and offers slow motion only when there is some", () => {

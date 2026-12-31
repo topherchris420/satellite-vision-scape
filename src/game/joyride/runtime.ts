@@ -13,6 +13,7 @@ import { STOCK, type Build } from "./garage";
 import { ghostPlayer, ghostRecorder, type Ghost, type GhostPlayer } from "./ghost";
 import type { JoyrideInput, JoyrideState } from "./model";
 import { playback, type Playback } from "./playback";
+import { practiceSession, type PracticeCue } from "./practice";
 import { replayTape, type ReplayTape } from "./replay";
 import { cameraRig, glanceRig } from "./rig";
 import type { Mode } from "./rules";
@@ -31,6 +32,8 @@ export interface Hooks {
   input(): JoyrideInput;
   /** `gap` is seconds behind (positive) or ahead of the best run, when one is loaded. */
   present(state: JoyrideState, view: string, fps: number, gap?: number, cut?: Cut | null): void;
+  /** Practice never enters the race results or recording path, even on a failed attempt. */
+  coach(state: JoyrideState, cue: PracticeCue, view: string, fps: number): void;
   /** Strength of a jolt from 0 to 1 and its length, for a controller's motors. */
   feel(strong: number, weak: number, ms: number): void;
   failed(): void;
@@ -115,7 +118,9 @@ export async function createRuntime(
   let review: Playback | null = null;
   let stand: ReturnType<typeof showroom> | null = null;
   let ghostLine: GhostPlayer | null = null;
-  let recorder = ghostRecorder(settings.mode);
+  let recorder: ReturnType<typeof ghostRecorder> | null = null;
+  let practice: ReturnType<typeof practiceSession> | null = null;
+  let savedView = 0;
   const ceiling = software ? 320000 : lite ? 790000 : 1600000;
   const budget = displayBudget(ceiling * settings.resolution ** 2);
   const comfort = () => ({
@@ -266,6 +271,22 @@ export async function createRuntime(
     rear = false;
   }
 
+  function resetMotion() {
+    composite?.reset();
+    frames.clear();
+    shots.reset();
+    rig.reset();
+    accumulator = pendingRam = boostFov = lift = felt = shifted = buzz = touch = 0;
+  }
+
+  function resume() {
+    audio.resume();
+    running = true;
+    budget.reset();
+    last = 0;
+    raf = requestAnimationFrame(tick);
+  }
+
   /** The pad's motors follow the same contacts as the sparks. */
   function jolt() {
     const span = state.elapsed - touch;
@@ -306,11 +327,15 @@ export async function createRuntime(
     budget.sample(interval);
     const dt = Math.min(0.25, interval);
     last = now;
+    const frame = raf;
     const controls = hooks.input();
-    const pace = shots.pace(state, dt, {
+    // Polling the controller can pause or restart from inside input().
+    if (!running || frame !== raf) return;
+    const pace = practice ? 1 : shots.pace(state, dt, {
       reducedMotion: settings.motion === "reduced",
       cuts: settings.cuts,
       hold: controls.boost,
+      mounted: rear || VIEWS[view] === "Hood" || VIEWS[view] === "Cockpit",
     });
     accumulator += dt * pace;
     // Preserve a short press on high refresh displays and during slow motion.
@@ -318,25 +343,40 @@ export async function createRuntime(
     while (accumulator >= STEP) {
       if (state.takedown && accumulator < STEP * 2) frames.keep(state);
       const input = pendingRam ? { ...controls, ram: pendingRam } : controls;
+      pendingRam = 0;
+      accumulator -= STEP;
+      if (practice) {
+        practice.advance(input);
+        if (state !== practice.state) {
+          state = practice.state;
+          resetMotion();
+          break;
+        }
+        continue;
+      }
       step(state, input);
       tape?.record(state, input);
-      pendingRam = 0;
-      recorder.record(state);
-      accumulator -= STEP;
+      recorder?.record(state);
       if (state.status !== "running") break;
     }
     try {
-      render(frames.at(state, accumulator / STEP), dt * pace, dt);
+      const waiting = practice?.cue.phase === "release" ||
+        (practice?.cue.phase === "now" && state.takedown!.ram.fired < 0);
+      render(frames.at(state, accumulator / STEP), waiting ? 0 : dt * pace, dt);
       jolt();
-      const gap = settings.ghost ? ghostLine?.gap(state.car.s, state.elapsed) : undefined;
-      hooks.present(state, rear ? "Rear" : VIEWS[view], budget.fps, gap, shots.cut);
+      const name = rear ? "Rear" : VIEWS[view];
+      if (practice) hooks.coach(state, practice.cue, name, budget.fps);
+      else {
+        const gap = settings.ghost ? ghostLine?.gap(state.car.s, state.elapsed) : undefined;
+        hooks.present(state, name, budget.fps, gap, shots.hudCut);
+      }
     } catch (e) {
       console.error(e);
       pause();
       hooks.failed();
       return;
     }
-    if (state.status !== "running") pause();
+    if (!practice && state.status !== "running") pause();
     if (running) raf = requestAnimationFrame(tick);
   }
 
@@ -370,8 +410,13 @@ export async function createRuntime(
     /** Release the old run's replay history on the way back to event selection. */
     abandon() {
       if (running || review) return;
+      if (practice) {
+        view = savedView;
+        practice = null;
+      }
       tape = null;
       ghostLine = null;
+      recorder = null;
       frames.clear();
     },
     get hasReplay() {
@@ -509,8 +554,8 @@ export async function createRuntime(
       stand?.zoom(by);
     },
     /** The run just driven, for the player to keep. */
-    recording(): Ghost {
-      return recorder.finish(state);
+    recording(): Ghost | null {
+      return recorder?.finish(state) ?? null;
     },
     cycle() {
       view = nextView(view);
@@ -518,6 +563,21 @@ export async function createRuntime(
     lookBack(on: boolean, side = 0) {
       rear = on;
       glance.aim(side);
+    },
+    get practicing() {
+      return practice !== null;
+    },
+    practice() {
+      if (running) pause();
+      if (!practice) savedView = view;
+      view = 0;
+      practice = practiceSession();
+      state = practice.state;
+      tape = ghostLine = recorder = null;
+      report.clear();
+      resetMotion();
+      resume();
+      return practice.cue;
     },
     /** With a build it is a Takedown run, without one the classic chase. */
     play(
@@ -534,24 +594,19 @@ export async function createRuntime(
         stand = null;
       }
       if (restart) {
+        if (practice) view = savedView;
+        practice = null;
         report.clear();
-        composite?.reset();
         const start =
           settings.event === "rush" ? newRush : settings.event === "duel" ? newDuel : newRun;
         state = start(mode, settings.helicopter, build ?? undefined, settings.dry, seed);
-        frames.clear();
-        shots.reset();
+        resetMotion();
         recorder = ghostRecorder(mode);
         recorder.record(state);
         tape = state.takedown && typeof structuredClone === "function" ? replayTape(state) : null;
         ghostLine = best ? ghostPlayer(best) : null;
-        accumulator = boostFov = lift = felt = shifted = buzz = touch = 0;
       }
-      audio.resume();
-      running = true;
-      budget.reset();
-      last = 0;
-      raf = requestAnimationFrame(tick);
+      resume();
     },
   };
 }

@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { gunzipSync, gzipSync } from "node:zlib";
@@ -171,7 +171,7 @@ describe("running an experiment", () => {
 
   test("a missing or altered trace is excluded and named, never averaged", () => {
     const copy = join(dir, "tampered");
-    Bun.spawnSync(["cp", "-r", out, copy]);
+    cpSync(out, copy, { recursive: true });
     unlinkSync(join(copy, "runs/slow-01.trace.json.gz"));
     const t2 = join(copy, "runs/slow-02.trace.json.gz");
     const trace = JSON.parse(gunzipSync(readFileSync(t2)).toString());

@@ -6,7 +6,7 @@ import { corridor } from "../src/game/joyride/course";
 import { STOCK } from "../src/game/joyride/garage";
 import { crashOut } from "../src/game/joyride/pileup";
 import { ramReady, RAM_COST } from "../src/game/joyride/ram";
-import { newRun, step } from "../src/game/joyride/simulation";
+import { newRun, step, STEP } from "../src/game/joyride/simulation";
 import { combine, padReader } from "../src/game/joyride/gamepad";
 import { BRAWLER, fight, idle } from "./joyride-helpers";
 
@@ -42,6 +42,36 @@ describe("Takedown rails", () => {
       expect(game.railTime).toBe(0);
       expect(side * r.car.x).toBeLessThan(6.4);
       expect(r.scraping).toBe(false);
+    }
+  });
+
+  test("a car pinned flush between shoves gets only one rail grace period", () => {
+    for (const side of [-1, 1]) {
+      const { r, game } = openRoad();
+      r.car.x = side * 6.5;
+      step(r, gas);
+      expect(r.scraping).toBe(false);
+      expect(r.damage).toBe(0);
+
+      // A cruiser pushes every other tick. In between, the rail has stopped
+      // lateral motion but the car has never moved away from it.
+      const ticks = Math.ceil(GRIND_GRACE / STEP) + 12;
+      for (let i = 0; i < ticks; i++) {
+        if (i % 2 === 0) r.lateral = side * 0.6;
+        const before = game.abrasion;
+        step(r, gas);
+        expect(r.car.x).toBe(side * 6.5);
+        expect(r.scraping).toBe(true);
+        expect(game.abrasion).toBeGreaterThan(before);
+      }
+      expect(game.railTime).toBeCloseTo((ticks - 1) * STEP, 8);
+      expect(game.railTime).toBeGreaterThan(GRIND_GRACE);
+      expect(prompt(r)[2]).toBe("Rail damage");
+      const worn = game.abrasion;
+      step(r, { ...gas, steer: -side });
+      expect(r.scraping).toBe(false);
+      expect(game.railTime).toBe(0);
+      expect(game.abrasion).toBe(worn);
     }
   });
 

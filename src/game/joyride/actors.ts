@@ -209,7 +209,7 @@ async function driver(
     for (const [i, lamp] of tails.entries()) {
       // Past this much damage one tail lamp is out: a sign you can read from the chase view.
       const dead = i === 0 && state.damage > 0.6;
-      lamp.material.opacity = dead ? 0.08 : stopping ? 1 : 0.53;
+      lamp.material.opacity = dead ? 0.05 : stopping ? 0.6 : 0.26;
     }
     car.poseRigid(
       r.s / MUSTANG_SPEC.tyreRadius,
@@ -466,10 +466,10 @@ export async function createActors(
         trails(state, dt, reducedMotion);
         flares.begin();
         flares.material.uniforms.mist.value = ground.storm.z;
-        fleet.update(state, dt);
+        fleet.update(state, dt, flashing);
         flares.end();
         air.update(state, dt, { reducedMotion, flashing }, cockpit || hood);
-        damage.update(state, dt, reducedMotion);
+        damage.update(state, dt, reducedMotion, flashing);
         inspect(
           subject === undefined ? undefined : state.takedown?.wrecks.find((w) => w.id === subject),
         );

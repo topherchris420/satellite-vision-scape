@@ -19,6 +19,7 @@ import {
   Zap,
 } from "lucide-react";
 import type { JoyrideState } from "@/game/joyride/model";
+import type { PracticeCue } from "@/game/joyride/practice";
 import type { Runtime } from "@/game/joyride/runtime";
 import type { Playback } from "@/game/joyride/playback";
 import { challengeFrom, challengeGrid, unpackChallenge } from "@/game/joyride/challenge";
@@ -60,6 +61,7 @@ import { Replay } from "./Replay";
 import { SteerPad } from "./SteerPad";
 import { Headline, Medals, ShareRun, Statistics, type Outcome } from "./Results";
 import { duelGap, instruments } from "./instruments";
+import { practiceHint } from "./wording";
 import { JoyrideOptions } from "./JoyrideOptions";
 import "./joyride.css";
 import "./menu.css";
@@ -177,6 +179,8 @@ export function Joyride({
   }, []);
   const glance = useRef({ id: -1, start: 0, value: 0 });
   const [screen, setScreen] = useState<Screen>("loading");
+  const [lesson, setLesson] = useState<PracticeCue | null>(null);
+  const [practiced, setPracticed] = useState(false);
   const [loading, setLoading] = useState("Loading game");
   const current = useRef<Screen>("loading");
   const [touch, setTouch] = useState(false);
@@ -229,7 +233,7 @@ export function Joyride({
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const result = outcome?.run ?? null;
   const { sound, music, mode, event } = settings;
-  const fighting = event !== "pursuit";
+  const fighting = !!lesson || event !== "pursuit";
   const graphics = settings.graphics + (settings.webgpu ? "-gpu" : "-gl");
   /** The film and a friend's run have a page to themselves. The daily run shares the menu. */
   const locked = !!grid && grid.kind !== "daily";
@@ -268,20 +272,26 @@ export function Joyride({
     write(BOOK_KEY, JSON.stringify(next));
   }, []);
   const play = useCallback(
-    (restart: boolean) => {
+    (restart: boolean, practice = runtime.current?.practicing) => {
       if (!runtime.current || current.current === "error") return;
       // A menu left open overnight starts the new day's run. A rematch stays on its own day.
-      if (restart && current.current === "ready" && lane.current?.kind === "daily")
+      if (!practice && restart && current.current === "ready" && lane.current?.kind === "daily")
         if (lane.current.day !== dayOf(new Date())) openDaily();
       buttons.current.clear();
       tapped.current = 0;
       glance.current = { id: -1, start: 0, value: 0 };
-      if (restart) setOutcome(null);
+      if (restart) {
+        setOutcome(null);
+        setPracticed(false);
+      }
       panel.current = false;
       setOptions(false);
       setInGarage(false);
       show("playing");
-      if (restart) {
+      if (restart && practice) {
+        runtime.current.dress(owned.current.look, STOCK);
+        setLesson(runtime.current.practice());
+      } else if (restart) {
         const { mode } = chosen.current;
         const race = lane.current;
         const build = race ? race.build : buildFor(chosen.current, owned.current);
@@ -341,12 +351,18 @@ export function Joyride({
     buttons.current.clear();
     show("paused");
   }, []);
-  function leaveRun() {
-    if (current.current !== "paused") return;
+  const leaveRun = useCallback((completed = false) => {
+    runtime.current?.pause();
     runtime.current?.abandon();
+    buttons.current.clear();
+    tapped.current = wheel.current = 0;
+    latest.current = null;
+    if (stats.current) stats.current.value = "";
+    setLesson(null);
+    setPracticed(completed);
     show("ready");
     menu.current?.scrollTo(0, 0);
-  }
+  }, []);
   function enableTouch(on: boolean) {
     auto.current = on;
     setTouch(on);
@@ -389,6 +405,7 @@ export function Joyride({
     show("loading");
     setLoading("Loading game");
     setOutcome(null);
+    setLesson(null);
     setInGarage(false);
     const surface = canvas.current!;
     const composite = output.current!;
@@ -586,6 +603,7 @@ export function Joyride({
       if (!alive) return;
       closeReplay();
       runtime.current?.pause();
+      setLesson(null);
       // The message is on the menu, so nothing may stand in front of it.
       panel.current = false;
       setOptions(false);
@@ -609,6 +627,22 @@ export function Joyride({
             },
             input,
             present,
+            coach(state, cue, view, fps) {
+              if (!alive) return;
+              if (cue.phase === "complete") return leaveRun(true);
+              setLesson(cue);
+              instruments(hud.current!, state, {
+                touch: auto.current,
+                pad: padInUse,
+                view,
+                fps: showFps.current ? fps : undefined,
+                settings: chosen.current,
+                practice: true,
+              });
+              if (stats.current)
+                stats.current.value = Math.round(state.car.speed * 3.6) + " km/h · " +
+                  Math.round(state.nitro) + "% nitro · " + view;
+            },
             feel(strong, weak, ms) {
               if (padInUse && chosen.current.rumble) rumble(activePad(), strong, weak, ms);
             },
@@ -710,6 +744,7 @@ export function Joyride({
   }, [
     pause,
     play,
+    leaveRun,
     toggleFps,
     toggleOptions,
     toggleGarage,
@@ -739,6 +774,7 @@ export function Joyride({
   }
   const playing = screen === "playing",
     paused = screen === "paused";
+  const hint = lesson && practiceHint(lesson, touch, pad);
   const performance =
     fpsVisible && (paused || result) ? runtime.current?.performanceSummary() : null;
   const title = paused
@@ -803,6 +839,28 @@ export function Joyride({
             if (glance.current.id === e.pointerId) glance.current = { id: -1, start: 0, value: 0 };
           }}
         >
+          {lesson && (
+            <div
+              className="joy-coach"
+              data-phase={lesson.phase}
+              style={{ fontSize: settings.hud + "em" }}
+            >
+              <div role="status" aria-atomic="true">
+                <b>
+                  Practice {lesson.number}/4 ·{" "}
+                  {lesson.phase === "now"
+                    ? "Counter now"
+                    : lesson.drill === "left" || lesson.drill === "right"
+                      ? "Counter " + lesson.drill
+                      : lesson.drill}
+                </b>
+                <span>{hint}</span>
+              </div>
+              <button aria-label="Exit practice" onClick={() => leaveRun()}>
+                Exit
+              </button>
+            </div>
+          )}
           <div className="joy-tools">
             <button aria-label="Pause" title="Pause (Esc)" onClick={pause}>
               <Pause />
@@ -935,6 +993,12 @@ export function Joyride({
               {locked && <Rival grid={grid} run={result} />}
               {outcome ? (
                 <Headline outcome={outcome} book={book} />
+              ) : lesson ? (
+                <div className="joy-briefing">
+                  <h2>Practice {lesson.number} / 4</h2>
+                  <p>{hint}</p>
+                  <p>Dry road · Stock car · No earnings or records</p>
+                </div>
               ) : (
                 <Briefing settings={settings} touch={touch} pad={pad} grid={grid} lent={lent} />
               )}
@@ -1006,6 +1070,16 @@ export function Joyride({
                         <b>${garage.cash.toLocaleString("en-US")}</b>
                       </button>
                     )}
+                    {startMenu && !locked && (
+                      <button
+                        className="joy-practice"
+                        disabled={screen === "loading"}
+                        onClick={() => play(true, true)}
+                      >
+                        Practice
+                        <span>Counters · Drift · Nitro</span>
+                      </button>
+                    )}
                     {grid?.kind === "film" && !paused && (
                       <a className="joy-screening" href="/joyride?watch=rush">
                         <Clapperboard size={16} /> Watch film
@@ -1018,10 +1092,10 @@ export function Joyride({
                         </button>
                         <button
                           className="joy-restart"
-                          onClick={leaveRun}
-                          title="Leave this run without banking its earnings"
+                          onClick={() => leaveRun()}
+                          title={lesson ? "Return to events" : "Leave this run without banking its earnings"}
                         >
-                          <Flag size={16} /> {locked ? "Exit run" : "Exit to events"}
+                          <Flag size={16} /> {lesson ? "Exit practice" : locked ? "Exit run" : "Exit to events"}
                         </button>
                       </>
                     ) : (
@@ -1039,6 +1113,11 @@ export function Joyride({
                   </>
                 )}
               </div>
+              {startMenu && practiced && (
+                <p role="status" className="joy-notice">
+                  Practice complete. You landed both counters, drifted and fired nitro.
+                </p>
+              )}
               {outcome ? (
                 <>
                   <div className="joy-more">
@@ -1058,6 +1137,7 @@ export function Joyride({
                   <Statistics outcome={outcome} />
                 </>
               ) : (
+                !lesson &&
                 !lent &&
                 (paused || (book.runs > 0 && !locked)) && (
                   <div className="joy-more">

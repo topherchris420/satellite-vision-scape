@@ -234,11 +234,15 @@ export function newRush(
 function walls(state: JoyrideState, previousS: number, previousX: number) {
   const c = state.car;
   const game = state.takedown;
-  if (game) game.railTime = state.scraping ? game.railTime + STEP : 0;
-  state.scraping = false;
   const [left, right] = corridor(c.s, previousX);
-  if (c.x >= left && c.x <= right) return;
-  const side = c.x > right ? 1 : -1;
+  // A scrape clamps the car to the rail and cancels its closing speed.
+  // Staying flush between shoves continues that scrape until the car pulls away.
+  const contact =
+    game && state.scraping ? c.x <= left || c.x >= right : c.x < left || c.x > right;
+  if (game) game.railTime = contact && state.scraping ? game.railTime + STEP : 0;
+  state.scraping = false;
+  if (!contact) return;
+  const side = c.x >= right ? 1 : -1;
   const wall = side > 0 ? right : left;
   const before = corridor(previousS, previousX)[side > 0 ? 1 : 0];
   // A tapering wall closes on you even if you hold a straight line.

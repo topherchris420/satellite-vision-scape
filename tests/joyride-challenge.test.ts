@@ -107,13 +107,20 @@ describe("a challenge link", () => {
     const noise = mulberry32(3);
     const shake = (v: number, by: number) => v + Math.round((noise() - 0.5) * by);
     const data = takedown.ghost.data.map((v, i) => (i % 5 === 1 ? shake(v, 400) : v));
-    const tumbles = Array.from({ length: 250 }, (_, i) => [
-      ...[i * 2 + 1, shake(0, 900), 60, i * 900],
+    // A fast escape can have fewer than 500 frames. Spread all 250 rolls through the last one.
+    const frames = data.length / 5;
+    const rolls = 250;
+    const tumbles = Array.from({ length: rolls }, (_, i) => [
+      Math.floor(((i + 1) * frames) / rolls) - 1,
+      ...[shake(0, 900), 60, i * 900],
       ...[0, 0, 0, 10000],
     ]);
     const rough: Challenge = { ...takedown, ghost: { ...takedown.ghost, data, tumbles } };
+    expect(parseGhost(JSON.stringify(rough.ghost), rough.mode)).not.toBeNull();
     links.push(await packChallenge(rough));
-    expect(await unpackChallenge(code(links.at(-1)!))).not.toBeNull();
+    const back = await unpackChallenge(code(links.at(-1)!));
+    expect(back).not.toBeNull();
+    expect(back!.ghost.tumbles?.at(-1)?.[0]).toBe(frames - 1);
     for (const link of links) {
       expect(link.startsWith(MARK)).toBe(true);
       expect(code(link)).toMatch(/^[A-Za-z0-9_-]+$/);
@@ -176,12 +183,14 @@ describe("a link somebody else could have written", () => {
 
   test("that breaks the rules of the race is refused", async () => {
     const { rush, daily } = races;
+    const pastEnd = [rush.ghost.data.length / 5, 0, 60, 0, 0, 0, 0, 10000];
     const broken: Challenge[] = [
       { ...rush, build: { ...STOCK, engine: 4 } },
       { ...rush, build: { ...STOCK, gearing: -9 } },
       { ...rush, build: null },
       { ...rush, time: 4, ghost: { ...rush.ghost, time: 4 } },
       { ...rush, time: rush.time + 20 },
+      { ...rush, ghost: { ...rush.ghost, tumbles: [pastEnd] } },
       { ...daily, dry: !daily.dry },
       { ...daily, build: TUNED },
       { ...rush, day: "2027-01-04", mode: "expert" },

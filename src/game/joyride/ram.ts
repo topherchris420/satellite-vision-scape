@@ -7,6 +7,8 @@ export const RAM_COST = 16;
 export const RAM_WAIT = 0.92;
 export const RAM_MIN = 16;
 export const RAM_TIME = 0.23;
+/** Fraction of a cruiser's warning at which a side hit becomes a counter. */
+export const COUNTER_TELL = 0.58;
 const offset = new Vector3();
 
 export function ramReady(state: JoyrideState) {

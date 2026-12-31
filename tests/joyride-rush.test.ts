@@ -17,7 +17,7 @@ import {
 import { RULES } from "../src/game/joyride/rules";
 import { newRun, newRush, step } from "../src/game/joyride/simulation";
 import { fell, RUSH_BANK } from "../src/game/joyride/takedown";
-import { brawler, BRAWLER } from "./joyride-helpers";
+import { brawler, BRAWLER, idle } from "./joyride-helpers";
 
 describe("Dome Rush", () => {
   test("earlier Takedown medals survive the new handling, Pursuit keeps its times and ghosts", () => {
@@ -128,6 +128,24 @@ describe("Dome Rush", () => {
     expect(replay.status).toBe(run.status);
     expect(replay.score).toBe(run.score);
     expect(replay.takedown!.log).toEqual(run.takedown!.log);
+  });
+
+  test("sliding into a flanker only earns a rail hit when steering or ramming into it", () => {
+    const gas = { ...idle, throttle: true };
+    const slide = (steer: number, ram = 0) => {
+      const run = newRush();
+      // Already moving left, a centimetre from the cruiser. Release the controls after contact.
+      run.car.x = run.police[0].x + 1.95;
+      run.lateral = -6;
+      step(run, { ...gas, steer, ram });
+      expect(run.impacts).toHaveLength(1);
+      for (let i = 0; i < 60; i++) step(run, gas);
+      return run.takedown!.log.map(({ how, bonus }) => [how, bonus]);
+    };
+    expect(slide(0)).toEqual([]);
+    expect(slide(1)).toEqual([]);
+    expect(slide(-1)).toEqual([["rail", 3]]);
+    expect(slide(0, -1)).toEqual([["rail", 3]]);
   });
 
   for (const dry of [false, true])

@@ -183,7 +183,7 @@ export function lens(lite: boolean) {
         #endif
         {
           vec2 q=pixel*vec2(2.4,1.6);
-          c+=.055*(light(st+q)+light(st-q)+light(st+vec2(q.x,-q.y))+light(st+vec2(-q.x,q.y)));
+          c+=.03*(light(st+q)+light(st-q)+light(st+vec2(q.x,-q.y))+light(st+vec2(-q.x,q.y)));
         }
         c*=1.-.62*smoothstep(.2,.9,length(axis));
         c=grade(c,night);
