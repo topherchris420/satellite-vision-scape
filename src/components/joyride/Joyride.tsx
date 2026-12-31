@@ -57,6 +57,7 @@ import { defaults, restore, type Settings } from "@/game/joyride/settings";
 import { Contracts } from "./Contracts";
 import { Garage } from "./Garage";
 import { Replay } from "./Replay";
+import { SteerPad } from "./SteerPad";
 import { Headline, Medals, ShareRun, Statistics, type Outcome } from "./Results";
 import { duelGap, instruments } from "./instruments";
 import { JoyrideOptions } from "./JoyrideOptions";
@@ -160,6 +161,11 @@ export function Joyride({ film = false, code = null }: { film?: boolean; code?: 
   const runtime = useRef<Runtime | null>(null);
   const buttons = useRef(new Map<string, Action>());
   const tapped = useRef(0);
+  /** Where the thumb holds the wheel, from −1 to 1. */
+  const wheel = useRef(0);
+  const turn = useCallback((value: number) => {
+    wheel.current = value;
+  }, []);
   const glance = useRef({ id: -1, start: 0, value: 0 });
   const [screen, setScreen] = useState<Screen>("loading");
   const [loading, setLoading] = useState("Loading game");
@@ -451,7 +457,7 @@ export function Joyride({ film = false, code = null }: { film?: boolean; code?: 
       const keys = {
         throttle: down.has("gas"),
         brake: down.has("brake"),
-        steer: Number(down.has("right")) - Number(down.has("left")),
+        steer: Number(down.has("right")) - Number(down.has("left")) || wheel.current,
         boost: down.has("nitro"),
         handbrake: down.has("drift"),
         ram: tapped.current || Number(down.has("ramRight")) - Number(down.has("ramLeft")),
@@ -787,12 +793,18 @@ export function Joyride({ film = false, code = null }: { film?: boolean; code?: 
           </div>
           {touch && (
             <div className={"joy-pedals" + (fighting ? " joy-brawl" : "")}>
-              <button aria-label="Steer left" {...hold("left")}>
-                <ChevronLeft />
-              </button>
-              <button aria-label="Steer right" {...hold("right")}>
-                <ChevronRight />
-              </button>
+              {settings.touchSteer === "slide" ? (
+                <SteerPad steer={turn} />
+              ) : (
+                <>
+                  <button aria-label="Steer left" {...hold("left")}>
+                    <ChevronLeft />
+                  </button>
+                  <button aria-label="Steer right" {...hold("right")}>
+                    <ChevronRight />
+                  </button>
+                </>
+              )}
               {fighting && (
                 <>
                   <button aria-label="Ram left" className="joy-jab" {...hold("ramLeft")}>
@@ -1041,7 +1053,8 @@ export function Joyride({ film = false, code = null }: { film?: boolean; code?: 
                 </p>
               ) : touch ? (
                 <p className="joy-keys">
-                  Auto gas is on. Hold Drift in a turn. Drag the view to look sideways.
+                  Auto gas is on. {settings.touchSteer === "slide" && "Slide your thumb to steer. "}
+                  Hold Drift in a turn. Drag the view to look sideways.
                 </p>
               ) : (
                 <p className="joy-keys">

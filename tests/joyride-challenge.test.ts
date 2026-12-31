@@ -58,7 +58,7 @@ describe("a challenge link", () => {
       const { ghost, time, ...rest } = back!;
       const { ghost: _, time: sent, ...expected } = race;
       expect(rest).toEqual(expected);
-      expect(time).toBeCloseTo(sent, 9);
+      expect(time).toBe(sent);
       expect(ghost.time).toBe(time);
       expect(parseGhost(JSON.stringify(ghost), race.mode)).toEqual(ghost);
     }

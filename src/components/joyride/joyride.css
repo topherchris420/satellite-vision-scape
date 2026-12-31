@@ -257,6 +257,7 @@
   border-radius: 4px;
 }
 .joy-controls,
+.joy-steer,
 .joy-controls button {
   touch-action: none;
   -webkit-touch-callout: none;
@@ -312,6 +313,35 @@
 .joy-brawl button:nth-child(2) {
   margin-right: auto;
 }
+/* A track for the thumb, as wide as the buttons leave room for. */
+.joy-steer {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: clamp(150px, 28vw, 260px);
+  height: clamp(60px, 10vh, 80px);
+  padding-inline: 6px;
+  margin-right: auto;
+  border: 1px solid #fff4;
+  border-radius: 16px;
+  color: #ffffffa6;
+  background: #080922ce;
+}
+.joy-steer i {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 40px;
+  aspect-ratio: 1;
+  translate: -50% -50%;
+  border-radius: 50%;
+  background: #fffdf5;
+  box-shadow: 0 0 0 5px #ffffff2e;
+}
+.joy-brawl .joy-steer + .joy-jab {
+  margin-right: 0;
+}
 @media (max-width: 540px) {
   .joy-brawl button,
   .joy-brawl button:last-child {
@@ -320,6 +350,18 @@
   }
   .joy-brawl .joy-jab {
     flex-direction: column;
+  }
+  .joy-steer {
+    flex: 1;
+    width: auto;
+    min-width: 0;
+  }
+  .joy-steer ~ button,
+  .joy-steer ~ button:last-child {
+    width: 12.5%;
+  }
+  .joy-steer i {
+    width: 34px;
   }
 }
 .joy-pedals button:active,

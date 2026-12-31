@@ -93,6 +93,13 @@ const letters = (bytes: Uint8Array) =>
 const unletters = (code: string) =>
   Uint8Array.from(atob(code.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
 
+/** The race clock after this many ticks, added up as the race does, so both print the same time. */
+function clock(ticks: number) {
+  let time = 0;
+  for (let i = Math.min(ticks, TICKS * 200); i > 0; i--) time += 1 / TICKS;
+  return time;
+}
+
 /** Reads a stream to its end, or gives up as soon as it is longer than it should be. */
 async function collect(stream: ReadableStream<Uint8Array>, most: number) {
   const source = stream.getReader();
@@ -293,7 +300,7 @@ export async function unpackChallenge(code: string): Promise<Challenge | null> {
       const same = g.event === event && g.mode === mode && g.dry === dry;
       if (!same || g.helicopter !== helicopter || !sameBuild(g.build!, build!)) return null;
     }
-    const time = read() / TICKS;
+    const time = clock(read());
     const [takedowns, chain, jumps] = [read(), read(), read()];
     if ([takedowns, chain, jumps].some((n) => n < 0 || n > 999)) return null;
     const size = read();

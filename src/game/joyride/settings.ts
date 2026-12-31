@@ -30,6 +30,8 @@ export interface Settings {
   /** Solid panels behind the instruments and stronger warning marks. */
   contrast: boolean;
   autoGas: boolean;
+  /** On a touch screen: how far the thumb slides, or one button for each side. */
+  touchSteer: "slide" | "buttons";
   rumble: boolean;
   captions: boolean;
   ghost: boolean;
@@ -57,6 +59,7 @@ export function defaults(reducedMotion = false): Settings {
     hud: 1,
     contrast: false,
     autoGas: false,
+    touchSteer: "slide",
     rumble: true,
     captions: true,
     ghost: true,
@@ -82,6 +85,7 @@ const allowed: { [K in keyof Settings]: readonly Settings[K][] } = {
   hud: [1, 1.2, 1.4],
   contrast: [true, false],
   autoGas: [true, false],
+  touchSteer: ["slide", "buttons"],
   rumble: [true, false],
   captions: [true, false],
   ghost: [true, false],

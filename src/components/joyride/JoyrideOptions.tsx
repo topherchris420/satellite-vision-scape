@@ -282,6 +282,17 @@ export function JoyrideOptions({
         }
       />
       <Choice
+        legend="Touch steering"
+        name="touchSteer"
+        value={settings.touchSteer}
+        options={[
+          ["slide", "Slide"],
+          ["buttons", "Buttons"],
+        ]}
+        change={change}
+        note="Slide a thumb a little for a gentle turn or a lot for a hard one. Buttons always turn fully."
+      />
+      <Choice
         legend="Sharpness"
         name="resolution"
         value={settings.resolution}
